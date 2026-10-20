@@ -20,7 +20,7 @@ const Toggl = {
       throw new Error('Toggl unreachable');
     }
     if (res.status === 401 || res.status === 403) throw new Error('Invalid API token');
-    if (res.status === 429) throw new Error('Rate limited');
+    if (res.status === 402 || res.status === 429) throw new Error('Toggl quota reached');
     if (!res.ok) throw new Error('Toggl ' + res.status);
     const text = await res.text();
     return text ? JSON.parse(text) : null;

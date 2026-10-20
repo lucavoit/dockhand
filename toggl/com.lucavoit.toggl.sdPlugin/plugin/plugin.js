@@ -2,11 +2,8 @@ let websocket = null;
 let pluginUUID = null;
 let globalSettings = {};
 
-// Latest running entry from Toggl (null = nothing running, undefined = unknown yet)
-let current;
-let lastSyncError = '';
-let poll = null;
-let tick = null;
+// Keys are stateless: Toggl's free plan allows only ~30 API calls/hour, so it is only contacted
+// when a key is pressed (never polled).
 
 // context -> { settings, busy, error }
 const keys = {};
@@ -26,16 +23,13 @@ function connectElgatoStreamDeckSocket(port, uuid, registerEvent) {
     switch (msg.event) {
       case 'didReceiveGlobalSettings':
         globalSettings = (msg.payload && msg.payload.settings) || {};
-        sync();
         break;
       case 'willAppear':
         keys[ctx] = { settings: msg.payload.settings || {}, busy: false, error: '' };
-        startTimers();
         draw(ctx);
         break;
       case 'willDisappear':
         delete keys[ctx];
-        if (!Object.keys(keys).length) stopTimers();
         break;
       case 'didReceiveSettings':
         if (keys[ctx]) {
@@ -56,40 +50,9 @@ function send(obj) {
 
 // ---- Toggl state ----
 
-function startTimers() {
-  if (poll) return;
-  sync();
-  poll = setInterval(sync, 30 * 1000); // pick up changes made in the Toggl app
-  tick = setInterval(() => Object.keys(keys).forEach(ctx => isActive(ctx) && draw(ctx)), 1000);
-}
-
-function stopTimers() {
-  clearInterval(poll);
-  clearInterval(tick);
-  poll = tick = null;
-}
-
-async function sync() {
-  if (!Object.keys(keys).length) return;
-  try {
-    current = await Toggl.current(globalSettings.apiToken);
-    lastSyncError = '';
-  } catch (e) {
-    lastSyncError = e.message || String(e);
-  }
-  Object.keys(keys).forEach(draw);
-}
-
 function targetProject(ctx) {
   const id = keys[ctx].settings.projectId;
   return id ? Number(id) : null; // null = "stop only" key
-}
-
-function isActive(ctx) {
-  const k = keys[ctx];
-  if (!k || !current) return false;
-  const target = targetProject(ctx);
-  return target !== null && Number(current.project_id) === target;
 }
 
 async function press(ctx) {
@@ -109,9 +72,7 @@ async function press(ctx) {
     if (target !== null && !alreadyThere) {
       let workspaceId = Number(k.settings.workspaceId);
       if (!workspaceId) workspaceId = (await Toggl.me(token)).default_workspace_id;
-      current = await Toggl.start(token, workspaceId, target, k.settings.description);
-    } else {
-      current = null;
+      await Toggl.start(token, workspaceId, target, k.settings.description);
     }
     send({ event: 'showOk', context: ctx });
   } catch (e) {
@@ -123,17 +84,6 @@ async function press(ctx) {
 }
 
 // ---- rendering (144x144 canvas) ----
-
-function elapsed(startIso) {
-  const s = Math.max(0, Math.floor((Date.now() - Date.parse(startIso)) / 1000));
-  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
-  return h ? `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}` : `${m}:${String(sec).padStart(2, '0')}`;
-}
-
-function isLight(hex) {
-  const n = parseInt(hex.slice(1), 16);
-  return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) > 150;
-}
 
 function wrap(g, str, maxWidth, maxLines) {
   const lines = [];
@@ -162,7 +112,6 @@ function draw(ctx) {
   if (!k) return;
   const s = k.settings;
   const stopKey = targetProject(ctx) === null;
-  const active = isActive(ctx);
   const accent = /^#[0-9a-f]{6}$/i.test(s.projectColor || '') ? s.projectColor : '#9ca3af';
   const name = s.label || (stopKey ? 'Stop' : (s.projectName || 'Pick a project'));
   const icon = loadIcon(s.icon);
@@ -172,13 +121,11 @@ function draw(ctx) {
   const g = c.getContext('2d');
   g.textAlign = 'center';
 
-  // running project: filled with its color; otherwise dark with a color stripe
-  const light = active && isLight(accent);
-  const fg = active ? (light ? '#111827' : '#ffffff') : '#e5e7eb';
-  const dim = active ? (light ? '#374151' : '#e5e7eb') : '#9ca3af';
-  g.fillStyle = active ? accent : '#14161c';
+  // dark key with a stripe in the project color
+  const fg = '#e5e7eb';
+  g.fillStyle = '#14161c';
   g.fillRect(0, 0, 144, 144);
-  if (!active && !stopKey) {
+  if (!stopKey) {
     g.fillStyle = accent;
     g.fillRect(0, 0, 144, 12);
   }
@@ -186,12 +133,12 @@ function draw(ctx) {
   // with an icon the label gets smaller and sits below it
   let y;
   if (icon) {
-    g.drawImage(tint(icon, active ? fg : accent, 52), 46, active || stopKey ? 12 : 20);
+    g.drawImage(tint(icon, accent, 52), 46, stopKey ? 12 : 20);
     g.font = '700 17px sans-serif';
     y = 86;
   } else {
     g.font = '700 22px sans-serif';
-    y = active || stopKey ? 40 : 46;
+    y = stopKey ? 40 : 46;
   }
   g.fillStyle = fg;
   const lines = wrap(g, name, 124, icon ? 2 : 3);
@@ -201,15 +148,11 @@ function draw(ctx) {
   }
 
   g.font = '600 15px sans-serif';
-  g.fillStyle = dim;
-  if (k.error || (lastSyncError && !active)) {
+  g.fillStyle = '#9ca3af';
+  if (k.error) {
     g.fillStyle = '#ef4444';
-    const msg = wrap(g, k.error || lastSyncError, 128, 2);
+    const msg = wrap(g, k.error, 128, 2);
     msg.forEach((line, i) => g.fillText(line, 72, 118 + i * 17));
-  } else if (current && (active || stopKey)) {
-    g.font = `700 ${icon ? 26 : 30}px sans-serif`;
-    g.fillStyle = fg;
-    g.fillText(elapsed(current.start), 72, icon ? 135 : 128);
   } else if (k.busy) {
     g.fillText('…', 72, 128);
   } else if (!stopKey) {
@@ -221,7 +164,7 @@ function draw(ctx) {
 
 // ---- icons ----
 // The icon is stored as a PNG data URL (see the property inspector). Only its alpha channel is
-// used: it is filled with the key's text color, so it follows the project color / running state.
+// used: it is filled with the key's text color, so it follows the project color.
 
 const icons = {}; // data URL -> Image (loaded) or null (loading / failed)
 const tinted = {}; // data URL|color|size -> canvas
