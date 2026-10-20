@@ -1,0 +1,31 @@
+{
+  "SDKVersion": 1,
+  "Name": "AI Usage",
+  "Version": "0.1.0.0",
+  "Author": "lucavoit",
+  "Description": "Shows your GitHub Copilot or Claude usage on a key.",
+  "Category": "AI Usage",
+  "CategoryIcon": "images/plugin",
+  "Icon": "images/plugin",
+  "URL": "https://github.com/lucavoit/ajazz-steamdock-plugins",
+  "CodePath": "plugin/index.html",
+  "PropertyInspectorPath": "propertyinspector/index.html",
+  "OS": [
+    { "Platform": "windows", "MinimumVersion": "10" },
+    { "Platform": "mac", "MinimumVersion": "10.15" }
+  ],
+  "Software": { "MinimumVersion": "5.0" },
+  "Actions": [
+    {
+      "UUID": "com.lucavoit.aiusage.usage",
+      "Name": "AI Usage",
+      "Tooltip": "Displays Copilot or Claude usage. Press to refresh.",
+      "Icon": "images/action",
+      "Controllers": ["Keypad"],
+      "PropertyInspectorPath": "propertyinspector/index.html",
+      "States": [
+        { "Image": "images/key", "TitleAlignment": "bottom", "ShowTitle": false }
+      ]
+    }
+  ]
+}

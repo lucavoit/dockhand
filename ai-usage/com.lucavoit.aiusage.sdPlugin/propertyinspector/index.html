@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>AI Usage settings</title>
+<style>
+  body { font-family: sans-serif; font-size: 13px; color: #d8d8d8; background: #2d2d2d; margin: 8px; }
+  label { display: block; margin: 10px 0 3px; }
+  input, select { width: 100%; box-sizing: border-box; padding: 5px; background: #3d3d3d; color: #fff; border: 1px solid #555; border-radius: 3px; }
+  h4 { margin: 16px 0 0; border-top: 1px solid #555; padding-top: 10px; }
+  small { color: #999; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+  <label for="provider">Provider</label>
+  <select id="provider">
+    <option value="copilot">GitHub Copilot (premium requests)</option>
+    <option value="claude">Claude (API spend)</option>
+  </select>
+
+  <div id="copilotOpts">
+    <label for="copilotLimit">Monthly premium request allowance</label>
+    <input id="copilotLimit" type="number" min="1" placeholder="300">
+    <small>Pro = 300, Pro+ = 1500</small>
+  </div>
+  <div id="claudeOpts" class="hidden">
+    <label for="claudeBudget">Monthly budget (USD)</label>
+    <input id="claudeBudget" type="number" min="1" placeholder="50">
+  </div>
+
+  <label for="refreshMinutes">Refresh every (minutes)</label>
+  <input id="refreshMinutes" type="number" min="1" placeholder="5">
+
+  <h4>Credentials (shared by all keys)</h4>
+  <label for="githubUser">GitHub username</label>
+  <input id="githubUser" type="text">
+  <label for="githubToken">GitHub token (fine-grained, "Plan" read)</label>
+  <input id="githubToken" type="password">
+  <label for="anthropicAdminKey">Anthropic Admin API key (sk-ant-admin...)</label>
+  <input id="anthropicAdminKey" type="password">
+
+<script src="pi.js"></script>
+</body>
+</html>
