@@ -16,6 +16,16 @@ plain HTML/JS, no build step, no helper process.
   image such as a black glyph on white is converted automatically (dark = shape). The image is
   downscaled to 128 px and stored in the key's settings.
 - Choose "— Stop only —" as the project to get a plain stop key.
+- The key you last started is filled with its project color and marked "running". There is no
+  timer and no polling: Toggl's free plan only allows ~30 API calls per hour (HTTP 402 beyond that),
+  so Toggl is contacted only on a key press (current entry, stop, start = up to 3 calls). The marker
+  is therefore not updated by changes made in the Toggl app, and is empty after a restart.
+- Long client/project names: set a **key label** to replace the name shown on the key.
+- Optionally upload an **SVG or PNG icon** per key. Only its shape is used: it is recolored to the
+  project color (or white/black while the key is running). Use a transparent background; an opaque
+  image such as a black glyph on white is converted automatically (dark = shape). The image is
+  downscaled to 128 px and stored in the key's settings.
+- Choose "— Stop only —" as the project to get a plain stop key.
 - The key of the running project is filled with the project's color and shows a live timer; other
   keys show the project name with a color stripe. State is re-synced every 30 s, so changes made in
   the Toggl app show up too.

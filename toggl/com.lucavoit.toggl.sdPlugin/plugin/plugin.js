@@ -2,11 +2,9 @@ let websocket = null;
 let pluginUUID = null;
 let globalSettings = {};
 
-// Latest running entry from Toggl (null = nothing running, undefined = unknown yet)
+// Entry this plugin last started (null = we stopped it, undefined = unknown). Never polled: Toggl's
+// free plan allows only ~30 API calls/hour, so Toggl is only contacted when a key is pressed.
 let current;
-let lastSyncError = '';
-let poll = null;
-let tick = null;
 
 // context -> { settings, busy, error }
 const keys = {};
@@ -26,16 +24,13 @@ function connectElgatoStreamDeckSocket(port, uuid, registerEvent) {
     switch (msg.event) {
       case 'didReceiveGlobalSettings':
         globalSettings = (msg.payload && msg.payload.settings) || {};
-        sync();
         break;
       case 'willAppear':
         keys[ctx] = { settings: msg.payload.settings || {}, busy: false, error: '' };
-        startTimers();
         draw(ctx);
         break;
       case 'willDisappear':
         delete keys[ctx];
-        if (!Object.keys(keys).length) stopTimers();
         break;
       case 'didReceiveSettings':
         if (keys[ctx]) {
@@ -55,30 +50,6 @@ function send(obj) {
 }
 
 // ---- Toggl state ----
-
-function startTimers() {
-  if (poll) return;
-  sync();
-  poll = setInterval(sync, 30 * 1000); // pick up changes made in the Toggl app
-  tick = setInterval(() => Object.keys(keys).forEach(ctx => isActive(ctx) && draw(ctx)), 1000);
-}
-
-function stopTimers() {
-  clearInterval(poll);
-  clearInterval(tick);
-  poll = tick = null;
-}
-
-async function sync() {
-  if (!Object.keys(keys).length) return;
-  try {
-    current = await Toggl.current(globalSettings.apiToken);
-    lastSyncError = '';
-  } catch (e) {
-    lastSyncError = e.message || String(e);
-  }
-  Object.keys(keys).forEach(draw);
-}
 
 function targetProject(ctx) {
   const id = keys[ctx].settings.projectId;
@@ -123,12 +94,6 @@ async function press(ctx) {
 }
 
 // ---- rendering (144x144 canvas) ----
-
-function elapsed(startIso) {
-  const s = Math.max(0, Math.floor((Date.now() - Date.parse(startIso)) / 1000));
-  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
-  return h ? `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}` : `${m}:${String(sec).padStart(2, '0')}`;
-}
 
 function isLight(hex) {
   const n = parseInt(hex.slice(1), 16);
@@ -202,16 +167,14 @@ function draw(ctx) {
 
   g.font = '600 15px sans-serif';
   g.fillStyle = dim;
-  if (k.error || (lastSyncError && !active)) {
+  if (k.error) {
     g.fillStyle = '#ef4444';
-    const msg = wrap(g, k.error || lastSyncError, 128, 2);
+    const msg = wrap(g, k.error, 128, 2);
     msg.forEach((line, i) => g.fillText(line, 72, 118 + i * 17));
-  } else if (current && (active || stopKey)) {
-    g.font = `700 ${icon ? 26 : 30}px sans-serif`;
-    g.fillStyle = fg;
-    g.fillText(elapsed(current.start), 72, icon ? 135 : 128);
   } else if (k.busy) {
     g.fillText('…', 72, 128);
+  } else if (active) {
+    g.fillText('running', 72, icon ? 135 : 128);
   } else if (!stopKey) {
     g.fillText('start', 72, icon ? 135 : 128);
   }
