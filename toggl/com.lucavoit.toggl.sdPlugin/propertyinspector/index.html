@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Toggl Track settings</title>
+<style>
+  body { font-family: sans-serif; font-size: 13px; color: #d8d8d8; background: #2d2d2d; margin: 8px; }
+  label { display: block; margin: 10px 0 3px; }
+  input, select, button { width: 100%; box-sizing: border-box; padding: 5px; background: #3d3d3d; color: #fff; border: 1px solid #555; border-radius: 3px; }
+  button { margin-top: 6px; cursor: pointer; }
+  h4 { margin: 16px 0 0; border-top: 1px solid #555; padding-top: 10px; }
+  small { color: #999; }
+  #status { margin-top: 6px; min-height: 1.2em; }
+  .err { color: #f87171; }
+</style>
+</head>
+<body>
+  <label for="project">Project</label>
+  <select id="project"></select>
+  <button id="reload" type="button">Reload projects</button>
+  <div id="status"><small></small></div>
+
+  <label for="description">Description (optional)</label>
+  <input id="description" type="text" placeholder="shown on the new time entry">
+
+  <h4>Account</h4>
+  <label for="apiToken">Toggl API token</label>
+  <input id="apiToken" type="password" placeholder="Profile → API Token">
+  <small>Found at track.toggl.com/profile. Shared by all Toggl keys.</small>
+
+<script src="../plugin/toggl.js"></script>
+<script src="pi.js"></script>
+</body>
+</html>
