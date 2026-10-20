@@ -164,7 +164,8 @@ function draw(ctx) {
   const stopKey = targetProject(ctx) === null;
   const active = isActive(ctx);
   const accent = /^#[0-9a-f]{6}$/i.test(s.projectColor || '') ? s.projectColor : '#9ca3af';
-  const name = stopKey ? 'Stop' : (s.projectName || 'Pick a project');
+  const name = s.label || (stopKey ? 'Stop' : (s.projectName || 'Pick a project'));
+  const icon = loadIcon(s.icon);
 
   const c = document.createElement('canvas');
   c.width = c.height = 144;
@@ -182,13 +183,21 @@ function draw(ctx) {
     g.fillRect(0, 0, 144, 12);
   }
 
+  // with an icon the label gets smaller and sits below it
+  let y;
+  if (icon) {
+    g.drawImage(tint(icon, active ? fg : accent, 52), 46, active || stopKey ? 12 : 20);
+    g.font = '700 17px sans-serif';
+    y = 86;
+  } else {
+    g.font = '700 22px sans-serif';
+    y = active || stopKey ? 40 : 46;
+  }
   g.fillStyle = fg;
-  g.font = '700 22px sans-serif';
-  const lines = wrap(g, name, 124, 3);
-  let y = (active || stopKey ? 40 : 46);
+  const lines = wrap(g, name, 124, icon ? 2 : 3);
   for (const line of lines) {
     g.fillText(line, 72, y);
-    y += 25;
+    y += icon ? 19 : 25;
   }
 
   g.font = '600 15px sans-serif';
@@ -198,14 +207,49 @@ function draw(ctx) {
     const msg = wrap(g, k.error || lastSyncError, 128, 2);
     msg.forEach((line, i) => g.fillText(line, 72, 118 + i * 17));
   } else if (current && (active || stopKey)) {
-    g.font = '700 30px sans-serif';
+    g.font = `700 ${icon ? 26 : 30}px sans-serif`;
     g.fillStyle = fg;
-    g.fillText(elapsed(current.start), 72, 128);
+    g.fillText(elapsed(current.start), 72, icon ? 135 : 128);
   } else if (k.busy) {
     g.fillText('…', 72, 128);
   } else if (!stopKey) {
-    g.fillText('start', 72, 128);
+    g.fillText('start', 72, icon ? 135 : 128);
   }
 
   send({ event: 'setImage', context: ctx, payload: { image: c.toDataURL('image/png'), target: 0 } });
+}
+
+// ---- icons ----
+// The icon is stored as a PNG data URL (see the property inspector). Only its alpha channel is
+// used: it is filled with the key's text color, so it follows the project color / running state.
+
+const icons = {}; // data URL -> Image (loaded) or null (loading / failed)
+const tinted = {}; // data URL|color|size -> canvas
+
+function loadIcon(url) {
+  if (!url) return null;
+  if (url in icons) return icons[url];
+  icons[url] = null;
+  const img = new Image();
+  img.onload = () => {
+    icons[url] = img;
+    Object.keys(keys).forEach(draw);
+  };
+  img.src = url;
+  return null;
+}
+
+function tint(img, color, size) {
+  const key = img.src + '|' + color + '|' + size;
+  if (tinted[key]) return tinted[key];
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  const scale = Math.min(size / img.naturalWidth, size / img.naturalHeight);
+  const w = img.naturalWidth * scale, h = img.naturalHeight * scale;
+  g.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
+  g.globalCompositeOperation = 'source-in';
+  g.fillStyle = color;
+  g.fillRect(0, 0, size, size);
+  return (tinted[key] = c);
 }

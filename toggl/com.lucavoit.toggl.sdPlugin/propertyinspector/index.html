@@ -11,6 +11,9 @@
   h4 { margin: 16px 0 0; border-top: 1px solid #555; padding-top: 10px; }
   small { color: #999; }
   #status { margin-top: 6px; min-height: 1.2em; }
+  #iconRow { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
+  #iconRow button { margin-top: 0; }
+  #iconPreview { background: #555; border-radius: 4px; flex: none; }
   .err { color: #f87171; }
 </style>
 </head>
@@ -19,6 +22,17 @@
   <select id="project"></select>
   <button id="reload" type="button">Reload projects</button>
   <div id="status"><small></small></div>
+
+  <label for="label">Key label (optional, replaces the project name)</label>
+  <input id="label" type="text" placeholder="e.g. Acme">
+
+  <label>Icon (optional SVG or PNG)</label>
+  <input id="iconFile" type="file" accept=".svg,.png,image/svg+xml,image/png">
+  <div id="iconRow">
+    <canvas id="iconPreview" width="48" height="48"></canvas>
+    <button id="iconClear" type="button">Remove icon</button>
+  </div>
+  <small>Recolored to the project color. Use a transparent background; an opaque image on white is converted (dark = shape).</small>
 
   <label for="description">Description (optional)</label>
   <input id="description" type="text" placeholder="shown on the new time entry">
