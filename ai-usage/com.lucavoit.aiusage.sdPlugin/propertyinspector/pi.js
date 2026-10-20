@@ -3,8 +3,8 @@ let uuid = null;
 let settings = {};
 let globalSettings = {};
 
-const ACTION_FIELDS = ['provider', 'copilotLimit', 'claudeBudget', 'refreshMinutes'];
-const GLOBAL_FIELDS = ['githubUser', 'githubToken', 'anthropicAdminKey'];
+const ACTION_FIELDS = ['provider', 'claudeMetric', 'claudeLimit', 'refreshMinutes'];
+const GLOBAL_FIELDS = ['helperUrl'];
 const $ = id => document.getElementById(id);
 
 function connectElgatoStreamDeckSocket(port, inUUID, registerEvent, info, actionInfo) {

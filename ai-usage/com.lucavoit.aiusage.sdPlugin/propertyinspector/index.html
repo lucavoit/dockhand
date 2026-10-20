@@ -16,29 +16,29 @@
   <label for="provider">Provider</label>
   <select id="provider">
     <option value="copilot">GitHub Copilot (premium requests)</option>
-    <option value="claude">Claude (API spend)</option>
+    <option value="claude">Claude (Claude Code tokens)</option>
   </select>
 
   <div id="copilotOpts">
-    <label for="copilotLimit">Monthly premium request allowance</label>
-    <input id="copilotLimit" type="number" min="1" placeholder="300">
-    <small>Pro = 300, Pro+ = 1500</small>
+    <small>Uses the Copilot sign-in already stored by VS Code. Nothing to configure.</small>
   </div>
   <div id="claudeOpts" class="hidden">
-    <label for="claudeBudget">Monthly budget (USD)</label>
-    <input id="claudeBudget" type="number" min="1" placeholder="50">
+    <label for="claudeMetric">Show</label>
+    <select id="claudeMetric">
+      <option value="block">Current 5-hour window</option>
+      <option value="today">Today</option>
+      <option value="week">Last 7 days</option>
+    </select>
+    <label for="claudeLimit">Limit (thousand tokens, empty = your previous peak)</label>
+    <input id="claudeLimit" type="number" min="1" placeholder="auto">
   </div>
 
   <label for="refreshMinutes">Refresh every (minutes)</label>
   <input id="refreshMinutes" type="number" min="1" placeholder="5">
 
-  <h4>Credentials (shared by all keys)</h4>
-  <label for="githubUser">GitHub username</label>
-  <input id="githubUser" type="text">
-  <label for="githubToken">GitHub token (fine-grained, "Plan" read)</label>
-  <input id="githubToken" type="password">
-  <label for="anthropicAdminKey">Anthropic Admin API key (sk-ant-admin...)</label>
-  <input id="anthropicAdminKey" type="password">
+  <h4>Helper</h4>
+  <label for="helperUrl">Helper URL</label>
+  <input id="helperUrl" type="text" placeholder="http://127.0.0.1:47821">
 
 <script src="pi.js"></script>
 </body>

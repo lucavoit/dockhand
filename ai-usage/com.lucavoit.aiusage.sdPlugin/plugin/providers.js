@@ -1,72 +1,39 @@
-// Data providers. Each returns { used, limit, unit, label, detail }.
+// Data providers. Each returns { used, limit, unit, label, resetsAt }.
+// Everything comes from the local helper (helper/usage-server.js), which reads
+// usage from files on this machine, so no credentials are needed here.
+
+async function fetchHelper(global) {
+  const base = (global.helperUrl || 'http://127.0.0.1:47821').replace(/\/$/, '');
+  let res;
+  try {
+    res = await fetch(base + '/usage');
+  } catch {
+    throw new Error('Helper not running');
+  }
+  if (!res.ok) throw new Error('Helper ' + res.status);
+  return res.json();
+}
 
 const Providers = {
-  // GitHub Copilot premium requests for the current month.
-  // Needs a fine-grained PAT with "Plan" (user) read permission.
-  async copilot(global, settings) {
-    const user = (global.githubUser || '').trim();
-    const token = (global.githubToken || '').trim();
-    if (!user || !token) throw new Error('Set GitHub user + token');
-
-    const now = new Date();
-    const url = `https://api.github.com/users/${encodeURIComponent(user)}` +
-      `/settings/billing/premium_request/usage?year=${now.getUTCFullYear()}&month=${now.getUTCMonth() + 1}`;
-    const res = await fetch(url, {
-      headers: {
-        Accept: 'application/vnd.github+json',
-        Authorization: `Bearer ${token}`,
-        'X-GitHub-Api-Version': '2022-11-28'
-      }
-    });
-    if (!res.ok) throw new Error(`GitHub ${res.status}`);
-    const body = await res.json();
-    const items = (body.usageItems || []).filter(i => /copilot/i.test(i.product || i.sku || 'copilot'));
-    const used = items.reduce((s, i) => s + (Number(i.grossQuantity) || 0), 0);
-    return {
-      used,
-      limit: Number(settings.copilotLimit) || 300,
-      unit: 'req',
-      label: 'Copilot',
-      detail: 'premium requests'
-    };
+  async copilot(global) {
+    const d = await fetchHelper(global);
+    if (d.copilotError) throw new Error(d.copilotError);
+    const c = d.copilot;
+    return { used: c.used, limit: c.unlimited ? 0 : c.limit, unit: 'req', label: 'Copilot', resetsAt: c.resetsAt };
   },
 
-  // Claude API spend for the current month via the Admin API cost report.
-  // Needs an organization Admin API key (sk-ant-admin...). Personal Pro/Max
-  // subscriptions have no API for usage.
   async claude(global, settings) {
-    const key = (global.anthropicAdminKey || '').trim();
-    if (!key) throw new Error('Set Anthropic admin key');
-
-    const now = new Date();
-    const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
-    let cents = 0;
-    let page = null;
-    do {
-      const url = 'https://api.anthropic.com/v1/organizations/cost_report' +
-        `?starting_at=${encodeURIComponent(start)}&bucket_width=1d&limit=31` +
-        (page ? `&page=${encodeURIComponent(page)}` : '');
-      const res = await fetch(url, {
-        headers: {
-          'x-api-key': key,
-          'anthropic-version': '2023-06-01',
-          'anthropic-dangerous-direct-browser-access': 'true'
-        }
-      });
-      if (!res.ok) throw new Error(`Anthropic ${res.status}`);
-      const body = await res.json();
-      for (const bucket of body.data || []) {
-        for (const r of bucket.results || []) cents += parseFloat(r.amount) || 0;
-      }
-      page = body.has_more ? body.next_page : null;
-    } while (page);
-
+    const d = await fetchHelper(global);
+    if (d.claudeError) throw new Error(d.claudeError);
+    const metric = ['block', 'today', 'week'].includes(settings.claudeMetric) ? settings.claudeMetric : 'block';
+    const m = d.claude[metric];
+    const custom = Number(settings.claudeLimit) * 1000; // entered in thousands of tokens
     return {
-      used: cents / 100, // amounts are reported in cents
-      limit: Number(settings.claudeBudget) || 50,
-      unit: '$',
-      label: 'Claude',
-      detail: 'API spend'
+      used: m.used,
+      limit: custom > 0 ? custom : m.autoLimit,
+      unit: 'tok',
+      label: { block: 'Claude 5h', today: 'Claude day', week: 'Claude 7d' }[metric],
+      resetsAt: m.resetsAt
     };
   }
 };

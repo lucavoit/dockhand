@@ -75,8 +75,18 @@ function colorFor(pct) {
   return pct >= 90 ? '#ef4444' : pct >= 70 ? '#f59e0b' : '#34d399';
 }
 
-function fmt(v, unit) {
-  return unit === '$' ? '$' + v.toFixed(v < 100 ? 2 : 0) : String(Math.round(v));
+function fmt(v) {
+  if (v >= 1e6) return (v / 1e6).toFixed(1) + 'M';
+  if (v >= 1e4) return Math.round(v / 1e3) + 'k';
+  if (v >= 1e3) return (v / 1e3).toFixed(1) + 'k';
+  return String(Math.round(v));
+}
+
+function untilReset(ts) {
+  if (!ts) return '';
+  const m = Math.round((ts - Date.now()) / 60000);
+  if (m <= 0) return '';
+  return m >= 1440 ? Math.round(m / 1440) + 'd' : m >= 60 ? Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0') : m + 'm';
 }
 
 function newCanvas() {
@@ -96,21 +106,28 @@ function draw(ctx, d) {
 
   g.fillStyle = '#9ca3af';
   g.font = '600 20px sans-serif';
-  g.fillText(d.label, 72, 28);
+  g.fillText(d.label, 72, 26);
 
   g.fillStyle = col;
-  g.font = '700 44px sans-serif';
-  g.fillText(Math.round(pct) + '%', 72, 80);
+  g.font = '700 42px sans-serif';
+  g.fillText(d.limit > 0 ? Math.round(pct) + '%' : fmt(d.used), 72, 70);
 
   // progress bar
   g.fillStyle = '#2a2e38';
-  g.fillRect(16, 94, 112, 10);
+  g.fillRect(16, 82, 112, 10);
   g.fillStyle = col;
-  g.fillRect(16, 94, 112 * Math.min(1, pct / 100), 10);
+  g.fillRect(16, 82, 112 * Math.min(1, pct / 100), 10);
 
   g.fillStyle = '#e5e7eb';
   g.font = '500 17px sans-serif';
-  g.fillText(`${fmt(d.used, d.unit)} / ${fmt(d.limit, d.unit)}`, 72, 128);
+  g.fillText(d.limit > 0 ? `${fmt(d.used)} / ${fmt(d.limit)}` : 'unlimited', 72, 114);
+
+  const reset = untilReset(d.resetsAt);
+  if (reset) {
+    g.fillStyle = '#9ca3af';
+    g.font = '500 14px sans-serif';
+    g.fillText('resets ' + reset, 72, 136);
+  }
 
   send({ event: 'setImage', context: ctx, payload: { image: c.toDataURL('image/png'), target: 0 } });
 }

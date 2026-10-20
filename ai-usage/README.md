@@ -1,7 +1,7 @@
 # AI Usage – Ajazz Stream Dock plugin
 
-Shows how much of your **GitHub Copilot** premium requests or your **Claude API** budget
-you have used this month, as a percentage + progress bar on a key. Press the key to refresh.
+Shows how much of your **GitHub Copilot** premium requests or your **Claude Code** token usage
+you have used, as a percentage + progress bar on a key. Press the key to refresh.
 
 Built for the Ajazz AKP03 (Stream Dock software), using the Stream Deck-style plugin SDK.
 No build step – plain HTML/JS.
@@ -12,6 +12,7 @@ No build step – plain HTML/JS.
 
 ```
 ai-usage/
+├── helper/usage-server.js   local data reader (Node)
 └── com.lucavoit.aiusage.sdPlugin/
     ├── manifest.json
     ├── images/
@@ -29,22 +30,33 @@ ai-usage/
 
 (Paths may differ between software versions – check where your installed plugins live.)
 
-## Setup
+## Setup (no login, no API keys)
 
-Select the key and configure it in the property inspector:
+The plugin itself is sandboxed and cannot read your files, so a tiny helper reads local data and
+serves it on `127.0.0.1:47821`. It needs only [Node.js](https://nodejs.org) (no `npm install`):
 
-| Provider | What is shown | Credentials |
-|----------|---------------|-------------|
-| GitHub Copilot | Premium requests used this month vs. your allowance (Pro 300, Pro+ 1500) | Username + fine-grained personal access token with **Plan: read** |
-| Claude | API spend this month vs. a budget you set | Anthropic **Admin API key** (`sk-ant-admin...`) |
+```
+node helper/usage-server.js
+```
+
+Start it at login (Windows: Task Scheduler / Startup folder; macOS: Login Items or a LaunchAgent).
+If it isn't running, the key shows "Helper not running".
+
+| Provider | Source | Shown |
+|----------|--------|-------|
+| Claude | Claude Code transcripts in `~/.claude/projects/**/*.jsonl` (also `CLAUDE_CONFIG_DIR`) | Tokens in the current 5-hour window, today, or last 7 days |
+| GitHub Copilot | The sign-in VS Code / your editor already stored in `~/.config/github-copilot/` (`%LOCALAPPDATA%\github-copilot` on Windows), falling back to `gh auth token` | Premium requests used vs. your allowance, plus time to reset |
 
 Limitations:
 
-- Claude Pro/Max **subscription** usage (the 5-hour / weekly limits) has no public API, so only API
-  spend via the organization Admin API is supported.
-- Credentials are stored in the Stream Dock plugin settings on your machine, unencrypted.
-- The Copilot and Anthropic endpoints are called from the plugin with `fetch`; the Anthropic cost
-  amounts are assumed to be in cents.
+- **Claude** only counts what Claude Code wrote on *this* machine, not claude.ai chat or other
+  devices. Anthropic doesn't publish your plan's real limit, so the percentage is relative to a limit
+  you enter in the key settings, or by default your own previous peak (a rough gauge, not the real quota).
+  Cache-read tokens are excluded. The 5-hour window is estimated the same way `ccusage` does.
+- **Copilot** uses the undocumented `api.github.com/copilot_internal/user` endpoint that the editor
+  extensions use. It can change without notice, and it reuses your editor's token (the token never
+  leaves the helper). If you've never signed in to Copilot on this machine, it reports an error.
+- The helper listens on localhost only and exposes just usage numbers.
 
 ## Colors
 
@@ -52,5 +64,4 @@ Green below 70 %, amber 70–90 %, red above 90 %. Errors (missing credentials, 
 
 ## Ideas
 
-- Per-model breakdown, second key for Claude tokens
 - Knob support for cycling through providers
