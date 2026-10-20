@@ -58,9 +58,22 @@ Limitations:
   leaves the helper). If you've never signed in to Copilot on this machine, it reports an error.
 - The helper listens on localhost only and exposes just usage numbers.
 
-## Colors
+## Appearance
 
-Green below 70 %, amber 70–90 %, red above 90 %. Errors (missing credentials, HTTP status) are shown on the key.
+Pick a **Style** and **Colors** per key in the key settings (rows = color themes, columns = styles):
+
+![styles](docs/styles.png)
+
+| Style | Description |
+|-------|-------------|
+| Bar | percentage, progress bar, used / limit, time to reset |
+| Ring | circular gauge with the percentage inside |
+| Big number | just the percentage (or raw count when there is no limit) and time to reset |
+| Battery | shows what is *left*, draining as you use it |
+| Signal segments | ten-step meter |
+
+Themes: traffic light (green below 70 %, amber 70–90 %, red above), blue, orange, monochrome, light.
+Errors (missing credentials, HTTP status) are shown on the key.
 
 ## Ideas
 

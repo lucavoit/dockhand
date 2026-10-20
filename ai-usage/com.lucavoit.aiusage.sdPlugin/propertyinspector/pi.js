@@ -3,7 +3,7 @@ let uuid = null;
 let settings = {};
 let globalSettings = {};
 
-const ACTION_FIELDS = ['provider', 'claudeMetric', 'claudeLimit', 'refreshMinutes'];
+const ACTION_FIELDS = ['provider', 'claudeMetric', 'claudeLimit', 'style', 'theme', 'refreshMinutes'];
 const GLOBAL_FIELDS = ['helperUrl'];
 const $ = id => document.getElementById(id);
 
