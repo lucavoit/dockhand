@@ -12,7 +12,7 @@ No build step – plain HTML/JS.
 
 ```
 ai-usage/
-├── helper/usage-server.js   local data reader (Node)
+├── helper/                  local data reader (Node) + start-hidden.cmd / copilot-login.cmd
 └── com.lucavoit.aiusage.sdPlugin/
     ├── manifest.json
     ├── images/
@@ -39,13 +39,15 @@ serves it on `127.0.0.1:47821`. It needs only [Node.js](https://nodejs.org) (no 
 node helper/usage-server.js
 ```
 
-Start it at login (Windows: Task Scheduler / Startup folder; macOS: Login Items or a LaunchAgent).
-If it isn't running, the key shows "Helper not running".
+**Windows autostart:** press `Win+R`, run `shell:startup`, and put a shortcut to
+`helper\start-hidden.cmd` there (set the shortcut to run *Minimized* to avoid a brief flash). It starts
+the helper with no window and logs to `helper\helper.log`. Starting it twice is harmless.
+On macOS use Login Items or a LaunchAgent. If the helper isn't running, the key shows "Helper not running".
 
 | Provider | Source | Shown |
 |----------|--------|-------|
 | Claude | Claude Code transcripts in `~/.claude/projects/**/*.jsonl` (also `CLAUDE_CONFIG_DIR`) | Tokens in the current 5-hour window, today, or last 7 days |
-| GitHub Copilot | The sign-in VS Code / your editor already stored in `~/.config/github-copilot/` (`%LOCALAPPDATA%\github-copilot` on Windows), falling back to `gh auth token` | Premium requests used vs. your allowance, plus time to reset |
+| GitHub Copilot | A token from the one-time `helper\copilot-login.cmd`, else files from other Copilot clients (`apps.json`/`hosts.json`), else `gh auth token` | Premium requests used vs. your allowance, plus time to reset |
 
 Limitations:
 
@@ -53,9 +55,11 @@ Limitations:
   devices. Anthropic doesn't publish your plan's real limit, so the percentage is relative to a limit
   you enter in the key settings, or by default your own previous peak (a rough gauge, not the real quota).
   Cache-read tokens are excluded. The 5-hour window is estimated the same way `ccusage` does.
-- **Copilot** uses the undocumented `api.github.com/copilot_internal/user` endpoint that the editor
-  extensions use. It can change without notice, and it reuses your editor's token (the token never
-  leaves the helper). If you've never signed in to Copilot on this machine, it reports an error.
+- **Copilot**: VS Code keeps its GitHub sign-in in encrypted storage, so it can't be read from disk.
+  Run `helper\copilot-login.cmd` once (GitHub device login: open the link, type the code). The token is
+  saved in `~/.ai-usage-helper.json` and only ever sent to GitHub. The quota comes from the
+  undocumented `api.github.com/copilot_internal/user` endpoint that the editor extensions use, which can
+  change without notice.
 - The helper listens on localhost only and exposes just usage numbers.
 
 ## Appearance

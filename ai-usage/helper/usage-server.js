@@ -123,63 +123,124 @@ function claudeUsage() {
 
 // ---------- Copilot ----------
 
-function copilotTokenFromFiles() {
-  const dirs = process.platform === 'win32'
-    ? [path.join(process.env.LOCALAPPDATA || '', 'github-copilot')]
-    : [path.join(os.homedir(), '.config', 'github-copilot')];
+// VS Code keeps its GitHub sign-in in encrypted secret storage, so there is no
+// plain file to read. We try (in order): a token saved by `--login-copilot`,
+// files written by other Copilot clients, and the GitHub CLI.
+const OWN_TOKEN_FILE = path.join(os.homedir(), '.ai-usage-helper.json');
+const COPILOT_CLIENT_ID = 'Iv1.b507a08c87ecfe98'; // the public OAuth app used by Copilot editor plugins
+
+function readOwnToken() {
+  try { return JSON.parse(fs.readFileSync(OWN_TOKEN_FILE, 'utf8')).copilotToken || null; } catch { return null; }
+}
+
+function copilotTokensFromFiles() {
+  const dirs = [path.join(os.homedir(), '.config', 'github-copilot')];
+  if (process.env.LOCALAPPDATA) dirs.unshift(path.join(process.env.LOCALAPPDATA, 'github-copilot'));
+  const found = [];
   for (const d of dirs) {
     for (const name of ['apps.json', 'hosts.json']) {
       try {
         const j = JSON.parse(fs.readFileSync(path.join(d, name), 'utf8'));
         for (const [k, v] of Object.entries(j)) {
-          if (k.startsWith('github.com') && v && v.oauth_token) return v.oauth_token;
+          if (k.startsWith('github.com') && v && v.oauth_token) found.push(v.oauth_token);
         }
       } catch { /* try next */ }
     }
   }
-  return null;
+  return found;
 }
 
 function copilotTokenFromGh() {
   return new Promise(resolve =>
-    execFile('gh', ['auth', 'token'], { timeout: 5000 }, (err, out) => resolve(err ? null : out.trim() || null)));
+    execFile('gh', ['auth', 'token'], { timeout: 5000, shell: process.platform === 'win32' },
+      (err, out) => resolve(err ? null : out.trim() || null)));
 }
 
-function getJson(url, headers) {
+function request(url, { method = 'GET', headers = {}, body } = {}) {
   return new Promise((resolve, reject) => {
-    https.get(url, { headers }, res => {
+    const req = https.request(url, { method, headers }, res => {
       let b = '';
       res.on('data', c => (b += c));
-      res.on('end', () => res.statusCode === 200
-        ? resolve(JSON.parse(b))
-        : reject(new Error('GitHub ' + res.statusCode)));
-    }).on('error', reject);
+      res.on('end', () => {
+        let json = null;
+        try { json = JSON.parse(b); } catch { /* not json */ }
+        resolve({ status: res.statusCode, json });
+      });
+    });
+    req.on('error', reject);
+    if (body) req.write(body);
+    req.end();
   });
+}
+
+async function fetchQuota(token) {
+  // Undocumented endpoint, same one the editor extensions use.
+  const r = await request('https://api.github.com/copilot_internal/user', {
+    headers: {
+      Authorization: 'token ' + token,
+      Accept: 'application/json',
+      'User-Agent': 'GitHubCopilotChat/0.26.0',
+      'Editor-Version': 'vscode/1.99.0'
+    }
+  });
+  if (r.status !== 200) return { status: r.status };
+  const q = r.json && r.json.quota_snapshots && r.json.quota_snapshots.premium_interactions;
+  if (!q) return { status: 'no quota data' };
+  return {
+    data: {
+      unlimited: !!q.unlimited,
+      limit: q.entitlement,
+      used: Math.max(0, q.entitlement - q.remaining),
+      resetsAt: r.json.quota_reset_date ? Date.parse(r.json.quota_reset_date) : null
+    }
+  };
 }
 
 let copilotCache = null; // quota changes slowly; don't hammer the API
 async function copilotUsage() {
   if (copilotCache && Date.now() - copilotCache.at < 60e3) return copilotCache.data;
-  const token = copilotTokenFromFiles() || await copilotTokenFromGh();
-  if (!token) throw new Error('Sign in to Copilot in VS Code first');
 
-  // Undocumented endpoint, same one the editor extensions use.
-  const j = await getJson('https://api.github.com/copilot_internal/user', {
-    Authorization: 'token ' + token,
-    Accept: 'application/json',
-    'User-Agent': 'GitHubCopilotChat/0.26.0',
-    'Editor-Version': 'vscode/1.99.0'
-  });
-  const q = j.quota_snapshots && j.quota_snapshots.premium_interactions;
-  if (!q) throw new Error('No premium quota in response');
-  const data = {
-    unlimited: !!q.unlimited,
-    limit: q.entitlement,
-    used: Math.max(0, q.entitlement - q.remaining),
-    resetsAt: j.quota_reset_date ? Date.parse(j.quota_reset_date) : null
-  };
-  copilotCache = { at: Date.now(), data };
-  return data;
+  const candidates = [readOwnToken(), ...copilotTokensFromFiles()].filter(Boolean);
+  const gh = await copilotTokenFromGh();
+  if (gh) candidates.push(gh);
+  if (!candidates.length) throw new Error('No Copilot token. Run copilot-login.cmd once');
+
+  let lastStatus;
+  for (const token of candidates) {
+    const r = await fetchQuota(token);
+    if (r.data) { copilotCache = { at: Date.now(), data: r.data }; return r.data; }
+    lastStatus = r.status;
+  }
+  throw new Error(`Copilot rejected token (${lastStatus}). Run copilot-login.cmd`);
+}
+
+// One-time GitHub device login (same flow as `gh auth login`); stores the token locally.
+async function loginCopilot() {
+  const form = o => new URLSearchParams(o).toString();
+  const hdr = { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' };
+  const start = (await request('https://github.com/login/device/code', {
+    method: 'POST', headers: hdr, body: form({ client_id: COPILOT_CLIENT_ID, scope: 'read:user' })
+  })).json;
+  if (!start || !start.device_code) throw new Error('Could not start GitHub login');
+
+  console.log(`\nOpen ${start.verification_uri} and enter the code:  ${start.user_code}\n`);
+  let interval = (start.interval || 5) * 1000;
+  const deadline = Date.now() + start.expires_in * 1000;
+  while (Date.now() < deadline) {
+    await new Promise(r => setTimeout(r, interval));
+    const r = (await request('https://github.com/login/oauth/access_token', {
+      method: 'POST', headers: hdr,
+      body: form({ client_id: COPILOT_CLIENT_ID, device_code: start.device_code, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' })
+    })).json || {};
+    if (r.access_token) {
+      fs.writeFileSync(OWN_TOKEN_FILE, JSON.stringify({ copilotToken: r.access_token }), { mode: 0o600 });
+      console.log('Signed in. Token saved to ' + OWN_TOKEN_FILE);
+      return;
+    }
+    if (r.error === 'slow_down') interval += 5000;
+    else if (r.error && r.error !== 'authorization_pending') throw new Error(r.error);
+  }
+  throw new Error('Login timed out');
 }
 
 // ---------- server ----------
@@ -191,13 +252,20 @@ async function collect() {
   return out;
 }
 
-if (require.main === module) {
-  http.createServer(async (req, res) => {
+if (require.main === module && process.argv.includes('--login-copilot')) {
+  loginCopilot().catch(e => { console.error(e.message); process.exit(1); });
+} else if (require.main === module) {
+  const server = http.createServer(async (req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Content-Type', 'application/json');
     if (req.url.split('?')[0] !== '/usage') { res.statusCode = 404; return res.end('{}'); }
     res.end(JSON.stringify(await collect()));
-  }).listen(PORT, '127.0.0.1', () => console.log(`AI usage helper on http://127.0.0.1:${PORT}/usage`));
+  });
+  server.on('error', e => {
+    if (e.code === 'EADDRINUSE') { console.log('Helper already running on port ' + PORT); process.exit(0); }
+    throw e;
+  });
+  server.listen(PORT, '127.0.0.1', () => console.log(`AI usage helper on http://127.0.0.1:${PORT}/usage`));
 }
 
 module.exports = { collect, claudeUsage, buildBlocks };
