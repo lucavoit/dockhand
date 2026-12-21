@@ -3,8 +3,10 @@
   "isRoot": true,
   "tools": {
     "wix": {
-      "version": "6.0.2",
-      "commands": [ "wix" ],
+      "version": "7.0.1",
+      "commands": [
+        "wix"
+      ],
       "rollForward": false
     }
   }
