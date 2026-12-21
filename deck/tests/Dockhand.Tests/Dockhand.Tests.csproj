@@ -6,13 +6,16 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Dockhand.Actions\Dockhand.Actions.csproj" />
+    <ProjectReference Include="..\..\src\Dockhand.Editor\Dockhand.Editor.csproj" />
+    <ProjectReference Include="..\..\src\Dockhand.Host\Dockhand.Host.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="xunit.runner.visualstudio" />
-    <!-- lets the rendering tests run on Linux CI as well as Windows -->
-    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" />
+    <!-- headless Avalonia renders the editor in tests (and its screenshots); also brings Skia's Linux native library -->
+    <PackageReference Include="Avalonia.Headless" />
+    <PackageReference Include="Avalonia.Skia" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

@@ -1,0 +1,323 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Dockhand.Core.Actions;
+using KeyCanvas = Dockhand.Core.Rendering.KeyCanvas;
+using Dockhand.Device;
+using DeckControl = Dockhand.Device.Control;
+
+namespace Dockhand.Editor;
+
+/// <summary>Right-hand panel: the selected control's action, title and settings form.</summary>
+internal sealed class Inspector : UserControl
+{
+    private static readonly string[] Swatches = ["#f59e0b", "#38bdf8", "#34d399", "#a78bfa", "#ef4444", "#f472b6", "#e5e7eb", "#64748b"];
+
+    private readonly EditorSession _session;
+    private readonly MainWindow _window;
+    private readonly StackPanel _panel = new() { Spacing = 14, Margin = new Thickness(22, 22, 22, 28) };
+    private string? _shownFor;
+    private bool _building;
+
+    public Inspector(EditorSession session, MainWindow window)
+    {
+        _session = session;
+        _window = window;
+        Content = new ScrollViewer { Content = _panel };
+    }
+
+    private string SelectionKey => $"{_session.EditingDeckStyle}|{_session.Page}|{_session.Selected}|{_session.SelectedSlot?.Action}|{_session.Document.Pages.Count}|{_session.Live}";
+
+    public void RebuildIfSelectionChanged()
+    {
+        if (_shownFor != SelectionKey)
+            Rebuild();
+    }
+
+    public void Rebuild()
+    {
+        _building = true;
+        try
+        {
+            _shownFor = SelectionKey;
+            _panel.Children.Clear();
+            if (_session.EditingDeckStyle)
+            {
+                BuildDeckStyle();
+                return;
+            }
+            var control = _session.Selected;
+            var slot = _session.SelectedSlot;
+            var reg = slot is null ? null : _session.Catalog.Registry.Get(slot.Action);
+
+            AddHeading(Heading(control), $"{Kind(control)} \u00B7 {_session.Page}");
+            var actionCard = Section(null);
+
+            // Action picker
+            var items = new List<ActionItem> { ActionItem.None };
+            items.AddRange(_session.Catalog.For(control).OrderBy(r => r.Group).ThenBy(r => r.DisplayName).Select(r => new ActionItem(r)));
+            if (slot is not null && reg is null)
+                items.Add(new ActionItem(new DeckActionRegistration(slot.Action, typeof(object), slot.Action, "Unknown")));
+            var picker = new ComboBox
+            {
+                ItemsSource = items,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                ItemTemplate = new FuncDataTemplate<ActionItem>((item, _) => ItemView(item)),
+                SelectedItem = items.FirstOrDefault(i => i.Id == slot?.Action) ?? ActionItem.None,
+            };
+            picker.SelectionChanged += (_, _) =>
+            {
+                if (!_building && picker.SelectedItem is ActionItem item)
+                    _session.SetAction(control, item.Id);
+            };
+            actionCard.Children.Add(Field("Action", picker, reg?.Description));
+
+            if (slot is null)
+            {
+                actionCard.Children.Add(new TextBlock
+                {
+                    Text = control.Type == ControlType.Knob
+                        ? "Pick what this knob does when you turn or press it."
+                        : "Pick an action to put on this control.",
+                    Foreground = MainWindow.Faint, TextWrapping = TextWrapping.Wrap,
+                });
+                return;
+            }
+
+            // Title: actions with their own "label" setting use that instead, unless the profile already has a title.
+            var fields = _session.Catalog.Fields(slot.Action);
+            var hasLabel = fields.Any(f => f.Key == "label");
+            if (!hasLabel || slot.Title is not null)
+            {
+                var title = new TextBox { Text = slot.Title ?? "", PlaceholderText = "Optional" };
+                title.TextChanged += (_, _) => { if (!_building) _session.SetTitle(control, title.Text); };
+                actionCard.Children.Add(Field("Title", title, hasLabel ? "Used when Label below is empty." : "Shown while the action is loading."));
+            }
+
+            // Settings
+            if (fields.Count > 0)
+            {
+                var settingsCard = Section("Settings");
+                var editor = new SettingsEditor(fields, slot.Settings);
+                foreach (var field in fields)
+                    settingsCard.Children.Add(FieldEditor(editor, field, v => _session.SetSettings(control, v)));
+            }
+
+            // Appearance: only keys have a screen.
+            if (control.Type == ControlType.Key)
+            {
+                var appearance = Section("Appearance", "Overrides the deck style for this key. Leave empty to use the deck style.");
+                var style = new SettingsEditor(_session.Catalog.StyleFields, EditorSession.StyleValues(slot.Style));
+                foreach (var field in _session.Catalog.StyleFields)
+                    appearance.Children.Add(FieldEditor(style, field, v => _session.SetStyle(control, v)));
+            }
+
+            // Actions
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 2, 0, 0) };
+            var press = Ui.Button("Press now", "primary", "Run this action on the running deck");
+            press.IsEnabled = _session.Live;
+            press.Click += async (_, _) => await _session.PressAsync(control);
+            var clear = Ui.Button("Clear", "ghost", "Remove the action from this control");
+            clear.Click += (_, _) => _session.SetAction(control, null);
+            buttons.Children.Add(press);
+            buttons.Children.Add(clear);
+            _panel.Children.Add(buttons);
+        }
+        finally
+        {
+            _building = false;
+        }
+    }
+
+    private void BuildDeckStyle()
+    {
+        AddHeading("Deck style", "All keys");
+        var card = Section(null, "Font, text and background for every key. A key's own Appearance settings win.");
+        var style = new SettingsEditor(_session.Catalog.StyleFields, EditorSession.StyleValues(_session.Document.Profile.Style));
+        foreach (var field in _session.Catalog.StyleFields)
+            card.Children.Add(FieldEditor(style, field, v => _session.SetDeckStyle(v)));
+    }
+
+    private void AddHeading(string title, string kind)
+    {
+        var head = new StackPanel { Spacing = 2, Margin = new Thickness(2, 0, 0, 4) };
+        head.Children.Add(Ui.Label(kind));
+        head.Children.Add(new TextBlock { Text = title, FontSize = 24, FontWeight = FontWeight.SemiBold, FontFamily = Ui.DisplayFont });
+        _panel.Children.Add(head);
+    }
+
+    /// <summary>Adds a card to the panel and returns the stack to put its fields in.</summary>
+    private StackPanel Section(string? title, string? note = null)
+    {
+        var inner = new StackPanel { Spacing = 14 };
+        if (title is not null || note is not null)
+        {
+            var head = new StackPanel { Spacing = 3, Margin = new Thickness(0, 0, 0, 2) };
+            if (title is not null)
+                head.Children.Add(Ui.Label(title));
+            if (note is not null)
+                head.Children.Add(new TextBlock { Text = note, Foreground = Ui.Faint, FontSize = 12, TextWrapping = TextWrapping.Wrap });
+            inner.Children.Add(head);
+        }
+        _panel.Children.Add(Ui.CardOf(inner));
+        return inner;
+    }
+
+    private Avalonia.Controls.Control FieldEditor(SettingsEditor editor, SettingField field, Action<System.Text.Json.JsonElement?> commit)
+    {
+        var error = new TextBlock { Foreground = MainWindow.Warn, FontSize = 12, IsVisible = false, TextWrapping = TextWrapping.Wrap };
+        void Apply(string? text)
+        {
+            // Controls can echo their initial value after the form is built; only real edits count.
+            if (_building || (text ?? "") == editor.GetText(field))
+                return;
+            var message = editor.SetText(field, text);
+            error.Text = message ?? "";
+            error.IsVisible = message is not null;
+            if (message is null)
+                commit(editor.ToElement());
+        }
+
+        Avalonia.Controls.Control input;
+        switch (field.Kind)
+        {
+            case SettingKind.Toggle:
+                var toggle = new ToggleSwitch { IsChecked = editor.GetBool(field), OnContent = "On", OffContent = "Off" };
+                toggle.IsCheckedChanged += (_, _) =>
+                {
+                    if (_building)
+                        return;
+                    editor.SetBool(field, toggle.IsChecked == true);
+                    commit(editor.ToElement());
+                };
+                input = toggle;
+                break;
+            case SettingKind.Choice:
+                var choices = field.Choices.SelectMany(c => c switch
+                {
+                    ChoicesAttribute.Pages => _session.Document.Pages,
+                    ChoicesAttribute.Fonts => KeyCanvas.InstalledFonts(),
+                    _ => [c],
+                }).Distinct().ToList();
+                var current = editor.GetText(field);
+                if (current.Length > 0 && !choices.Contains(current))
+                    choices.Insert(0, current);
+                // Optional choices (no default) can be reset to "use the default".
+                const string Default = "Default";
+                if (field.Default is null)
+                    choices.Insert(0, Default);
+                var combo = new ComboBox
+                {
+                    ItemsSource = choices,
+                    SelectedItem = current.Length > 0 ? current : field.Default is null ? Default : null,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                };
+                if (field.Choices.Contains(ChoicesAttribute.Fonts))
+                    combo.ItemTemplate = new FuncDataTemplate<string>((name, _) => new TextBlock
+                    {
+                        Text = name,
+                        FontFamily = name == Default ? FontFamily.Default : new FontFamily(name),
+                    });
+                combo.SelectionChanged += (_, _) => Apply(combo.SelectedItem as string is Default ? "" : combo.SelectedItem as string);
+                input = combo;
+                break;
+            case SettingKind.Color:
+                var box = new TextBox { Text = editor.GetText(field), PlaceholderText = "#rrggbb", Width = 110, HorizontalAlignment = HorizontalAlignment.Left };
+                var swatch = new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(8), BorderBrush = Brush.Parse("#334059"), BorderThickness = new Thickness(1) };
+                void Paint() => swatch.Background = Color.TryParse(box.Text, out var c) ? new SolidColorBrush(c) : Brushes.Transparent;
+                Paint();
+                box.TextChanged += (_, _) => { Paint(); Apply(box.Text); };
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+                row.Children.Add(swatch);
+                row.Children.Add(box);
+                foreach (var hex in Swatches)
+                {
+                    var preset = new Border
+                    {
+                        Width = 16, Height = 16, CornerRadius = new CornerRadius(8), Background = Brush.Parse(hex),
+                        BorderBrush = Brush.Parse("#33FFFFFF"), BorderThickness = new Thickness(1),
+                        VerticalAlignment = VerticalAlignment.Center, Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
+                    };
+                    ToolTip.SetTip(preset, hex);
+                    preset.PointerReleased += (_, _) => box.Text = hex;
+                    row.Children.Add(preset);
+                }
+                input = row;
+                break;
+            case SettingKind.Multiline:
+            case SettingKind.List:
+            case SettingKind.Json:
+                var multi = new TextBox
+                {
+                    Text = editor.GetText(field),
+                    AcceptsReturn = true,
+                    TextWrapping = field.Kind == SettingKind.Json ? TextWrapping.NoWrap : TextWrapping.Wrap,
+                    MinHeight = field.Kind == SettingKind.Json ? 110 : 64,
+                    PlaceholderText = field.Kind == SettingKind.List ? "One per line" : null,
+                    FontFamily = field.Kind == SettingKind.Json ? new FontFamily("Cascadia Mono, Consolas, monospace") : FontFamily.Default,
+                };
+                multi.TextChanged += (_, _) => Apply(multi.Text);
+                input = multi;
+                break;
+            default:
+                var text = new TextBox { Text = editor.GetText(field), PlaceholderText = field.Default is null ? null : "" };
+                if (field.Kind is SettingKind.Integer or SettingKind.Number)
+                {
+                    text.Width = 120;
+                    text.HorizontalAlignment = HorizontalAlignment.Left;
+                }
+                text.TextChanged += (_, _) => Apply(text.Text);
+                input = text;
+                break;
+        }
+        var stack = (StackPanel)Field(field.Label, input, field.Description);
+        stack.Children.Add(error);
+        return stack;
+    }
+
+    private static Avalonia.Controls.Control Field(string label, Avalonia.Controls.Control input, string? help)
+    {
+        var stack = new StackPanel { Spacing = 5 };
+        stack.Children.Add(new TextBlock { Text = label, FontWeight = FontWeight.Medium, FontSize = 13, Foreground = Ui.Text });
+        stack.Children.Add(input);
+        if (!string.IsNullOrWhiteSpace(help))
+            stack.Children.Add(new TextBlock { Text = help, Foreground = MainWindow.Faint, FontSize = 12, TextWrapping = TextWrapping.Wrap });
+        return stack;
+    }
+
+    private static Avalonia.Controls.Control ItemView(ActionItem item)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        row.Children.Add(new TextBlock { Text = item.Name });
+        if (item.Group is { } g)
+            row.Children.Add(new TextBlock { Text = g, Foreground = MainWindow.Faint, FontSize = 12, VerticalAlignment = VerticalAlignment.Center });
+        return row;
+    }
+
+    private static string Heading(DeckControl c) => c.Type switch
+    {
+        ControlType.Key => $"Key {c.Index + 1}",
+        ControlType.Button => $"Button {c.Index + 1}",
+        _ => $"Knob {c.Index + 1}",
+    };
+
+    private static string Kind(DeckControl c) => c.Type switch
+    {
+        ControlType.Key => "Display key",
+        ControlType.Button => "Button under the keys",
+        _ => "Turn and press",
+    };
+
+    private sealed record ActionItem(string? Id, string Name, string? Group)
+    {
+        public static readonly ActionItem None = new(null, "Nothing", null);
+
+        public ActionItem(DeckActionRegistration r) : this(r.Id, r.DisplayName, r.Group)
+        {
+        }
+
+        public override string ToString() => Name;
+    }
+}

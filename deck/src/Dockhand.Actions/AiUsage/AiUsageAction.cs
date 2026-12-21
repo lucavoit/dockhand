@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Dockhand.Core.Actions;
 using Dockhand.Core.Rendering;
 using SkiaSharp;
@@ -7,18 +8,24 @@ namespace Dockhand.Actions.AiUsage;
 public sealed class AiUsageSettings
 {
     /// <summary>"claude" or "copilot".</summary>
+    [Choices("claude", "copilot")]
     public string Provider { get; set; } = "copilot";
 
     /// <summary>Claude window: "block" (5 h), "today", "week".</summary>
+    [Description("Claude window: block = the current 5-hour block, today, or the last 7 days.")]
+    [Choices("block", "today", "week")]
     public string ClaudeMetric { get; set; } = "block";
 
     /// <summary>Claude limit in thousands of tokens; 0 = your previous peak.</summary>
+    [Description("Claude limit in thousands of tokens; 0 = your previous peak.")]
     public double ClaudeLimit { get; set; }
 
     /// <summary>bar, ring, big, battery, segments.</summary>
+    [Choices("bar", "ring", "big", "battery", "segments")]
     public string Style { get; set; } = "bar";
 
     /// <summary>traffic, blue, orange, mono, light.</summary>
+    [Choices("traffic", "blue", "orange", "mono", "light")]
     public string Theme { get; set; } = "traffic";
 }
 
@@ -67,7 +74,7 @@ public sealed class AiUsageAction(AiUsageService usage) : DeckAction<AiUsageSett
     public override void RenderPlaceholder(KeyCanvas canvas)
     {
         var t = Themes.GetValueOrDefault(Settings.Theme) ?? Themes["traffic"];
-        canvas.Clear(t.Bg);
+        canvas.Surface(null, t.Bg);
         canvas.Text(IsClaude ? "Claude" : "Copilot", KeyCanvas.Center, 30, 20, t.Dim, FontWeight.SemiBold);
         canvas.Text("…", KeyCanvas.Center, 82, 42, t.Text, FontWeight.Bold);
     }
@@ -77,7 +84,7 @@ public sealed class AiUsageAction(AiUsageService usage) : DeckAction<AiUsageSett
         var t = Themes.GetValueOrDefault(Settings.Theme) ?? Themes["traffic"];
         var snapshot = usage.Current;
         var (used, limit, label, resets, error) = IsClaude ? Claude(snapshot) : Copilot(snapshot);
-        canvas.Clear(t.Bg);
+        canvas.Surface(null, t.Bg);
         if (error is not null)
         {
             DrawError(canvas, t, error);

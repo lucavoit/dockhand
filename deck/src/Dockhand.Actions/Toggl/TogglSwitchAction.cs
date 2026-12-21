@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Dockhand.Core.Actions;
 using Dockhand.Core.Rendering;
 using Microsoft.Extensions.Logging;
@@ -8,20 +9,25 @@ namespace Dockhand.Actions.Toggl;
 public sealed class TogglSettings
 {
     /// <summary>Project to switch to; leave empty for a plain stop key. List ids with: Dockhand toggl projects</summary>
+    [Description("Project to switch to; leave empty for a plain stop key. List ids with: Dockhand toggl projects")]
     public long? ProjectId { get; set; }
 
     public long? WorkspaceId { get; set; }
     public string? ProjectName { get; set; }
 
     /// <summary>#rrggbb, as listed by "Dockhand toggl projects".</summary>
+    [Description("#rrggbb, as listed by \"Dockhand toggl projects\".")]
+    [Color]
     public string? ProjectColor { get; set; }
 
     public string? Description { get; set; }
 
     /// <summary>Replaces the project name on the key.</summary>
+    [Description("Replaces the project name on the key.")]
     public string? Label { get; set; }
 
     /// <summary>Optional PNG icon; only its shape is used, recoloured to the project colour.</summary>
+    [Description("Optional PNG icon; only its shape is used, recoloured to the project colour.")]
     public string? Icon { get; set; }
 }
 
@@ -84,13 +90,13 @@ public sealed class TogglSwitchAction(TogglService toggl) : DeckAction<TogglSett
         var name = Settings.Label ?? (IsStopKey ? "Stop" : Settings.ProjectName ?? "Pick a project");
         var running = live && IsRunning;
 
-        g.Clear(running ? accent.WithAlpha(70) : Theme.Background);
+        g.Surface(IsStopKey ? Theme.Error : accent, emphasis: running ? 1 : 0);
         if (!IsStopKey)
-            g.Rect(0, 0, KeyCanvas.Size, running ? 18 : 12, accent);
+            g.AccentPill(accent, running ? 60 : 34);
 
         if (_icon is not null)
         {
-            g.Image(_icon, 46, IsStopKey ? 12 : 20, 52, accent);
+            g.Image(_icon, 46, IsStopKey ? 12 : 20, 52, g.IconColor(accent));
             g.TextBlock(name, 86, 17, Theme.Text, 2, 19, FontWeight.Bold, 124);
         }
         else

@@ -1,0 +1,119 @@
+using System.Text.Json;
+using Dockhand.Core.Configuration;
+using Dockhand.Core.Rendering;
+using Dockhand.Device;
+using Dockhand.Editor;
+using SkiaSharp;
+
+namespace Dockhand.Tests;
+
+public sealed class StyleTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "deck-style-" + Guid.NewGuid().ToString("N"));
+
+    [Fact]
+    public void Key_values_win_over_deck_values()
+    {
+        var deck = new KeyStyle { Font = "Inter", TextColor = "#ffffff", Background = "#000000" };
+        var key = new KeyStyle { TextColor = "#ff0000", TextSize = 150 };
+        var merged = KeyStyle.Merge(deck, key)!;
+        Assert.Equal("Inter", merged.Font);
+        Assert.Equal("#ff0000", merged.TextColor);
+        Assert.Equal(150, merged.TextSize);
+        Assert.Equal("#000000", merged.Background);
+        Assert.Null(KeyStyle.Merge(null, new KeyStyle()));
+        Assert.Same(deck, KeyStyle.Merge(deck, null));
+    }
+
+    [Fact]
+    public void Background_and_text_colour_apply_to_any_action()
+    {
+        var style = new KeyStyle { Background = "#102030", TextColor = "#ff0000" };
+        using var bitmap = Draw(style, c =>
+        {
+            c.Clear(SKColors.Black);
+            c.Rect(0, 60, 144, 24, SKColors.White); // a white bar is not text: keeps its colour
+            c.Text("HHHH", KeyCanvas.Center, 130, 30, SKColors.White);
+        });
+        Assert.Equal(new SKColor(0x10, 0x20, 0x30), bitmap.GetPixel(2, 2));
+        Assert.Equal(SKColors.White, bitmap.GetPixel(72, 72));
+        Assert.Contains(Pixels(bitmap, 120, 144), p => p.Red > 200 && p.Green < 60 && p.Blue < 60);
+        Assert.DoesNotContain(Pixels(bitmap, 120, 144), p => p.Red > 200 && p.Green > 200 && p.Blue > 200);
+    }
+
+    [Fact]
+    public void Coloured_text_keeps_its_colour()
+    {
+        var style = new KeyStyle { TextColor = "#ff0000" };
+        using var bitmap = Draw(style, c =>
+        {
+            c.Clear(SKColors.Black);
+            c.Text("HHHH", KeyCanvas.Center, 100, 40, new SKColor(0x34, 0xd3, 0x99));
+        });
+        Assert.DoesNotContain(Pixels(bitmap, 60, 110), p => p.Red > 200 && p.Green < 60);
+        Assert.Contains(Pixels(bitmap, 60, 110), p => p.Green > 180);
+    }
+
+    [Fact]
+    public void Text_size_scales_text()
+    {
+        static int Lit(SKBitmap b) => Pixels(b, 0, 144).Count(p => p.Red > 128);
+        using var normal = Draw(null, c => { c.Clear(SKColors.Black); c.Text("Hello", KeyCanvas.Center, 80, 20, SKColors.White); });
+        using var big = Draw(new KeyStyle { TextSize = 200 }, c => { c.Clear(SKColors.Black); c.Text("Hello", KeyCanvas.Center, 80, 20, SKColors.White); });
+        Assert.True(Lit(big) > Lit(normal) * 2.5, $"{Lit(big)} vs {Lit(normal)}");
+    }
+
+    [Fact]
+    public void Style_round_trips_through_the_profile_and_the_editor()
+    {
+        Directory.CreateDirectory(_dir);
+        var path = Path.Combine(_dir, "profile.json");
+        File.WriteAllText(path, """
+            { "style": { "font": "Inter", "background": "#111111" },
+              "pages": { "main": { "keys": [ { "action": "info.clock", "style": { "textColor": "#38bdf8" } } ] } } }
+            """);
+        var profile = ProfileJson.Parse(File.ReadAllText(path));
+        Assert.Equal("Inter", profile.Style!.Font);
+        Assert.Equal("#38bdf8", profile.Pages["main"].Keys[0]!.Style!.TextColor);
+
+        using var session = new EditorSession(new DeckPaths(path, Path.Combine(_dir, "data")),
+            client: new Dockhand.Core.Remote.DeckClient("dockhand-test-" + Guid.NewGuid().ToString("N")));
+        var before = session.KeyImage(0);
+
+        // Same values from the form: nothing changes.
+        session.SetStyle(Control.Key(0), EditorSession.StyleValues(session.SlotOf(Control.Key(0))!.Style));
+        session.SetDeckStyle(EditorSession.StyleValues(session.Document.Profile.Style));
+        Assert.False(session.Document.Dirty);
+
+        session.SetStyle(Control.Key(0), JsonSerializer.SerializeToElement(new { textColor = "#ff0000", textSize = 120 }));
+        session.SetDeckStyle(JsonSerializer.SerializeToElement(new { background = "#202020" }));
+        Assert.True(session.Document.Dirty);
+        Assert.NotEqual(before, session.KeyImage(0));
+        session.SaveIfDirty();
+
+        var saved = ProfileJson.Parse(File.ReadAllText(path));
+        Assert.Equal("#202020", saved.Style!.Background);
+        Assert.Null(saved.Style.Font);
+        Assert.Equal(120, saved.Pages["main"].Keys[0]!.Style!.TextSize);
+
+        session.SetStyle(Control.Key(0), null);
+        session.SetDeckStyle(JsonSerializer.SerializeToElement(new { }));
+        session.SaveIfDirty();
+        Assert.DoesNotContain("style", File.ReadAllText(path));
+    }
+
+    private static SKBitmap Draw(KeyStyle? style, Action<KeyCanvas> draw) =>
+        SKBitmap.Decode(KeyRenderer.RenderPreviewPng(draw, style: style));
+
+    private static IEnumerable<SKColor> Pixels(SKBitmap b, int y0, int y1)
+    {
+        for (var y = y0; y < Math.Min(y1, b.Height); y++)
+            for (var x = 0; x < b.Width; x++)
+                yield return b.GetPixel(x, y);
+    }
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_dir, true); } catch (IOException) { }
+    }
+}

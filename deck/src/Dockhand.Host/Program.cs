@@ -17,6 +17,7 @@ using SkiaSharp;
 
 // Dockhand                       run the deck (what the logon task starts)
 // Dockhand start                 run the deck in the background and return
+// Dockhand edit                  open the settings editor (also: left-click the tray icon)
 // Dockhand detect                list connected decks and their USB ids (tell us your model)
 // Dockhand test                  light every key and print presses/knob turns (the hardware spike)
 // Dockhand ctl status|page …     talk to the running instance
@@ -35,8 +36,9 @@ try
 {
     return options.Verb switch
     {
-        null or "run" => Run(paths),
+        null or "run" => Run(paths, options.NoTray),
         "start" => StartDetached(),
+        "edit" => Edit(paths),
         "detect" => Detect(),
         "test" => await TestPatternAsync(),
         "ctl" => await ControlPipe.SendAsync(string.Join(' ', options.Rest)),
@@ -54,7 +56,7 @@ catch (Exception ex) when (options.Verb is not (null or "run"))
     return 1;
 }
 
-static int Run(DeckPaths paths)
+static int Run(DeckPaths paths, bool noTray)
 {
     using var single = new Mutex(initiallyOwned: true, @"Local\Dockhand", out var first);
     if (!first)
@@ -82,10 +84,26 @@ static int Run(DeckPaths paths)
     builder.Services.AddDeckRuntime(paths);
     builder.Services.AddBuiltInActions();
     builder.Services.AddHostedService<ControlPipe>();
+    if (OperatingSystem.IsWindows() && !noTray)
+        builder.Services.AddHostedService<Dockhand.Host.Tray.TrayIcon>();
 
     using var host = builder.Build();
     host.Run();
     return 0;
+}
+
+/// <summary>The editor runs in its own process on an STA thread (Windows UI requirement); the deck keeps running.</summary>
+static int Edit(DeckPaths paths)
+{
+    Directory.CreateDirectory(paths.ConfigDirectory);
+    SeedProfile(paths);
+    var code = 0;
+    var ui = new Thread(() => code = Dockhand.Editor.EditorApp.Run(paths, []));
+    if (OperatingSystem.IsWindows())
+        ui.SetApartmentState(ApartmentState.STA);
+    ui.Start();
+    ui.Join();
+    return code;
 }
 
 /// <summary>Starts the deck in the background and returns at once (used by the installer).</summary>
@@ -236,8 +254,9 @@ static string ReadHidden()
 static int Usage()
 {
     Console.WriteLine("""
-        Dockhand                          run the deck
+        Dockhand [--no-tray]              run the deck
         Dockhand start                    run the deck in the background and return
+        Dockhand edit                     open the settings editor (or left-click the tray icon)
         Dockhand detect                   list connected decks and their USB ids
         Dockhand test                     light every key and print input (hardware check)
         Dockhand ctl <command>            status | page <name> | next | prev | brightness <n> | sleep | wake | reload | quit
@@ -265,11 +284,12 @@ static void AttachToParentConsole()
 [DllImport("kernel32.dll")]
 static extern bool AttachConsole(int processId);
 
-internal sealed record Options(string? Verb, string[] Rest, string? Profile, string? Data)
+internal sealed record Options(string? Verb, string[] Rest, string? Profile, string? Data, bool NoTray)
 {
     public static Options Parse(string[] args)
     {
         string? profile = null, data = null;
+        var noTray = false;
         var rest = new List<string>();
         for (var i = 0; i < args.Length; i++)
         {
@@ -277,9 +297,10 @@ internal sealed record Options(string? Verb, string[] Rest, string? Profile, str
             {
                 case "--profile" when i + 1 < args.Length: profile = args[++i]; break;
                 case "--data" when i + 1 < args.Length: data = args[++i]; break;
+                case "--no-tray": noTray = true; break;
                 default: rest.Add(args[i]); break;
             }
         }
-        return new Options(rest.FirstOrDefault(), [.. rest.Skip(1)], profile, data);
+        return new Options(rest.FirstOrDefault(), [.. rest.Skip(1)], profile, data, noTray);
     }
 }

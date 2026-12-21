@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/dockhand-logo-dark.svg">
+    <img alt="Dockhand" src="docs/brand/dockhand-logo-light.svg" height="72">
+  </picture>
+</p>
+
 # Dockhand
 
 A small Windows background app that replaces the Ajazz Stream Dock software for the **AKP03 family**
@@ -9,6 +16,8 @@ reasoning: [docs/DESIGN.md](docs/DESIGN.md).
 > The exact AKP03 variant (and so image size/rotation and key-up support) still has to be
 > confirmed: see [First run on the hardware](#first-run-on-the-hardware).
 
+![The Dockhand editor](docs/images/editor.png)
+
 ## What it does
 
 - **Keys light up immediately.** The last image of every key is cached on disk and sent the moment
@@ -19,6 +28,13 @@ reasoning: [docs/DESIGN.md](docs/DESIGN.md).
   and the key shows a placeholder with a status dot until they are ready.
 - **Built-in actions** instead of third-party plugins (table below), plus your two plugins ported:
   `ai.usage` (with the Node helper folded in as a service) and `toggl.switch`.
+- **Tray icon and editor.** The tray icon shows the connected deck and page; right-click for pages,
+  screen off, logs and quit, left-click to open the editor. The editor shows a virtual deck with
+  the live key images: click a control, pick an action, fill in its settings. Changes are saved to
+  `profile.json` and appear on the deck within a second. *Test mode* presses keys and turns knobs
+  on the running deck, so you can try a page without the hardware plugged in.
+- **Your own look.** Font, text colour, text size and background can be set for the whole deck
+  and overridden per key, for every action, in the editor or in `profile.json`.
 - **Only your code runs.** Tokens live in Windows Credential Manager, every HTTP client has a host
   allowlist, and the only control endpoint is a named pipe that only your user can open.
 
@@ -29,7 +45,8 @@ deck/
   src/Dockhand.Device/    USB HID protocol, device table, connection threads, frame cache
   src/Dockhand.Core/      the extension API (DeckAction, DeckService, KeyCanvas) and the runtime
   src/Dockhand.Actions/   built-in actions, AI usage, Toggl
-  src/Dockhand.Host/      Dockhand.exe: host, CLI verbs, autostart, control pipe
+  src/Dockhand.Editor/    the settings editor (Avalonia); loaded only by "Dockhand edit"
+  src/Dockhand.Host/      Dockhand.exe: host, tray icon, CLI verbs, autostart, control pipe
   installer/               MSI via InstallKit
   tests/                   unit + end-to-end tests with a fake deck
   profile.example.json     copied to %APPDATA%\Dockhand\profile.json on first run
@@ -71,21 +88,35 @@ PR, and attaches the MSI as a build artifact. To publish a release, push a tag s
 
 ## Profile
 
-`%APPDATA%\Dockhand\profile.json` (comments allowed). Saving it applies the change at once.
+`%APPDATA%\Dockhand\profile.json` (comments allowed). Saving it applies the change at once. The
+editor writes the same file; the first time it rewrites a hand-written file with comments, it
+keeps a copy as `profile.json.bak`.
 
 ```jsonc
 {
   "brightness": 70,
   "sleepAfterMinutes": 0,
+  "style": { "preset": "glass", "font": "Segoe UI", "textColor": "#e5e7eb", "background": "#111827" },
   "pages": {
     "main": {
-      "keys":    [ { "action": "ai.usage", "settings": { "provider": "claude", "style": "ring" } }, null, … ],
+      "keys":    [ { "action": "ai.usage", "settings": { "provider": "claude", "style": "ring" } },
+                   { "action": "info.clock", "style": { "textColor": "#34d399", "textSize": 130 } }, null, … ],
       "buttons": [ { "action": "media.key", "settings": { "key": "playPause" } }, … ],
       "knobs":   [ { "action": "media.volume" }, … ]
     }
   }
 }
 ```
+
+`style` sets how keys look; a key's own `style` wins over the deck-wide one, field by field.
+
+| Style field | Meaning |
+|---|---|
+| `preset` | `modern` (default: flat and quiet), `glass` (frosted pane over soft colour) or `cartoon` (bright pastel sticker, thick outline, rounded Fredoka font). |
+| `font` | Any font family installed on the PC. Default: Segoe UI. |
+| `textColor` | `#rrggbb`. Replaces white and grey text; coloured text (gauges, warnings, accents) keeps its colour so it still means something. |
+| `textSize` | Percent of normal, 50–200. |
+| `background` | `#rrggbb`. Replaces the action's background colour. |
 
 | Action | Where | Settings |
 |---|---|---|
@@ -106,8 +137,9 @@ PR, and attaches the MSI as a build artifact. To publish a release, push a tag s
 ## CLI
 
 ```
-Dockhand                          run (what the logon task starts)
+Dockhand [--no-tray]              run (what the logon task starts)
 Dockhand start                    run in the background and return
+Dockhand edit                     open the editor (same as left-clicking the tray icon)
 Dockhand detect | test            hardware check
 Dockhand ctl status               page, brightness, every key's action, every service's state
 Dockhand ctl page <name> | next | prev | brightness <n> | sleep | wake | reload | quit
@@ -143,7 +175,10 @@ public sealed class PingAction : DeckAction<PingSettings>
 }
 ```
 
-Then one line in `DeckActionsRegistration.cs`: `services.AddDeckAction<PingAction>("net.ping");`.
+Then one line in `DeckActionsRegistration.cs`:
+`services.AddDeckAction<PingAction>("net.ping", "Ping", "Network", "Round-trip time to a host.");`.
+The editor builds the settings form from the settings class: `[Description]` adds help text,
+`[Choices(...)]` makes a drop-down, `[Color]` a colour picker, `[Multiline]` a text area.
 Draw on a 144×144 canvas; it is scaled and rotated for the device. `Redraw()` is cheap: a frame is
 only uploaded when its pixels changed.
 
@@ -156,11 +191,44 @@ redraw, `Fail(ex)` to get restarted. `StartOnFirstUse` delays start until a key 
 For a separate program (script, local server), derive from `ProcessService` and set `FileName`,
 `Arguments` and `HealthPort` or `HealthUrl`.
 
+## Design choices
+
+Decisions that shape the code, and why. New ones get added here.
+
+| Choice | Why | Instead of |
+|---|---|---|
+| **C# / .NET 10** for everything | Same language as your other projects; the Generic Host gives ordered startup, restarts and logging for free; one self-contained `Dockhand.exe`. | Rust (lighter, but a second toolchain for you), Node/Electron (what makes the official app heavy). |
+| **One background process, no plugin runtime** | Actions are C# classes compiled in. Nothing downloaded runs, nothing to sandbox, and a key press is a method call, not a WebSocket round trip. | The Stream Dock plugin model (a Node or browser process per plugin). |
+| **Keys drawn with SkiaSharp** on a 144×144 canvas | Vector drawing scaled to the device size keeps text sharp; the same code draws the deck, the editor previews and the tests. | HTML/canvas in a web view, or bitmaps scaled down. |
+| **Last images cached on disk** and sent before anything loads | This is what makes keys light up immediately at logon and after sleep. | Waiting for every action to start. |
+| **Styles applied by the canvas**, not by each action | Font, text colour/size and background work for every action, including new ones, with no extra code. Only white/grey text is recoloured, so status colours keep their meaning. | A style setting on every action. |
+| **Editor in Avalonia 12, written in C# code (no XAML)** | Native, cross-platform .NET UI with a dark Fluent theme; plain code is compile-checked and short for a handful of screens; renders headless, so tests take the screenshots. | WPF/WinForms (Windows-only, can't be tested headless here), a web UI (needs a browser engine). |
+| **Key looks as presets drawn by the canvas** (`KeyCanvas.Surface`, `Glyph`, `Badge`; modern, glass, cartoon) | Actions say *what* to show (accent colour, icon, label); the canvas decides *how* for the chosen preset, so every action, including future ones, gets all three looks. Icons are vector line drawings: sharp at 60 px, nothing to ship. Cartoon maps the whole canvas onto its sticker face, so actions never need to know about the outline. Each kind of action has its own default colour (hotkeys amber, media blue, pages violet, apps green). | Flat colour bars and text only. |
+| **Editor look: Fluent dark + brand amber**, styles in one file (`Ui.cs`) | Amber `#F59E0B` from the logo is the only accent (selection, toggles, primary buttons) on deep slate surfaces; pages are tabs, settings sit in cards. One palette file keeps it consistent and easy to change. | Per-control colours scattered through the code. |
+| **Editor is a separate process** (`Dockhand.exe edit`) | The always-running deck process never loads the UI framework, so it stays small (about 90 MB, no Avalonia). Closing or crashing the editor can't stop the deck. | Editor inside the background process. |
+| **Forms built from the settings classes** | `[Description]`, `[Choices]`, `[Color]`, `[Multiline]` on a settings property give it a form field; adding an action needs no UI code. | A hand-made form per action. |
+| **Tray icon in plain Win32** | A few API calls; no UI framework in the background process. | Avalonia or WinForms tray icon. |
+| **Named pipe for control**, current user only | The editor, tray and CLI talk to the deck without a network port anyone else can reach. | The old plugin's open `127.0.0.1` HTTP port. |
+| **`profile.json` is the single source of truth** | Hand-editable, diffable, reloaded on save; the editor just writes the same file (atomic, with a one-time `.bak` of hand-written files). | A database or hidden settings store. |
+| **Secrets in Windows Credential Manager** | Tokens never end up in the profile or the repo. | Tokens in plugin settings. |
+| **Logo as SVG outlines, small variant for 16–24 px** | Text-free files render the same everywhere; the knob's inner ring disappears at tray size, so the small mark keeps only the D and a thick pointer. | One mark scaled down. |
+| **MSI via InstallKit, per-user, autostart from Task Scheduler** | No admin rights; Task Scheduler starts at logon without the Startup-folder delay. | Startup folder shortcut. |
+
+## Brand
+
+The logo is a **D that is also a knob**, turned to the right, in amber `#F59E0B`. Files in
+[docs/brand](docs/brand): the mark (`dockhand-mark.svg`, plus `dockhand-mark-small.svg` with a
+simpler pointer for 16–24 px), logo lockups and wordmarks for dark and light backgrounds. The cartoon key preset uses Fredoka
+(SIL Open Font License, `src/Dockhand.Core/Rendering/Fonts`), embedded in the app. The
+wordmark is Sora Bold (SIL Open Font License), converted to outlines so no font is needed. The app
+icon `src/Dockhand.Host/Assets/dockhand.ico` uses the small mark at 16 and 24 px (that is what the
+tray shows) and the full mark from 32 px up.
+
 ## Not done yet
 
 - Verified on real hardware (tomorrow): image size, rotation, key-up, keep-alive interval.
 - Mic mute with state, audio device switching, OBS/Home Assistant integrations.
-- A settings UI; for now the profile is edited as JSON (stage two can add one over the control pipe).
-- Stage two: a tray icon with virtual buttons for when the deck is unplugged. The runtime already
-  runs without a device (actions, services and pages are live; only uploads are skipped), so a
-  tray host can drive `DeckRuntime` the same way the USB input does.
+- Key icons/images picked in the editor (the `icon` setting takes a file path for now).
+- Stage two: virtual buttons in the tray for when the deck is unplugged. The pieces exist: the
+  runtime runs and renders without a device, and the control pipe already serves key images and
+  takes presses (that is how the editor's test mode works).

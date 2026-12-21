@@ -59,7 +59,7 @@ public sealed class RuntimeTests : IAsyncDisposable
         var profilePath = Path.Combine(_root, "profile.json");
         if (!File.Exists(profilePath))
             File.WriteAllText(profilePath, ProfileJson);
-        var builder = Host.CreateApplicationBuilder();
+        var builder = Microsoft.Extensions.Hosting.Host.CreateApplicationBuilder();
         builder.Logging.ClearProviders();
         builder.Services.AddDeckRuntime(new DeckPaths(profilePath, Path.Combine(_root, "data")), _device);
         builder.Services.AddDeckService<GateService>();
@@ -95,8 +95,9 @@ public sealed class RuntimeTests : IAsyncDisposable
         Assert.Equal(cached, stream.Frames(Model.PacketSize)[0].Jpeg);
         Assert.Equal(33, stream.Writes[1][11]); // brightness from the profile, right after DIS
 
-        // 2. service not ready yet: placeholder (blue) replaces it
-        await Wait.Until(() => LastFrame(0) is { } f && IsColor(f, SKColors.Blue), because: "placeholder");
+        // 2. service not ready yet: the cached frame stays, a placeholder (blue) does not replace it
+        await Task.Delay(300);
+        Assert.Equal(cached, LastFrame(0));
 
         // 3. service ready: live render (red), and it is cached for next time
         host.Services.GetRequiredService<GateService>().Open();
@@ -164,5 +165,57 @@ public sealed class RuntimeTests : IAsyncDisposable
             _host.Dispose();
         }
         try { Directory.Delete(_root, recursive: true); } catch (IOException) { }
+    }
+
+    [Fact]
+    public async Task Virtual_deck_renders_and_takes_input_without_a_device()
+    {
+        _device.Plugged = false;
+        var host = await StartAsync();
+        var runtime = host.Services.GetRequiredService<DeckRuntime>();
+        var gate = host.Services.GetRequiredService<GateService>();
+
+        var first = runtime.Snapshot();
+        Assert.Null(first.Device);
+        Assert.Equal(6, first.Keys);
+
+        // Placeholder (blue) until the service is ready, then live (red); empty keys are null.
+        await Wait.Until(() => runtime.Snapshot().Frames?.GetValueOrDefault(0) is { } png && IsColor(png, SKColors.Blue), because: "placeholder preview");
+        Assert.True(runtime.Snapshot().Frames!.ContainsKey(1));
+        Assert.Null(runtime.Snapshot().Frames![1]);
+        gate.Open();
+        await Wait.Until(() => runtime.Snapshot().Frames?.GetValueOrDefault(0) is { } png && IsColor(png, SKColors.Red), because: "live preview");
+
+        var downs = CounterAction.Downs;
+        runtime.Simulate(new InputEvent(Control.Key(0), InputKind.Down));
+        await Wait.Until(() => CounterAction.Downs > downs, because: "simulated press reaches the action");
+
+        // Unchanged state: no frames resent.
+        var snap = runtime.Snapshot();
+        await Task.Delay(100);
+        Assert.Null(runtime.Snapshot(snap.Version).Frames);
+
+        runtime.GoToPage("second");
+        var after = runtime.Snapshot(snap.Version);
+        Assert.Equal("second", after.Page);
+        Assert.NotNull(after.Frames);
+    }
+
+    [Fact]
+    public async Task Style_changes_in_the_profile_redraw_keys()
+    {
+        var host = await StartAsync();
+        var gate = host.Services.GetRequiredService<GateService>();
+        gate.Open();
+        await Wait.Until(() => LastFrame(0) is { } f && IsColor(f, SKColors.Red), because: "live render");
+
+        var path = Path.Combine(_root, "profile.json");
+        File.WriteAllText(path, ProfileJson.Replace("\"brightness\": 33,", "\"brightness\": 33, \"style\": { \"background\": \"#ffff00\" },"));
+        await Wait.Until(() => LastFrame(0) is { } f && IsColor(f, SKColors.Yellow), because: "deck-wide background");
+
+        File.WriteAllText(path, ProfileJson
+            .Replace("\"brightness\": 33,", "\"brightness\": 33, \"style\": { \"background\": \"#ffff00\" },")
+            .Replace("{ \"action\": \"test.counter\" }, null", "{ \"action\": \"test.counter\", \"style\": { \"background\": \"#00ff00\" } }, null"));
+        await Wait.Until(() => LastFrame(0) is { } f && IsColor(f, SKColors.Lime), because: "key's own background wins");
     }
 }

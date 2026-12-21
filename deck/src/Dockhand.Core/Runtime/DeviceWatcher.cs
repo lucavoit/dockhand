@@ -16,6 +16,12 @@ public sealed class DeckSession(DeckConnection connection, string page, Dictiona
 
     /// <summary>Hash of the frame currently shown on each key, so unchanged frames are never re-sent.</summary>
     internal Dictionary<int, string> SentHashes { get; } = sentHashes;
+
+    /// <summary>
+    /// Keys still showing a frame from the cache. A placeholder never replaces one of these: the
+    /// last real image stays until the live render is ready (or a service the key needs fails).
+    /// </summary>
+    internal HashSet<int> CachedKeys { get; } = [.. sentHashes.Keys];
 }
 
 /// <summary>

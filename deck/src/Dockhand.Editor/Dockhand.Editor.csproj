@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>The settings editor: a virtual deck, an action picker and generated settings forms. Loaded only by "Dockhand edit", never by the running deck.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Dockhand.Actions\Dockhand.Actions.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Avalonia.Desktop" />
+    <PackageReference Include="Avalonia.Themes.Fluent" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\dockhand.png" LogicalName="dockhand.png" />
+    <EmbeddedResource Include="Assets\dockhand-logo.png" LogicalName="dockhand-logo.png" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Dockhand.Tests" />
+  </ItemGroup>
+</Project>

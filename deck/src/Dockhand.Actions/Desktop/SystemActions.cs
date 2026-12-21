@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using Dockhand.Core.Actions;
 using Dockhand.Core.Rendering;
@@ -9,12 +10,16 @@ namespace Dockhand.Actions.Desktop;
 public class LabelSettings
 {
     /// <summary>Text on the key; falls back to the slot's "title".</summary>
+    [Description("Text on the key; falls back to the slot's \"title\".")]
     public string? Label { get; set; }
 
     /// <summary>Accent colour as #rrggbb.</summary>
+    [Description("Accent colour as #rrggbb.")]
+    [Color]
     public string? Color { get; set; }
 
     /// <summary>Optional PNG/JPEG icon path; drawn recoloured with <see cref="Color"/>.</summary>
+    [Description("Optional PNG/JPEG icon path; drawn recoloured with Color.")]
     public string? Icon { get; set; }
 }
 
@@ -25,22 +30,34 @@ public abstract class LabelledAction<TSettings> : DeckAction<TSettings> where TS
 
     protected virtual string DefaultLabel => "";
 
+    /// <summary>Line icon drawn above the label when no icon file is set (see <see cref="KeyCanvas.Glyph"/>).</summary>
+    protected virtual string? Glyph => null;
+
+    /// <summary>Colour of the glow, pill and glyph when the profile sets no <c>color</c>.</summary>
+    protected virtual SKColor DefaultAccent => Theme.Accent;
+
     public override void RenderPlaceholder(KeyCanvas canvas) => Render(canvas);
 
     public override void Render(KeyCanvas canvas)
     {
-        var accent = Settings.Color is { } c ? KeyCanvas.Color(c) : Theme.Dim;
-        canvas.Clear(Theme.Background);
-        canvas.Rect(0, 0, KeyCanvas.Size, 10, accent);
+        var accent = Settings.Color is { } c ? KeyCanvas.Color(c) : DefaultAccent;
+        canvas.Surface(accent);
         var label = Settings.Label ?? Title ?? DefaultLabel;
         if (LoadIcon() is { } icon)
         {
-            canvas.Image(icon, 40, 22, 64, accent);
+            canvas.Image(icon, 44, 26, 56, canvas.IconColor(accent));
             canvas.TextBlock(label, 112, 18, Theme.Text, 2, 20, FontWeight.SemiBold);
+        }
+        else if (Glyph is { } glyph)
+        {
+            var lines = canvas.Wrap(label, KeyCanvas.Size - 20, 19, 2, FontWeight.SemiBold).Count;
+            canvas.Glyph(glyph, KeyCanvas.Center, lines > 1 ? 50 : 58, 40, accent);
+            canvas.TextBlock(label, lines > 1 ? 97 : 110, 19, Theme.Text, 2, 21, FontWeight.SemiBold);
         }
         else
         {
-            canvas.TextBlock(label, 62, 24, Theme.Text, 3, 27, FontWeight.Bold);
+            var lines = canvas.Wrap(label, KeyCanvas.Size - 20, 25, 3, FontWeight.Bold).Count;
+            canvas.TextBlock(label, 86 - (lines - 1) * 13, 25, Theme.Text, 3, 27, FontWeight.Bold);
         }
     }
 
@@ -59,6 +76,7 @@ public abstract class LabelledAction<TSettings> : DeckAction<TSettings> where TS
 public sealed class HotkeySettings : LabelSettings
 {
     /// <summary>"Ctrl+Shift+M", "Win+D", "F13". Several chords run in sequence.</summary>
+    [Description("\"Ctrl+Shift+M\", \"Win+D\", \"F13\". Several chords run in sequence.")]
     public List<string> Keys { get; set; } = [];
 
     public int DelayMs { get; set; } = 30;
@@ -67,6 +85,8 @@ public sealed class HotkeySettings : LabelSettings
 /// <summary>system.hotkey: sends one or more key chords to the focused window.</summary>
 public sealed class HotkeyAction : LabelledAction<HotkeySettings>
 {
+    protected override string? Glyph => "keyboard";
+
     protected override string DefaultLabel => string.Join(" ", Settings.Keys);
 
     public override async Task OnKeyDownAsync()
@@ -82,6 +102,7 @@ public sealed class HotkeyAction : LabelledAction<HotkeySettings>
 
 public sealed class TypeTextSettings : LabelSettings
 {
+    [Multiline]
     public string Text { get; set; } = "";
 }
 
@@ -89,6 +110,8 @@ public sealed class TypeTextSettings : LabelSettings
 public sealed class TypeTextAction : LabelledAction<TypeTextSettings>
 {
     protected override string DefaultLabel => "Type";
+    protected override string? Glyph => "text";
+    protected override SKColor DefaultAccent => KeyCanvas.Color("#f472b6");
     public override Task OnKeyDownAsync()
     {
         WindowsInput.Type(Settings.Text);
@@ -99,6 +122,7 @@ public sealed class TypeTextAction : LabelledAction<TypeTextSettings>
 public sealed class LaunchSettings : LabelSettings
 {
     /// <summary>Program, document, folder or URL.</summary>
+    [Description("Program, document, folder or URL.")]
     public string Path { get; set; } = "";
 
     public List<string> Arguments { get; set; } = [];
@@ -106,6 +130,7 @@ public sealed class LaunchSettings : LabelSettings
     public string? WorkingDirectory { get; set; }
 
     /// <summary>Run without a window (scripts). Only applies to programs.</summary>
+    [Description("Run without a window (scripts). Only applies to programs.")]
     public bool Hidden { get; set; }
 }
 
@@ -113,6 +138,8 @@ public sealed class LaunchSettings : LabelSettings
 public sealed class LaunchAction : LabelledAction<LaunchSettings>
 {
     protected override string DefaultLabel => Path.GetFileNameWithoutExtension(Settings.Path);
+    protected override string? Glyph => Settings.Path.Contains("://", StringComparison.Ordinal) ? "link" : "launch";
+    protected override SKColor DefaultAccent => KeyCanvas.Color("#34d399");
 
     public override Task OnKeyDownAsync()
     {
@@ -132,6 +159,7 @@ public sealed class LaunchAction : LabelledAction<LaunchSettings>
 public sealed class MediaSettings : LabelSettings
 {
     /// <summary>playPause, next, previous, stop, mute, volumeUp, volumeDown.</summary>
+    [Choices("playPause", "next", "previous", "stop", "mute", "volumeUp", "volumeDown")]
     public string Key { get; set; } = "playPause";
 }
 
@@ -148,6 +176,9 @@ public sealed class MediaKeyAction : LabelledAction<MediaSettings>
         "volumeDown" => "Vol −",
         _ => "Play / Pause",
     };
+
+    protected override string? Glyph => Settings.Key is "next" or "previous" or "stop" or "mute" or "volumeUp" or "volumeDown" ? Settings.Key : "playPause";
+    protected override SKColor DefaultAccent => KeyCanvas.Color("#38bdf8");
 
     public override Task OnKeyDownAsync()
     {
@@ -168,6 +199,7 @@ public sealed class MediaKeyAction : LabelledAction<MediaSettings>
 public sealed class VolumeKnobSettings
 {
     /// <summary>Volume key presses per knob tick (each is 2 % on Windows).</summary>
+    [Description("Volume key presses per knob tick (each is 2 % on Windows).")]
     public int Step { get; set; } = 1;
 }
 
@@ -190,11 +222,13 @@ public sealed class VolumeKnobAction : DeckAction<VolumeKnobSettings>
 public sealed class KnobKeysSettings
 {
     /// <summary>Chord sent per clockwise tick, e.g. "Ctrl+Right".</summary>
+    [Description("Chord sent per clockwise tick, e.g. \"Ctrl+Right\".")]
     public string? Clockwise { get; set; }
 
     public string? CounterClockwise { get; set; }
 
     /// <summary>Chord sent on press.</summary>
+    [Description("Chord sent on press.")]
     public string? Press { get; set; }
 }
 
