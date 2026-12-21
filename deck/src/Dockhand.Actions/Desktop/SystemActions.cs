@@ -1,0 +1,221 @@
+using System.Diagnostics;
+using Dockhand.Core.Actions;
+using Dockhand.Core.Rendering;
+using SkiaSharp;
+
+namespace Dockhand.Actions.Desktop;
+
+/// <summary>Common look for simple built-in keys: an optional icon file, a label and an accent colour.</summary>
+public class LabelSettings
+{
+    /// <summary>Text on the key; falls back to the slot's "title".</summary>
+    public string? Label { get; set; }
+
+    /// <summary>Accent colour as #rrggbb.</summary>
+    public string? Color { get; set; }
+
+    /// <summary>Optional PNG/JPEG icon path; drawn recoloured with <see cref="Color"/>.</summary>
+    public string? Icon { get; set; }
+}
+
+public abstract class LabelledAction<TSettings> : DeckAction<TSettings> where TSettings : LabelSettings, new()
+{
+    private SKImage? _icon;
+    private string? _iconPath;
+
+    protected virtual string DefaultLabel => "";
+
+    public override void RenderPlaceholder(KeyCanvas canvas) => Render(canvas);
+
+    public override void Render(KeyCanvas canvas)
+    {
+        var accent = Settings.Color is { } c ? KeyCanvas.Color(c) : Theme.Dim;
+        canvas.Clear(Theme.Background);
+        canvas.Rect(0, 0, KeyCanvas.Size, 10, accent);
+        var label = Settings.Label ?? Title ?? DefaultLabel;
+        if (LoadIcon() is { } icon)
+        {
+            canvas.Image(icon, 40, 22, 64, accent);
+            canvas.TextBlock(label, 112, 18, Theme.Text, 2, 20, FontWeight.SemiBold);
+        }
+        else
+        {
+            canvas.TextBlock(label, 62, 24, Theme.Text, 3, 27, FontWeight.Bold);
+        }
+    }
+
+    private SKImage? LoadIcon()
+    {
+        if (Settings.Icon is not { Length: > 0 } path)
+            return null;
+        if (_iconPath == path)
+            return _icon;
+        _iconPath = path;
+        _icon = File.Exists(path) ? SKImage.FromEncodedData(path) : null;
+        return _icon;
+    }
+}
+
+public sealed class HotkeySettings : LabelSettings
+{
+    /// <summary>"Ctrl+Shift+M", "Win+D", "F13". Several chords run in sequence.</summary>
+    public List<string> Keys { get; set; } = [];
+
+    public int DelayMs { get; set; } = 30;
+}
+
+/// <summary>system.hotkey: sends one or more key chords to the focused window.</summary>
+public sealed class HotkeyAction : LabelledAction<HotkeySettings>
+{
+    protected override string DefaultLabel => string.Join(" ", Settings.Keys);
+
+    public override async Task OnKeyDownAsync()
+    {
+        for (var i = 0; i < Settings.Keys.Count; i++)
+        {
+            if (i > 0)
+                await Task.Delay(Settings.DelayMs);
+            WindowsInput.SendChord(WindowsInput.ParseChord(Settings.Keys[i]));
+        }
+    }
+}
+
+public sealed class TypeTextSettings : LabelSettings
+{
+    public string Text { get; set; } = "";
+}
+
+/// <summary>system.text: types a snippet, independent of keyboard layout.</summary>
+public sealed class TypeTextAction : LabelledAction<TypeTextSettings>
+{
+    protected override string DefaultLabel => "Type";
+    public override Task OnKeyDownAsync()
+    {
+        WindowsInput.Type(Settings.Text);
+        return Task.CompletedTask;
+    }
+}
+
+public sealed class LaunchSettings : LabelSettings
+{
+    /// <summary>Program, document, folder or URL.</summary>
+    public string Path { get; set; } = "";
+
+    public List<string> Arguments { get; set; } = [];
+
+    public string? WorkingDirectory { get; set; }
+
+    /// <summary>Run without a window (scripts). Only applies to programs.</summary>
+    public bool Hidden { get; set; }
+}
+
+/// <summary>system.launch / system.url: opens a program, file, folder or URL.</summary>
+public sealed class LaunchAction : LabelledAction<LaunchSettings>
+{
+    protected override string DefaultLabel => Path.GetFileNameWithoutExtension(Settings.Path);
+
+    public override Task OnKeyDownAsync()
+    {
+        var info = new ProcessStartInfo(Settings.Path)
+        {
+            UseShellExecute = !Settings.Hidden,
+            CreateNoWindow = Settings.Hidden,
+            WorkingDirectory = Settings.WorkingDirectory ?? "",
+        };
+        foreach (var arg in Settings.Arguments)
+            info.ArgumentList.Add(arg);
+        using var _ = Process.Start(info);
+        return Task.CompletedTask;
+    }
+}
+
+public sealed class MediaSettings : LabelSettings
+{
+    /// <summary>playPause, next, previous, stop, mute, volumeUp, volumeDown.</summary>
+    public string Key { get; set; } = "playPause";
+}
+
+/// <summary>media.key: a media or volume key.</summary>
+public sealed class MediaKeyAction : LabelledAction<MediaSettings>
+{
+    protected override string DefaultLabel => Settings.Key switch
+    {
+        "next" => "Next",
+        "previous" => "Prev",
+        "stop" => "Stop",
+        "mute" => "Mute",
+        "volumeUp" => "Vol +",
+        "volumeDown" => "Vol −",
+        _ => "Play / Pause",
+    };
+
+    public override Task OnKeyDownAsync()
+    {
+        WindowsInput.Tap(Settings.Key switch
+        {
+            "next" => WindowsInput.MediaNext,
+            "previous" => WindowsInput.MediaPrevious,
+            "stop" => WindowsInput.MediaStop,
+            "mute" => WindowsInput.VolumeMute,
+            "volumeUp" => WindowsInput.VolumeUp,
+            "volumeDown" => WindowsInput.VolumeDown,
+            _ => WindowsInput.MediaPlayPause,
+        });
+        return Task.CompletedTask;
+    }
+}
+
+public sealed class VolumeKnobSettings
+{
+    /// <summary>Volume key presses per knob tick (each is 2 % on Windows).</summary>
+    public int Step { get; set; } = 1;
+}
+
+/// <summary>media.volume (knob): turn for volume, press to mute.</summary>
+public sealed class VolumeKnobAction : DeckAction<VolumeKnobSettings>
+{
+    public override Task OnTurnAsync(int ticks)
+    {
+        WindowsInput.Tap(ticks > 0 ? WindowsInput.VolumeUp : WindowsInput.VolumeDown, Math.Abs(ticks) * Math.Max(1, Settings.Step));
+        return Task.CompletedTask;
+    }
+
+    public override Task OnKeyDownAsync()
+    {
+        WindowsInput.Tap(WindowsInput.VolumeMute);
+        return Task.CompletedTask;
+    }
+}
+
+public sealed class KnobKeysSettings
+{
+    /// <summary>Chord sent per clockwise tick, e.g. "Ctrl+Right".</summary>
+    public string? Clockwise { get; set; }
+
+    public string? CounterClockwise { get; set; }
+
+    /// <summary>Chord sent on press.</summary>
+    public string? Press { get; set; }
+}
+
+/// <summary>knob.keys (knob): any hotkey per direction and on press (scrubbing, zoom, tabs).</summary>
+public sealed class KnobKeysAction : DeckAction<KnobKeysSettings>
+{
+    public override Task OnTurnAsync(int ticks)
+    {
+        if ((ticks > 0 ? Settings.Clockwise : Settings.CounterClockwise) is { } chord)
+        {
+            var keys = WindowsInput.ParseChord(chord);
+            for (var i = 0; i < Math.Abs(ticks); i++)
+                WindowsInput.SendChord(keys);
+        }
+        return Task.CompletedTask;
+    }
+
+    public override Task OnKeyDownAsync()
+    {
+        if (Settings.Press is { } chord)
+            WindowsInput.SendChord(WindowsInput.ParseChord(chord));
+        return Task.CompletedTask;
+    }
+}

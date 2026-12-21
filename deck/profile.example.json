@@ -1,5 +1,5 @@
-// Ajazz Deck profile. Saved changes apply immediately (no restart).
-// Location: %APPDATA%\AjazzDeck\profile.json   Secrets: AjazzDeck secret set <name>
+// Dockhand profile. Saved changes apply immediately (no restart).
+// Location: %APPDATA%\Dockhand\profile.json   Secrets: Dockhand secret set <name>
 {
   "brightness": 70,
   "startPage": "main",

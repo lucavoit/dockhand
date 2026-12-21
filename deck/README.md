@@ -1,4 +1,4 @@
-# Ajazz Deck
+# Dockhand
 
 A small Windows background app that replaces the Ajazz Stream Dock software for the **AKP03 family**
 (6 display keys, 3 buttons, 3 knobs). One process, no plugin runtime, no browser engine. Design and
@@ -26,13 +26,13 @@ reasoning: [docs/DESIGN.md](docs/DESIGN.md).
 
 ```
 deck/
-  src/AjazzDeck.Device/    USB HID protocol, device table, connection threads, frame cache
-  src/AjazzDeck.Core/      the extension API (DeckAction, DeckService, KeyCanvas) and the runtime
-  src/AjazzDeck.Actions/   built-in actions, AI usage, Toggl
-  src/AjazzDeck.Host/      AjazzDeck.exe: host, CLI verbs, autostart, control pipe
+  src/Dockhand.Device/    USB HID protocol, device table, connection threads, frame cache
+  src/Dockhand.Core/      the extension API (DeckAction, DeckService, KeyCanvas) and the runtime
+  src/Dockhand.Actions/   built-in actions, AI usage, Toggl
+  src/Dockhand.Host/      Dockhand.exe: host, CLI verbs, autostart, control pipe
   installer/               MSI via InstallKit
   tests/                   unit + end-to-end tests with a fake deck
-  profile.example.json     copied to %APPDATA%\AjazzDeck\profile.json on first run
+  profile.example.json     copied to %APPDATA%\Dockhand\profile.json on first run
 ```
 
 ## Build, test, run
@@ -41,35 +41,37 @@ Needs the .NET 10 SDK.
 
 ```powershell
 cd deck
-dotnet test --solution AjazzDeck.slnx
-dotnet run --project src/AjazzDeck.Host            # quit the Stream Dock software first
+dotnet test --solution Dockhand.slnx
+dotnet run --project src/Dockhand.Host            # quit the Stream Dock software first
 ```
 
 Installer (Windows only, WiX is fetched as a local dotnet tool):
 
 ```powershell
 dotnet tool restore
-dotnet build installer/AjazzDeck.Installer -c Release -p:Version=0.1.0 -p:InstallKitBuildOnBuild=true
-# -> installer/AjazzDeck.Installer/bin/installer/Release/Ajazz Deck.msi
+dotnet build installer/Dockhand.Installer -c Release -p:Version=0.1.0 -p:InstallKitBuildOnBuild=true
+# -> installer/Dockhand.Installer/bin/installer/Release/Dockhand.msi
 ```
 
-The MSI installs `AjazzDeck.exe` (self-contained, single file) to Program Files, registers the logon
-task for all users, starts the deck for you, and removes the task on uninstall. The
-`.github/workflows/deck.yml` workflow runs the tests and builds the MSI on every push to `deck/`.
+The MSI installs `Dockhand.exe` (self-contained, single file) to Program Files, registers the logon
+task for all users, starts the deck for you, and removes the task on uninstall. 
+CI (`.github/workflows/ci.yml`) builds and tests on Windows and Linux for every push to main and every
+PR, and attaches the MSI as a build artifact. To publish a release, push a tag such as `v0.2.0`:
+`release.yml` tests, builds `Dockhand-0.2.0-x64.msi` and creates a GitHub release with it.
 
 ## First run on the hardware
 
 1. Quit the Stream Dock software (both can't own the device).
-2. `AjazzDeck detect` prints the deck's USB id and which model it was matched to.
-3. `AjazzDeck test` numbers the six keys and prints every press, release and knob turn with a
+2. `Dockhand detect` prints the deck's USB id and which model it was matched to.
+3. `Dockhand test` numbers the six keys and prints every press, release and knob turn with a
    timestamp. Check that each number is upright with "▲ top" at the top, that the numbers run
    left to right, top to bottom, and whether releases (`Up`) show up at all.
-4. If anything is off, fix the model's entry in `src/AjazzDeck.Device/DeviceModel.cs`
+4. If anything is off, fix the model's entry in `src/Dockhand.Device/DeviceModel.cs`
    (image size, rotation, mirroring) or pin a model with `"model": "<id>"` in the profile.
 
 ## Profile
 
-`%APPDATA%\AjazzDeck\profile.json` (comments allowed). Saving it applies the change at once.
+`%APPDATA%\Dockhand\profile.json` (comments allowed). Saving it applies the change at once.
 
 ```jsonc
 {
@@ -104,18 +106,18 @@ task for all users, starts the deck for you, and removes the task on uninstall. 
 ## CLI
 
 ```
-AjazzDeck                          run (what the logon task starts)
-AjazzDeck start                    run in the background and return
-AjazzDeck detect | test            hardware check
-AjazzDeck ctl status               page, brightness, every key's action, every service's state
-AjazzDeck ctl page <name> | next | prev | brightness <n> | sleep | wake | reload | quit
-AjazzDeck secret set toggl         API token -> Windows Credential Manager
-AjazzDeck copilot-login            one-time GitHub device login for the Copilot quota
-AjazzDeck toggl projects           project ids and colours to paste into the profile
-AjazzDeck autostart enable|disable [--all-users]
+Dockhand                          run (what the logon task starts)
+Dockhand start                    run in the background and return
+Dockhand detect | test            hardware check
+Dockhand ctl status               page, brightness, every key's action, every service's state
+Dockhand ctl page <name> | next | prev | brightness <n> | sleep | wake | reload | quit
+Dockhand secret set toggl         API token -> Windows Credential Manager
+Dockhand copilot-login            one-time GitHub device login for the Copilot quota
+Dockhand toggl projects           project ids and colours to paste into the profile
+Dockhand autostart enable|disable [--all-users]
 ```
 
-Logs: `%LOCALAPPDATA%\AjazzDeck\logs`. Cached frames: `%LOCALAPPDATA%\AjazzDeck\frames`.
+Logs: `%LOCALAPPDATA%\Dockhand\logs`. Cached frames: `%LOCALAPPDATA%\Dockhand\frames`.
 
 ## Adding an action
 
