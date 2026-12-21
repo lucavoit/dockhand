@@ -123,13 +123,13 @@ public sealed class ToggleAction : DeckAction<ToggleSettings>
     public override void Render(KeyCanvas canvas)
     {
         var accent = Settings.Color is { } c ? KeyCanvas.Color(c) : Theme.Ok;
-        canvas.Surface(_on ? accent : null, glow: 0.5f);
-        canvas.AccentPill(_on ? accent : Theme.Track);
+        canvas.Surface(accent, emphasis: _on ? 1 : 0);
+        if (_on)
+            canvas.AccentPill(accent);
         canvas.TextBlock(Settings.Label ?? Title ?? "Toggle", 58, 22, Theme.Text, 2, 25, FontWeight.Bold);
         var state = _on ? Settings.OnLabel : Settings.OffLabel;
-        var w = Math.Max(52, canvas.Measure(state, 15, FontWeight.Bold) + 24);
-        canvas.RoundRect(KeyCanvas.Center - w / 2, 108, w, 24, 12, _on ? accent : Theme.Track);
-        canvas.Text(state, KeyCanvas.Center, 125, 15, _on ? KeyCanvas.Color("#111318") : Theme.Dim, FontWeight.Bold);
+        var offFill = canvas.Preset == KeyStyle.Modern ? Theme.Track : SkiaSharp.SKColors.White.WithAlpha(canvas.Preset == KeyStyle.Glass ? (byte)40 : (byte)200);
+        canvas.Badge(state, 104, _on ? accent : offFill, _on ? KeyCanvas.Color("#111318") : Theme.Dim);
     }
 
     public override void RenderPlaceholder(KeyCanvas canvas) => Render(canvas);

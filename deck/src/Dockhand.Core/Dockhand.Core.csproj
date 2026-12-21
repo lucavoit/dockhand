@@ -11,6 +11,9 @@
     <PackageReference Include="Microsoft.Extensions.Http" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Rendering\Fonts\*.ttf" LogicalName="Fonts.%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="Dockhand.Tests" />
     <InternalsVisibleTo Include="Dockhand.Editor" />
   </ItemGroup>

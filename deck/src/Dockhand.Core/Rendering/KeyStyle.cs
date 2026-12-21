@@ -11,6 +11,12 @@ namespace Dockhand.Core.Rendering;
 /// </summary>
 public sealed class KeyStyle
 {
+    public const string Modern = "modern", Glass = "glass", Cartoon = "cartoon";
+
+    [Description("Overall look. Modern: flat and quiet. Glass: frosted panel over soft colour. Cartoon: bright, bold outlines, rounded font.")]
+    [Choices(Modern, Glass, Cartoon)]
+    public string? Preset { get; set; }
+
     [Description("Font family installed on this PC. Empty: Segoe UI.")]
     [Choices(ChoicesAttribute.Fonts)]
     public string? Font { get; set; }
@@ -27,7 +33,7 @@ public sealed class KeyStyle
     public string? Background { get; set; }
 
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool IsEmpty => Font is null && TextColor is null && TextSize is null && Background is null;
+    public bool IsEmpty => Preset is null && Font is null && TextColor is null && TextSize is null && Background is null;
 
     /// <summary>The key's own values over the deck-wide ones.</summary>
     public static KeyStyle? Merge(KeyStyle? deck, KeyStyle? key)
@@ -38,6 +44,7 @@ public sealed class KeyStyle
             return deck;
         return new KeyStyle
         {
+            Preset = key.Preset ?? deck.Preset,
             Font = key.Font ?? deck.Font,
             TextColor = key.TextColor ?? deck.TextColor,
             TextSize = key.TextSize ?? deck.TextSize,

@@ -58,38 +58,126 @@ public sealed class KeyCanvas
 
     public void Clear(string hex) => Clear(Color(hex));
 
-    /// <summary>
-    /// The standard key surface: a soft vertical gradient around <paramref name="baseColor"/> (or the
-    /// style's background), with an optional glow of <paramref name="accent"/> from the top edge.
-    /// </summary>
-    public void Surface(SKColor? accent = null, SKColor? baseColor = null, float glow = 0.28f)
+    /// <summary>The key's look: <see cref="KeyStyle.Modern"/> (default), glass or cartoon.</summary>
+    public string Preset => Style?.Preset switch
     {
-        var b = Style?.ParsedBackground ?? baseColor ?? DefaultSurface;
-        using (var paint = new SKPaint { IsAntialias = true })
+        KeyStyle.Glass => KeyStyle.Glass,
+        KeyStyle.Cartoon => KeyStyle.Cartoon,
+        _ => KeyStyle.Modern,
+    };
+
+    /// <summary>Ink colour of the cartoon look: outlines, icons and text.</summary>
+    public static readonly SKColor Ink = new(0x1E, 0x1B, 0x2E);
+
+    /// <summary>
+    /// The standard key background in the current preset. <paramref name="accent"/> is the action's
+    /// colour; <paramref name="baseColor"/> a background the action prefers (the style's background
+    /// wins over both). <paramref name="emphasis"/> (0–1) makes the key stand out, e.g. a running timer.
+    /// </summary>
+    public void Surface(SKColor? accent = null, SKColor? baseColor = null, float emphasis = 0)
+    {
+        switch (Preset)
         {
-            paint.Shader = SKShader.CreateLinearGradient(new SKPoint(0, 0), new SKPoint(0, Size),
-                [Mix(b, SKColors.White, 0.05f), Mix(b, SKColors.Black, 0.25f)], SKShaderTileMode.Clamp);
-            Canvas.DrawRect(0, 0, Size, Size, paint);
+            case KeyStyle.Glass:
+                GlassSurface(accent ?? new SKColor(0x8B, 0x5C, 0xF6), Style?.ParsedBackground ?? baseColor, emphasis);
+                break;
+            case KeyStyle.Cartoon:
+                CartoonSurface(accent, Style?.ParsedBackground, emphasis);
+                break;
+            default:
+                var flat = Style?.ParsedBackground ?? baseColor ?? DefaultSurface;
+                Canvas.Clear(emphasis > 0 && accent is { } a ? Mix(flat, a, 0.18f + 0.2f * emphasis) : flat);
+                break;
         }
-        if (accent is { } a && glow > 0)
-        {
-            using var paint = new SKPaint { IsAntialias = true };
-            paint.Shader = SKShader.CreateRadialGradient(new SKPoint(Center, -18), Size * 0.85f,
-                [a.WithAlpha((byte)(255 * glow)), a.WithAlpha(0)], SKShaderTileMode.Clamp);
-            Canvas.DrawRect(0, 0, Size, Size, paint);
-        }
-        // Hairline highlight along the top, like light on a key's edge.
-        using var line = new SKPaint { IsAntialias = true, Color = SKColors.White.WithAlpha(18) };
-        Canvas.DrawRect(0, 0, Size, 1.5f, line);
     }
 
-    /// <summary>A short rounded accent bar at the top centre, the built-in keys' colour marker.</summary>
+    private void GlassSurface(SKColor accent, SKColor? baseColor, float emphasis)
+    {
+        Canvas.Clear(baseColor ?? new SKColor(0x0B, 0x0D, 0x18));
+        // Two soft colour blobs: the accent, and a cooler partner, under a frosted pane.
+        var partner = Mix(accent, new SKColor(0x63, 0x66, 0xF1), 0.65f);
+        Blob(30, 26, 100, accent.WithAlpha((byte)(170 + 85 * emphasis)));
+        Blob(118, 122, 96, partner.WithAlpha(150));
+        using (var pane = new SKPaint { IsAntialias = true, Color = SKColors.White.WithAlpha(30) })
+            Canvas.DrawRoundRect(7, 7, Size - 14, Size - 14, 22, 22, pane);
+        using (var sheen = new SKPaint { IsAntialias = true })
+        {
+            sheen.Shader = SKShader.CreateLinearGradient(new SKPoint(0, 7), new SKPoint(0, Center),
+                [SKColors.White.WithAlpha(46), SKColors.White.WithAlpha(0)], SKShaderTileMode.Clamp);
+            Canvas.DrawRoundRect(7, 7, Size - 14, Size - 14, 22, 22, sheen);
+        }
+        using var edge = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1.5f, Color = SKColors.White.WithAlpha(70) };
+        Canvas.DrawRoundRect(7.75f, 7.75f, Size - 15.5f, Size - 15.5f, 21, 21, edge);
+    }
+
+    private void Blob(float x, float y, float r, SKColor color)
+    {
+        using var paint = new SKPaint { IsAntialias = true };
+        paint.Shader = SKShader.CreateRadialGradient(new SKPoint(x, y), r, [color, color.WithAlpha(0)], SKShaderTileMode.Clamp);
+        Canvas.DrawRect(0, 0, Size, Size, paint);
+    }
+
+    private void CartoonSurface(SKColor? accent, SKColor? background, float emphasis)
+    {
+        var fill = background ?? (accent is { } a ? Mix(a, SKColors.White, 0.5f - 0.3f * emphasis) : new SKColor(0xFF, 0xF1, 0xC9));
+        Canvas.Clear(Mix(fill, Ink, 0.12f));
+        // A sticker: hard ink shadow, then the face with a thick outline and a shine.
+        RoundRect(10, 12, Size - 16, Size - 16, 24, Ink);
+        RoundRect(6, 6, Size - 16, Size - 16, 24, fill);
+        using (var outline = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 5, Color = Ink })
+            Canvas.DrawRoundRect(8.5f, 8.5f, Size - 21, Size - 21, 22, 22, outline);
+        using var shine = new SKPaint { IsAntialias = true, Color = SKColors.White.WithAlpha(170) };
+        Canvas.Save();
+        Canvas.RotateDegrees(-30, 30, 26);
+        Canvas.DrawOval(30, 26, 11, 5, shine);
+        Canvas.Restore();
+        Canvas.DrawCircle(46, 20, 3, shine);
+        // Everything drawn after this lands on the sticker's face: map the 144 canvas onto it.
+        Canvas.Translate(12.4f, 12.4f);
+        Canvas.Scale(0.8f);
+    }
+
+    /// <summary>
+    /// Marks a key as active (e.g. a running timer): a short bar at the top in modern; glass and
+    /// cartoon show it through <see cref="Surface"/>'s emphasis instead.
+    /// </summary>
     public void AccentPill(SKColor accent, float width = 34)
     {
-        RoundRect(Center - width / 2, 9, width, 5, 2.5f, accent);
+        if (Preset == KeyStyle.Modern)
+            RoundRect(Center - width / 2, 12, width, 4, 2, accent);
     }
 
-    public static readonly SKColor DefaultSurface = new(0x15, 0x1A, 0x26);
+    /// <summary>A pill-shaped badge with centred text, e.g. a toggle's On/Off.</summary>
+    public void Badge(string text, float y, SKColor fill, SKColor textColor, float size = 15)
+    {
+        var w = Math.Max(52, Measure(text, size, FontWeight.Bold) + 24);
+        if (Preset == KeyStyle.Cartoon)
+        {
+            RoundRect(Center - w / 2, y, w, 24, 12, fill);
+            RoundRectOutline(Center - w / 2, y, w, 24, 12, 3, Ink);
+        }
+        else
+        {
+            RoundRect(Center - w / 2, y, w, 24, 12, fill);
+        }
+        Text(text, Center, y + 17, size, textColor, FontWeight.Bold);
+    }
+
+    /// <summary>Colour for an icon in the current look: the accent, white on glass, ink on cartoon.</summary>
+    public SKColor IconColor(SKColor accent) => Preset switch
+    {
+        KeyStyle.Glass => SKColors.White,
+        KeyStyle.Cartoon => Ink,
+        _ => accent,
+    };
+
+    private static SKColor Hue(SKColor c, float shift)
+    {
+        c.ToHsl(out var h, out var sat, out var l);
+        return SKColor.FromHsl((h + shift * 360) % 360, Math.Max(sat, 60), Math.Clamp(l, 45, 65), c.Alpha);
+    }
+
+    public static readonly SKColor DefaultSurface = new(0x1A, 0x1B, 0x20);
 
     public static SKColor Mix(SKColor a, SKColor b, float t) => new(
         (byte)(a.Red + (b.Red - a.Red) * t), (byte)(a.Green + (b.Green - a.Green) * t),
@@ -105,7 +193,8 @@ public sealed class KeyCanvas
         var u = size / 24f; // icons are designed on a 24-unit grid
         float X(float v) => cx + (v - 12) * u;
         float Y(float v) => cy + (v - 12) * u;
-        using var stroke = Stroke(color, 2.2f * u);
+        color = IconColor(color);
+        using var stroke = Stroke(color, (Preset == KeyStyle.Cartoon ? 2.9f : Preset == KeyStyle.Glass ? 2.0f : 1.9f) * u);
         stroke.StrokeCap = SKStrokeCap.Round;
         stroke.StrokeJoin = SKStrokeJoin.Round;
         using var fill = Fill(color);
@@ -287,8 +376,29 @@ public sealed class KeyCanvas
     private SKFont Font(float size, FontWeight weight) =>
         new(Typeface(weight), size * (Style?.Scale ?? 1f)) { Edging = SKFontEdging.Antialias, Subpixel = true };
 
+    private static SKTypeface Embedded(string name)
+    {
+        using var stream = typeof(KeyCanvas).Assembly.GetManifestResourceStream("Fonts." + name)
+            ?? throw new InvalidOperationException("Missing font " + name);
+        return SKTypeface.FromStream(stream) ?? SKTypeface.Default;
+    }
+
+    // Fredoka (SIL OFL): the cartoon look's rounded font, shipped inside the app.
+    private static readonly Lazy<SKTypeface> RoundMedium = new(() => Embedded("Fredoka-Medium.ttf"));
+    private static readonly Lazy<SKTypeface> RoundSemiBold = new(() => Embedded("Fredoka-SemiBold.ttf"));
+    private static readonly Lazy<SKTypeface> RoundBold = new(() => Embedded("Fredoka-Bold.ttf"));
+
     private SKTypeface Typeface(FontWeight weight)
     {
+        if (Style?.Font is not { Length: > 0 } && Preset == KeyStyle.Cartoon)
+        {
+            return weight switch
+            {
+                FontWeight.Bold => RoundBold.Value,
+                FontWeight.SemiBold => RoundSemiBold.Value,
+                _ => RoundMedium.Value,
+            };
+        }
         if (Style?.Font is { Length: > 0 } family)
         {
             var face = Custom.GetOrAdd((family, weight), key =>
@@ -317,14 +427,16 @@ public sealed class KeyCanvas
     /// </summary>
     private SKColor TextColor(SKColor requested)
     {
-        if (Style?.ParsedTextColor is not { } custom)
+        var custom = Style?.ParsedTextColor ?? (Preset == KeyStyle.Cartoon ? Ink : (SKColor?)null);
+        if (custom is not { } c0)
             return requested;
+        var customColor = c0;
         requested.ToHsv(out _, out var saturation, out var value);
         if (saturation > 20)
             return requested;
         var secondary = Math.Abs(value - 50) < 35;
-        var alpha = (byte)(requested.Alpha * (secondary ? 0.7f : 1f) * custom.Alpha / 255);
-        return custom.WithAlpha(alpha);
+        var alpha = (byte)(requested.Alpha * (secondary ? 0.7f : 1f) * customColor.Alpha / 255);
+        return customColor.WithAlpha(alpha);
     }
 
     private static SKPaint Fill(SKColor color) => new() { Color = color, IsAntialias = true, Style = SKPaintStyle.Fill };

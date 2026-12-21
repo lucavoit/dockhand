@@ -41,12 +41,11 @@ public abstract class LabelledAction<TSettings> : DeckAction<TSettings> where TS
     public override void Render(KeyCanvas canvas)
     {
         var accent = Settings.Color is { } c ? KeyCanvas.Color(c) : DefaultAccent;
-        canvas.Surface(accent, glow: 0.24f);
-        canvas.AccentPill(accent);
+        canvas.Surface(accent);
         var label = Settings.Label ?? Title ?? DefaultLabel;
         if (LoadIcon() is { } icon)
         {
-            canvas.Image(icon, 44, 26, 56, accent);
+            canvas.Image(icon, 44, 26, 56, canvas.IconColor(accent));
             canvas.TextBlock(label, 112, 18, Theme.Text, 2, 20, FontWeight.SemiBold);
         }
         else if (Glyph is { } glyph)

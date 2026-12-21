@@ -90,13 +90,13 @@ public sealed class TogglSwitchAction(TogglService toggl) : DeckAction<TogglSett
         var name = Settings.Label ?? (IsStopKey ? "Stop" : Settings.ProjectName ?? "Pick a project");
         var running = live && IsRunning;
 
-        g.Surface(IsStopKey ? Theme.Error : accent, glow: running ? 0.55f : 0.2f);
+        g.Surface(IsStopKey ? Theme.Error : accent, emphasis: running ? 1 : 0);
         if (!IsStopKey)
             g.AccentPill(accent, running ? 60 : 34);
 
         if (_icon is not null)
         {
-            g.Image(_icon, 46, IsStopKey ? 12 : 20, 52, accent);
+            g.Image(_icon, 46, IsStopKey ? 12 : 20, 52, g.IconColor(accent));
             g.TextBlock(name, 86, 17, Theme.Text, 2, 19, FontWeight.Bold, 124);
         }
         else

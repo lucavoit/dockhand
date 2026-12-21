@@ -96,7 +96,7 @@ keeps a copy as `profile.json.bak`.
 {
   "brightness": 70,
   "sleepAfterMinutes": 0,
-  "style": { "font": "Segoe UI", "textColor": "#e5e7eb", "background": "#111827" },
+  "style": { "preset": "glass", "font": "Segoe UI", "textColor": "#e5e7eb", "background": "#111827" },
   "pages": {
     "main": {
       "keys":    [ { "action": "ai.usage", "settings": { "provider": "claude", "style": "ring" } },
@@ -112,6 +112,7 @@ keeps a copy as `profile.json.bak`.
 
 | Style field | Meaning |
 |---|---|
+| `preset` | `modern` (default: flat and quiet), `glass` (frosted pane over soft colour) or `cartoon` (bright pastel sticker, thick outline, rounded Fredoka font). |
 | `font` | Any font family installed on the PC. Default: Segoe UI. |
 | `textColor` | `#rrggbb`. Replaces white and grey text; coloured text (gauges, warnings, accents) keeps its colour so it still means something. |
 | `textSize` | Percent of normal, 50–200. |
@@ -202,7 +203,7 @@ Decisions that shape the code, and why. New ones get added here.
 | **Last images cached on disk** and sent before anything loads | This is what makes keys light up immediately at logon and after sleep. | Waiting for every action to start. |
 | **Styles applied by the canvas**, not by each action | Font, text colour/size and background work for every action, including new ones, with no extra code. Only white/grey text is recoloured, so status colours keep their meaning. | A style setting on every action. |
 | **Editor in Avalonia 12, written in C# code (no XAML)** | Native, cross-platform .NET UI with a dark Fluent theme; plain code is compile-checked and short for a handful of screens; renders headless, so tests take the screenshots. | WPF/WinForms (Windows-only, can't be tested headless here), a web UI (needs a browser engine). |
-| **One key look for all built-in actions** (`KeyCanvas.Surface`, `AccentPill`, `Glyph`) | A soft gradient surface, a glow and pill in the action's colour, and a line icon drawn as vectors: sharp at 60 px, no icon files or icon fonts to ship, and a key style's background still applies. Each kind of action has its own default colour (hotkeys amber, media blue, pages violet, apps green). | Flat colour bars and text only. |
+| **Key looks as presets drawn by the canvas** (`KeyCanvas.Surface`, `Glyph`, `Badge`; modern, glass, cartoon) | Actions say *what* to show (accent colour, icon, label); the canvas decides *how* for the chosen preset, so every action, including future ones, gets all three looks. Icons are vector line drawings: sharp at 60 px, nothing to ship. Cartoon maps the whole canvas onto its sticker face, so actions never need to know about the outline. Each kind of action has its own default colour (hotkeys amber, media blue, pages violet, apps green). | Flat colour bars and text only. |
 | **Editor look: Fluent dark + brand amber**, styles in one file (`Ui.cs`) | Amber `#F59E0B` from the logo is the only accent (selection, toggles, primary buttons) on deep slate surfaces; pages are tabs, settings sit in cards. One palette file keeps it consistent and easy to change. | Per-control colours scattered through the code. |
 | **Editor is a separate process** (`Dockhand.exe edit`) | The always-running deck process never loads the UI framework, so it stays small (about 90 MB, no Avalonia). Closing or crashing the editor can't stop the deck. | Editor inside the background process. |
 | **Forms built from the settings classes** | `[Description]`, `[Choices]`, `[Color]`, `[Multiline]` on a settings property give it a form field; adding an action needs no UI code. | A hand-made form per action. |
@@ -217,7 +218,8 @@ Decisions that shape the code, and why. New ones get added here.
 
 The logo is a **D that is also a knob**, turned to the right, in amber `#F59E0B`. Files in
 [docs/brand](docs/brand): the mark (`dockhand-mark.svg`, plus `dockhand-mark-small.svg` with a
-simpler pointer for 16–24 px), logo lockups and wordmarks for dark and light backgrounds. The
+simpler pointer for 16–24 px), logo lockups and wordmarks for dark and light backgrounds. The cartoon key preset uses Fredoka
+(SIL Open Font License, `src/Dockhand.Core/Rendering/Fonts`), embedded in the app. The
 wordmark is Sora Bold (SIL Open Font License), converted to outlines so no font is needed. The app
 icon `src/Dockhand.Host/Assets/dockhand.ico` uses the small mark at 16 and 24 px (that is what the
 tray shows) and the full mark from 32 px up.

@@ -69,7 +69,7 @@ public sealed class ActionCatalogView : IDisposable
             var message = ex.GetBaseException().Message;
             return KeyRenderer.RenderPreviewPng(c =>
             {
-                c.Surface(Theme.Error, glow: 0.3f);
+                c.Surface(Theme.Error);
                 c.Text("ERROR", KeyCanvas.Center, 50, 26, Theme.Error, FontWeight.Bold);
                 c.TextBlock(message, 80, 15, Theme.Text, 3, 17);
             }, style: style);

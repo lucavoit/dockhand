@@ -72,7 +72,7 @@ public sealed class Slot
     internal string Fingerprint => Action + "\u0001" + Title + "\u0001" + (Settings?.GetRawText() ?? "") + "\u0001" + StyleKey(Style);
 
     internal static string StyleKey(KeyStyle? style) =>
-        style is null || style.IsEmpty ? "" : $"{style.Font}|{style.TextColor}|{style.TextSize}|{style.Background}";
+        style is null || style.IsEmpty ? "" : $"{style.Preset}|{style.Font}|{style.TextColor}|{style.TextSize}|{style.Background}";
 }
 
 public static class ProfileJson

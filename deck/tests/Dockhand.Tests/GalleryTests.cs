@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Dockhand.Core.Configuration;
+using Dockhand.Core.Rendering;
 using Dockhand.Editor;
 using SkiaSharp;
 
@@ -32,21 +33,25 @@ public sealed class GalleryTests
             S("info.clock", new { dateFormat = "ddd d MMM" }),
         };
         using var catalog = new ActionCatalogView();
-        const int cell = 144, gap = 16, cols = 6;
-        var rows = (slots.Length + cols - 1) / cols;
-        using var surface = SKSurface.Create(new SKImageInfo(cols * (cell + gap) + gap, rows * (cell + gap) + gap));
-        surface.Canvas.Clear(new SKColor(0x0A, 0x0D, 0x14));
-        for (var i = 0; i < slots.Length; i++)
+        foreach (var preset in new[] { KeyStyle.Modern, KeyStyle.Glass, KeyStyle.Cartoon })
         {
-            using var key = SKImage.FromEncodedData(catalog.Preview(slots[i]));
-            var x = gap + i % cols * (cell + gap);
-            var y = gap + i / cols * (cell + gap);
-            surface.Canvas.Save();
-            surface.Canvas.ClipRoundRect(new SKRoundRect(new SKRect(x, y, x + cell, y + cell), 14), antialias: true);
-            surface.Canvas.DrawImage(key, x, y);
-            surface.Canvas.Restore();
+            const int cell = 144, gap = 16, cols = 6;
+            var rows = (slots.Length + cols - 1) / cols;
+            using var surface = SKSurface.Create(new SKImageInfo(cols * (cell + gap) + gap, rows * (cell + gap) + gap));
+            surface.Canvas.Clear(new SKColor(0x0A, 0x0D, 0x14));
+            var style = new KeyStyle { Preset = preset };
+            for (var i = 0; i < slots.Length; i++)
+            {
+                using var key = SKImage.FromEncodedData(catalog.Preview(slots[i], style));
+                var x = gap + i % cols * (cell + gap);
+                var y = gap + i / cols * (cell + gap);
+                surface.Canvas.Save();
+                surface.Canvas.ClipRoundRect(new SKRoundRect(new SKRect(x, y, x + cell, y + cell), 14), antialias: true);
+                surface.Canvas.DrawImage(key, x, y);
+                surface.Canvas.Restore();
+            }
+            using var png = surface.Snapshot().Encode(SKEncodedImageFormat.Png, 100);
+            File.WriteAllBytes(Path.Combine(output, $"keys-{preset}.png"), png.ToArray());
         }
-        using var png = surface.Snapshot().Encode(SKEncodedImageFormat.Png, 100);
-        File.WriteAllBytes(Path.Combine(output, "key-gallery.png"), png.ToArray());
     }
 }
