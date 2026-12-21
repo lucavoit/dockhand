@@ -23,6 +23,7 @@ public static class DeckActionsRegistration
         services.AddDeckAction<LaunchAction>("system.launch", "Open app or file", "System", "Opens a program, document or folder.");
         services.AddDeckAction<LaunchAction>("system.url", "Open website", "System", "Opens a URL in your default browser.");
         services.AddDeckAction<MediaKeyAction>("media.key", "Media key", "Media", "Play/pause, next, previous, mute, volume.");
+        services.AddDeckAction<AudioMuteAction>("audio.mute", "Mute toggle", "Media", "Mutes speakers or microphone and shows whether they are muted.");
         services.AddDeckAction<VolumeKnobAction>("media.volume", "Volume", "Media", "Turn for volume, press to mute.", ActionPlacement.Knob);
         services.AddDeckAction<KnobKeysAction>("knob.keys", "Knob hotkeys", "System", "A hotkey per turn direction and on press.", ActionPlacement.Knob);
 

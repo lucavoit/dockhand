@@ -41,7 +41,7 @@ public abstract class LabelledAction<TSettings> : DeckAction<TSettings> where TS
 
     public override void Render(KeyCanvas canvas)
     {
-        var accent = Settings.Color is { } c ? KeyCanvas.Color(c) : DefaultAccent;
+        var accent = Settings.Color is { } c ? KeyCanvas.Color(c) : IconLibrary.KeyColor(Settings.Icon) ?? DefaultAccent;
         canvas.Surface(accent);
         var label = Settings.Label ?? Title ?? DefaultLabel;
         var builtIn = IconLibrary.Contains(Settings.Icon) ? Settings.Icon : null;
@@ -266,5 +266,84 @@ public sealed class KnobKeysAction : DeckAction<KnobKeysSettings>
         if (Settings.Press is { } chord)
             WindowsInput.SendChord(WindowsInput.ParseChord(chord));
         return Task.CompletedTask;
+    }
+}
+
+public sealed class AudioMuteSettings : LabelSettings
+{
+    [Description("Which default device to mute.")]
+    [Choices("speakers", "microphone")]
+    public string Device { get; set; } = "speakers";
+
+    [Description("Icon while sound is on. Empty: a speaker or microphone.")]
+    [Icon]
+    public string? OnIcon { get; set; }
+
+    [Description("Icon while muted. Empty: a crossed-out speaker or microphone.")]
+    [Icon]
+    public string? MutedIcon { get; set; }
+}
+
+/// <summary>
+/// audio.mute: mutes or unmutes the default speakers or microphone, and shows the real state,
+/// also when something else (Teams, the keyboard) changed it.
+/// </summary>
+public sealed class AudioMuteAction : DeckAction<AudioMuteSettings>
+{
+    private bool? _muted;
+    private Timer? _watch;
+
+    private AudioDevice Device => string.Equals(Settings.Device, "microphone", StringComparison.OrdinalIgnoreCase) ? AudioDevice.Microphone : AudioDevice.Speakers;
+
+    public override Task OnAppearAsync()
+    {
+        _muted = WindowsAudio.IsMuted(Device);
+        // Core Audio has change callbacks, but a cheap poll also follows default-device switches.
+        _watch = new Timer(_ =>
+        {
+            var now = WindowsAudio.IsMuted(Device);
+            if (now != _muted)
+            {
+                _muted = now;
+                Redraw();
+            }
+        }, null, TimeSpan.FromMilliseconds(700), TimeSpan.FromMilliseconds(700));
+        return Task.CompletedTask;
+    }
+
+    public override Task OnDisappearAsync()
+    {
+        _watch?.Dispose();
+        _watch = null;
+        return Task.CompletedTask;
+    }
+
+    public override Task OnKeyDownAsync()
+    {
+        var current = WindowsAudio.IsMuted(Device);
+        if (current is { } muted && WindowsAudio.SetMuted(Device, !muted) is { } now)
+            _muted = now;
+        else
+            ShowAlert();
+        Redraw();
+        return Task.CompletedTask;
+    }
+
+    public override void RenderPlaceholder(KeyCanvas canvas) => Render(canvas);
+
+    public override void Render(KeyCanvas canvas)
+    {
+        var mic = Device == AudioDevice.Microphone;
+        var muted = _muted == true;
+        var accent = Settings.Color is { } c ? KeyCanvas.Color(c) : muted ? Theme.Error : Theme.Ok;
+        canvas.Surface(accent, emphasis: muted ? 1 : 0);
+        if (muted)
+            canvas.AccentPill(accent);
+        var icon = muted
+            ? Settings.MutedIcon is { Length: > 0 } m ? m : mic ? "mic-off" : "volume-x"
+            : Settings.OnIcon is { Length: > 0 } o ? o : mic ? "mic" : "volume-2";
+        canvas.Icon(icon, KeyCanvas.Center, 52, 44, accent);
+        var label = Settings.Label ?? Title ?? (_muted is null ? "No device" : muted ? "Muted" : mic ? "Mic on" : "Sound on");
+        canvas.TextBlock(label, 108, 19, Theme.Text, 1, 21, FontWeight.SemiBold);
     }
 }

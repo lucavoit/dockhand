@@ -109,6 +109,11 @@ public sealed class StyleTests : IDisposable
         Assert.Equal("mic", IconLibrary.Search("mic")[0].Name);
         Assert.Contains(IconLibrary.Search("microphone"), e => e.Name == "mic");
         Assert.Empty(IconLibrary.Search("zzzz-nothing"));
+        Assert.Equal("brand:spotify", IconLibrary.Search("spotify", brands: true)[0].Name);
+        Assert.DoesNotContain(IconLibrary.Search("mic", brands: true), e => !e.IsBrand);
+        Assert.Equal(new SKColor(0x1E, 0xD7, 0x60), IconLibrary.KeyColor("brand:spotify"));
+        Assert.NotEqual(new SKColor(0x18, 0x17, 0x17), IconLibrary.KeyColor("brand:github")); // too dark for a key: lightened
+        Assert.Null(IconLibrary.KeyColor("mic"));
         using var bitmap = Draw(null, c =>
         {
             c.Clear(SKColors.Black);

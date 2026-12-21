@@ -192,7 +192,9 @@ public sealed class KeyCanvas
         if (IconLibrary.Path(name) is not { } path)
             return false;
         var u = size / 24f;
-        using var paint = Stroke(IconColor(color), Preset == KeyStyle.Cartoon ? 2.6f : 2f);
+        using var paint = IconLibrary.Find(name)!.IsBrand
+            ? Fill(IconColor(color))
+            : Stroke(IconColor(color), Preset == KeyStyle.Cartoon ? 2.6f : 2f);
         paint.StrokeCap = SKStrokeCap.Round;
         paint.StrokeJoin = SKStrokeJoin.Round;
         Canvas.Save();

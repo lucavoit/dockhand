@@ -105,6 +105,14 @@ public sealed class ToggleSettings : LabelSettings
     public MultiStep Off { get; set; } = new();
     public string OnLabel { get; set; } = "On";
     public string OffLabel { get; set; } = "Off";
+
+    [Description("Icon while on. With icons, the key shows the icon instead of an On/Off badge.")]
+    [Icon]
+    public string? OnIcon { get; set; }
+
+    [Description("Icon while off.")]
+    [Icon]
+    public string? OffIcon { get; set; }
 }
 
 /// <summary>deck.toggle: alternates between two actions and shows which state it is in.</summary>
@@ -126,6 +134,12 @@ public sealed class ToggleAction : DeckAction<ToggleSettings>
         canvas.Surface(accent, emphasis: _on ? 1 : 0);
         if (_on)
             canvas.AccentPill(accent);
+        if ((_on ? Settings.OnIcon : Settings.OffIcon) is { Length: > 0 } icon && IconLibrary.Contains(icon))
+        {
+            canvas.Icon(icon, KeyCanvas.Center, 52, 44, _on ? accent : Theme.Dim);
+            canvas.TextBlock(Settings.Label ?? Title ?? (_on ? Settings.OnLabel : Settings.OffLabel), 108, 19, Theme.Text, 1, 21, FontWeight.SemiBold);
+            return;
+        }
         canvas.TextBlock(Settings.Label ?? Title ?? "Toggle", 58, 22, Theme.Text, 2, 25, FontWeight.Bold);
         var state = _on ? Settings.OnLabel : Settings.OffLabel;
         var offFill = canvas.Preset == KeyStyle.Modern ? Theme.Track : SkiaSharp.SKColors.White.WithAlpha(canvas.Preset == KeyStyle.Glass ? (byte)40 : (byte)200);

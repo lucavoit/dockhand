@@ -120,8 +120,11 @@ keeps a copy as `profile.json.bak`.
 
 Keys with a `label`, `color` and `icon` (hotkey, text, launch, media, page, multi, Toggl) take
 `"icon": "mic"`: any of the ~2,500 built-in [Lucide](https://lucide.dev/icons) icons by name, or
-the path of your own PNG/JPEG. Images keep their colours unless `color` is set. The editor's icon
-picker searches the built-in set by name and keyword.
+`"icon": "brand:spotify"`: any of the ~3,400 [Simple Icons](https://simpleicons.org) brand logos,
+drawn in the brand's own colour unless `color` is set; or the path of your own PNG/JPEG. Images
+keep their colours unless `color` is set. The editor's icon picker has an Icons and a Brands tab
+and searches by name and keyword. Brand logos are trademarks of their owners; some brands (Slack,
+Microsoft Teams) asked Simple Icons to remove theirs, so use your own PNG for those.
 
 | Action | Where | Settings |
 |---|---|---|
@@ -129,12 +132,13 @@ picker searches the built-in set by name and keyword.
 | `system.text` | key/button | `text` |
 | `system.launch`, `system.url` | key/button | `path`, `arguments`, `workingDirectory`, `hidden` |
 | `media.key` | key/button | `key`: playPause, next, previous, stop, mute, volumeUp, volumeDown |
+| `audio.mute` | key/button | `device` (speakers, microphone), `onIcon`, `mutedIcon`, `label`, `color`. Reads Windows' mute state and shows it. |
 | `media.volume` | knob | `step`; press mutes |
 | `knob.keys` | knob | `clockwise`, `counterClockwise`, `press` (hotkeys) |
 | `deck.page` | key/button | `page`: a name, `next`, `previous`, `back` |
 | `deck.brightness` | knob | `step`; press turns the screen off/on |
 | `deck.multi` | key/button | `steps: [{ action, settings, delayMs }]` |
-| `deck.toggle` | key/button | `on`, `off` (each `{ action, settings }`), `onLabel`, `offLabel` |
+| `deck.toggle` | key/button | `on`, `off` (each `{ action, settings }`), `onLabel`, `offLabel`, `onIcon`, `offIcon` |
 | `info.clock` | key | `format`, `dateFormat` |
 | `ai.usage` | key | `provider` (claude, copilot), `claudeMetric`, `claudeLimit`, `style`, `theme`: same as the old plugin |
 | `toggl.switch` | key | `projectId` (empty = stop key), `workspaceId`, `projectName`, `projectColor`, `description`, `label`, `icon` |
@@ -210,6 +214,8 @@ Decisions that shape the code, and why. New ones get added here.
 | **Editor in Avalonia 12, written in C# code (no XAML)** | Native, cross-platform .NET UI with a dark Fluent theme; plain code is compile-checked and short for a handful of screens; renders headless, so tests take the screenshots. | WPF/WinForms (Windows-only, can't be tested headless here), a web UI (needs a browser engine). |
 | **Key looks as presets drawn by the canvas** (`KeyCanvas.Surface`, `Glyph`, `Badge`; modern, glass, cartoon) | Actions say *what* to show (accent colour, icon, label); the canvas decides *how* for the chosen preset, so every action, including future ones, gets all three looks. Icons are vector line drawings: sharp at 60 px, nothing to ship. Cartoon maps the whole canvas onto its sticker face, so actions never need to know about the outline. Each kind of action has its own default colour (hotkeys amber, media blue, pages violet, apps green). | Flat colour bars and text only. |
 | **Built-in icons: Lucide, bundled and drawn as vectors** | ~2,500 consistent line icons (ISC licence) in one 170 KB compressed file inside the app, converted at build time to one SVG path per icon and drawn with Skia, so they match the look of the built-in glyphs and stay sharp at 60 px. Nothing is downloaded at run time. | Icon fonts, PNG packs, or fetching icons online. |
+| **Brand logos: Simple Icons, bundled** (`brand:` names) | ~3,400 single-colour brand logos (CC0) with each brand's colour, in one compressed file next to Lucide, so app keys need no third-party plugin or download. Dark brand colours are lightened so they show on dark keys. | Asking for PNGs for every app. |
+| **Mute toggle reads Windows' state** (`audio.mute`, Core Audio COM, polled every 0.7 s while visible) | The key shows the real state even when you mute elsewhere (Teams, the taskbar). A small COM interop file, no NuGet package. Polling is cheaper and simpler than registering audio callbacks. | Sending the mute media key and guessing the state. |
 | **Editor look: Fluent dark + brand amber**, styles in one file (`Ui.cs`) | Amber `#F59E0B` from the logo is the only accent (selection, toggles, primary buttons) on deep slate surfaces; pages are tabs, settings sit in cards. One palette file keeps it consistent and easy to change. | Per-control colours scattered through the code. |
 | **Editor is a separate process** (`Dockhand.exe edit`) | The always-running deck process never loads the UI framework, so it stays small (about 90 MB, no Avalonia). Closing or crashing the editor can't stop the deck. | Editor inside the background process. |
 | **Forms built from the settings classes** | `[Description]`, `[Choices]`, `[Color]`, `[Multiline]` on a settings property give it a form field; adding an action needs no UI code. | A hand-made form per action. |
@@ -224,8 +230,8 @@ Decisions that shape the code, and why. New ones get added here.
 
 The logo is a **D that is also a knob**, turned to the right, in amber `#F59E0B`. Files in
 [docs/brand](docs/brand): the mark (`dockhand-mark.svg`, plus `dockhand-mark-small.svg` with a
-simpler pointer for 16–24 px), logo lockups and wordmarks for dark and light backgrounds. Built-in key icons are [Lucide](https://lucide.dev) (ISC licence,
-`src/Dockhand.Core/Rendering/Icons`). The cartoon key preset uses Fredoka
+simpler pointer for 16–24 px), logo lockups and wordmarks for dark and light backgrounds. Built-in key icons are [Lucide](https://lucide.dev) (ISC licence) and brand logos [Simple Icons](https://simpleicons.org) (CC0, see its disclaimer), both in
+`src/Dockhand.Core/Rendering/Icons`. The cartoon key preset uses Fredoka
 (SIL Open Font License, `src/Dockhand.Core/Rendering/Fonts`), embedded in the app. The
 wordmark is Sora Bold (SIL Open Font License), converted to outlines so no font is needed. The app
 icon `src/Dockhand.Host/Assets/dockhand.ico` uses the small mark at 16 and 24 px (that is what the
@@ -234,8 +240,7 @@ tray shows) and the full mark from 32 px up.
 ## Not done yet
 
 - Verified on real hardware (tomorrow): image size, rotation, key-up, keep-alive interval.
-- Mic mute with state, audio device switching, OBS/Home Assistant integrations.
-- Key icons/images picked in the editor (the `icon` setting takes a file path for now).
+- Audio device switching (mute toggle with state is done, untested on Windows), OBS/Home Assistant integrations.
 - Stage two: virtual buttons in the tray for when the deck is unplugged. The pieces exist: the
   runtime runs and renders without a device, and the control pipe already serves key images and
   takes presses (that is how the editor's test mode works).

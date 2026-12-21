@@ -298,7 +298,7 @@ internal sealed class Inspector : UserControl
         void Show(string value)
         {
             preview.Child = IconView(value, 26);
-            caption.Text = value.Length == 0 ? "No icon" : IconLibrary.Contains(value) ? value : System.IO.Path.GetFileName(value);
+            caption.Text = value.Length == 0 ? "No icon" : IconLibrary.Find(value) is { } e ? e.Title : System.IO.Path.GetFileName(value);
             ToolTip.SetTip(caption, value.Length == 0 ? null : value);
         }
         Show(current);
@@ -307,25 +307,36 @@ internal sealed class Inspector : UserControl
         var flyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedRight };
         choose.Flyout = flyout;
 
-        var search = new TextBox { PlaceholderText = "Search 2,500 icons: mic, play, folder…", Width = 340 };
+        var brands = IconLibrary.Find(current)?.IsBrand == true;
+        var search = new TextBox { Width = 340 };
         var grid = new WrapPanel { Width = 340 };
         var count = new TextBlock { Foreground = Ui.Faint, FontSize = 11.5 };
+        var iconsTab = Ui.Button("Icons", "tab");
+        var brandsTab = Ui.Button("Brands", "tab");
         void Fill()
         {
+            iconsTab.Classes.Set("selected", !brands);
+            brandsTab.Classes.Set("selected", brands);
+            search.PlaceholderText = brands ? "Search 3,500 brands: spotify, discord, obs…" : "Search 2,500 icons: mic, play, folder…";
             grid.Children.Clear();
-            var results = IconLibrary.Search(search.Text, 80);
+            var results = IconLibrary.Search(search.Text, 80, brands);
             count.Text = results.Count == 0 ? "No icons match." : results.Count == 80 ? "Showing the first 80 matches." : $"{results.Count} icons";
             foreach (var entry in results)
             {
                 var b = new Button { Content = IconView(entry.Name, 22), Width = 42, Height = 42, Padding = new Thickness(0), Margin = new Thickness(0, 0, 4, 4) };
                 b.Classes.Add("ghost");
-                ToolTip.SetTip(b, entry.Name);
+                ToolTip.SetTip(b, entry.IsBrand ? entry.Title : entry.Name);
                 var name = entry.Name;
                 b.Click += (_, _) => { Show(name); apply(name); flyout.Hide(); };
                 grid.Children.Add(b);
             }
         }
         search.TextChanged += (_, _) => Fill();
+        iconsTab.Click += (_, _) => { brands = false; Fill(); };
+        brandsTab.Click += (_, _) => { brands = true; Fill(); };
+        var tabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+        tabs.Children.Add(iconsTab);
+        tabs.Children.Add(brandsTab);
 
         var file = Ui.Button("Image file…", "ghost", "A PNG or JPEG from your PC");
         file.Click += async (_, _) =>
@@ -352,6 +363,7 @@ internal sealed class Inspector : UserControl
         actions.Children.Add(none);
 
         var body = new StackPanel { Spacing = 10, Margin = new Thickness(2) };
+        body.Children.Add(tabs);
         body.Children.Add(search);
         body.Children.Add(new ScrollViewer { Content = grid, MaxHeight = 300 });
         body.Children.Add(count);
@@ -371,11 +383,18 @@ internal sealed class Inspector : UserControl
     {
         if (IconLibrary.Find(value) is { } entry)
         {
-            var path = new Avalonia.Controls.Shapes.Path
+            var path = new Avalonia.Controls.Shapes.Path { Data = Geometry.Parse(entry.PathData), Width = 24, Height = 24 };
+            if (entry.IsBrand && IconLibrary.KeyColor(entry.Name) is { } brand)
             {
-                Data = Geometry.Parse(entry.PathData), Stroke = Ui.Text, StrokeThickness = 2,
-                StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round, Width = 24, Height = 24,
-            };
+                path.Fill = new SolidColorBrush(Color.FromArgb(brand.Alpha, brand.Red, brand.Green, brand.Blue));
+            }
+            else
+            {
+                path.Stroke = Ui.Text;
+                path.StrokeThickness = 2;
+                path.StrokeLineCap = PenLineCap.Round;
+                path.StrokeJoin = PenLineJoin.Round;
+            }
             return new Viewbox { Child = new Canvas { Width = 24, Height = 24, Children = { path } }, Width = size, Height = size };
         }
         if (value.Length > 0 && File.Exists(value))
