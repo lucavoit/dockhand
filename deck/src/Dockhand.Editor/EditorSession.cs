@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Dockhand.Core.Actions;
 using Dockhand.Core.Configuration;
+using Dockhand.Core.Rendering;
 using Dockhand.Core.Remote;
 using Dockhand.Core.Runtime;
 using Dockhand.Device;
@@ -60,11 +61,21 @@ public sealed class EditorSession : IDisposable
         if (_live is { Frames: { } frames } live && string.Equals(live.Page, Page, StringComparison.OrdinalIgnoreCase)
             && frames.TryGetValue(index, out var png) && png is not null && !Document.Dirty)
             return png;
-        return Catalog.Preview(SlotOf(Control.Key(index)));
+        return Catalog.Preview(SlotOf(Control.Key(index)), Document.Profile.Style);
+    }
+
+    /// <summary>True while the inspector shows the deck-wide style instead of one control.</summary>
+    public bool EditingDeckStyle { get; private set; }
+
+    public void EditDeckStyle()
+    {
+        EditingDeckStyle = true;
+        Changed?.Invoke();
     }
 
     public void Select(Control control)
     {
+        EditingDeckStyle = false;
         Selected = control;
         Changed?.Invoke();
     }
@@ -110,6 +121,40 @@ public sealed class EditorSession : IDisposable
         slot.Settings = settings;
         Document.Set(Page, control, slot);
         Changed?.Invoke();
+    }
+
+    /// <summary>Sets a key's own style from the inspector's form values; empty removes it.</summary>
+    public void SetStyle(Control control, JsonElement? values)
+    {
+        if (SlotOf(control) is not { } slot)
+            return;
+        var style = ToStyle(values);
+        if (Slot.StyleKey(slot.Style) == Slot.StyleKey(style))
+            return;
+        slot.Style = style;
+        Document.Set(Page, control, slot);
+        Changed?.Invoke();
+    }
+
+    /// <summary>Sets the style every key starts from.</summary>
+    public void SetDeckStyle(JsonElement? values)
+    {
+        var style = ToStyle(values);
+        if (Slot.StyleKey(Document.Profile.Style) == Slot.StyleKey(style))
+            return;
+        Document.SetDeckStyle(style);
+        Changed?.Invoke();
+    }
+
+    public static JsonElement? StyleValues(KeyStyle? style) =>
+        style is null || style.IsEmpty ? null : JsonSerializer.SerializeToElement(style, ProfileJson.Options);
+
+    private static KeyStyle? ToStyle(JsonElement? values)
+    {
+        if (values is not { ValueKind: JsonValueKind.Object } v)
+            return null;
+        var style = v.Deserialize<KeyStyle>(ProfileJson.Options);
+        return style is null || style.IsEmpty ? null : style;
     }
 
     private static bool Same(JsonElement? a, JsonElement? b)

@@ -38,12 +38,15 @@ public sealed class ActionCatalogView : IDisposable
     public IEnumerable<DeckActionRegistration> For(Control control) =>
         Registry.All.Where(r => control.Type == ControlType.Knob || r.Placement == ActionPlacement.Press);
 
+    public IReadOnlyList<SettingField> StyleFields { get; } = SettingsSchema.ForSettings(typeof(KeyStyle));
+
     public IReadOnlyList<SettingField> Fields(string actionId) =>
         Registry.Find(actionId) is { } type ? SettingsSchema.For(type) : [];
 
     /// <summary>A 144×144 PNG of the slot as the deck would show it before live data arrives.</summary>
-    public byte[] Preview(Slot? slot)
+    public byte[] Preview(Slot? slot, KeyStyle? deckStyle = null)
     {
+        var style = KeyStyle.Merge(deckStyle, slot?.Style);
         if (slot is null)
             return KeyRenderer.RenderPreviewPng(c => c.Clear(SkiaSharp.SKColors.Black));
         try
@@ -59,7 +62,7 @@ public sealed class ActionCatalogView : IDisposable
                     action.RenderPlaceholder(c);
                 else
                     action.Render(c);
-            });
+            }, style: style);
         }
         catch (Exception ex)
         {
@@ -69,7 +72,7 @@ public sealed class ActionCatalogView : IDisposable
                 c.Clear(Theme.Background);
                 c.Text("ERROR", KeyCanvas.Center, 50, 26, Theme.Error, FontWeight.Bold);
                 c.TextBlock(message, 80, 15, Theme.Text, 3, 17);
-            });
+            }, style: style);
         }
     }
 

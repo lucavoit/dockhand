@@ -200,4 +200,22 @@ public sealed class RuntimeTests : IAsyncDisposable
         Assert.Equal("second", after.Page);
         Assert.NotNull(after.Frames);
     }
+
+    [Fact]
+    public async Task Style_changes_in_the_profile_redraw_keys()
+    {
+        var host = await StartAsync();
+        var gate = host.Services.GetRequiredService<GateService>();
+        gate.Open();
+        await Wait.Until(() => LastFrame(0) is { } f && IsColor(f, SKColors.Red), because: "live render");
+
+        var path = Path.Combine(_root, "profile.json");
+        File.WriteAllText(path, ProfileJson.Replace("\"brightness\": 33,", "\"brightness\": 33, \"style\": { \"background\": \"#ffff00\" },"));
+        await Wait.Until(() => LastFrame(0) is { } f && IsColor(f, SKColors.Yellow), because: "deck-wide background");
+
+        File.WriteAllText(path, ProfileJson
+            .Replace("\"brightness\": 33,", "\"brightness\": 33, \"style\": { \"background\": \"#ffff00\" },")
+            .Replace("{ \"action\": \"test.counter\" }, null", "{ \"action\": \"test.counter\", \"style\": { \"background\": \"#00ff00\" } }, null"));
+        await Wait.Until(() => LastFrame(0) is { } f && IsColor(f, SKColors.Lime), because: "key's own background wins");
+    }
 }

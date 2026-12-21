@@ -76,6 +76,12 @@ public sealed class ProfileDocument
         Dirty = true;
     }
 
+    public void SetDeckStyle(Dockhand.Core.Rendering.KeyStyle? style)
+    {
+        Profile.Style = style;
+        Dirty = true;
+    }
+
     public string AddPage(string? name = null)
     {
         name = string.IsNullOrWhiteSpace(name) ? UniqueName("page") : name.Trim();

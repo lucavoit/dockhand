@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Dockhand.Core.Rendering;
 using Dockhand.Device;
 
 namespace Dockhand.Core.Configuration;
@@ -21,6 +22,9 @@ public sealed class Profile
 
     /// <summary>Turn the screen off after this many minutes without input; 0 = never.</summary>
     public int SleepAfterMinutes { get; set; }
+
+    /// <summary>Deck-wide key style (font, text colour and size, background); keys can override it.</summary>
+    public KeyStyle? Style { get; set; }
 
     public Dictionary<string, Page> Pages { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -61,8 +65,14 @@ public sealed class Slot
     /// <summary>Action-specific settings, bound to the action's settings class.</summary>
     public JsonElement? Settings { get; set; }
 
+    /// <summary>This key's style; overrides the profile's.</summary>
+    public KeyStyle? Style { get; set; }
+
     /// <summary>Identity used to decide whether a key's action must be re-created after an edit.</summary>
-    internal string Fingerprint => Action + "\u0001" + Title + "\u0001" + (Settings?.GetRawText() ?? "");
+    internal string Fingerprint => Action + "\u0001" + Title + "\u0001" + (Settings?.GetRawText() ?? "") + "\u0001" + StyleKey(Style);
+
+    internal static string StyleKey(KeyStyle? style) =>
+        style is null || style.IsEmpty ? "" : $"{style.Font}|{style.TextColor}|{style.TextSize}|{style.Background}";
 }
 
 public static class ProfileJson

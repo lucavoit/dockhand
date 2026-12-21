@@ -4,6 +4,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Dockhand.Core.Actions;
+using KeyCanvas = Dockhand.Core.Rendering.KeyCanvas;
 using Dockhand.Device;
 using DeckControl = Dockhand.Device.Control;
 
@@ -27,7 +28,7 @@ internal sealed class Inspector : UserControl
         Content = new ScrollViewer { Content = _panel };
     }
 
-    private string SelectionKey => $"{_session.Page}|{_session.Selected}|{_session.SelectedSlot?.Action}|{_session.Document.Pages.Count}|{_session.Live}";
+    private string SelectionKey => $"{_session.EditingDeckStyle}|{_session.Page}|{_session.Selected}|{_session.SelectedSlot?.Action}|{_session.Document.Pages.Count}|{_session.Live}";
 
     public void RebuildIfSelectionChanged()
     {
@@ -42,6 +43,11 @@ internal sealed class Inspector : UserControl
         {
             _shownFor = SelectionKey;
             _panel.Children.Clear();
+            if (_session.EditingDeckStyle)
+            {
+                BuildDeckStyle();
+                return;
+            }
             var control = _session.Selected;
             var slot = _session.SelectedSlot;
             var reg = slot is null ? null : _session.Catalog.Registry.Get(slot.Action);
@@ -93,10 +99,24 @@ internal sealed class Inspector : UserControl
             // Settings
             if (fields.Count > 0)
             {
-                _panel.Children.Add(new TextBlock { Text = "SETTINGS", FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = MainWindow.Faint, Margin = new Thickness(0, 8, 0, -4) });
+                _panel.Children.Add(SectionHeader("SETTINGS"));
                 var editor = new SettingsEditor(fields, slot.Settings);
                 foreach (var field in fields)
-                    _panel.Children.Add(FieldEditor(control, editor, field));
+                    _panel.Children.Add(FieldEditor(editor, field, v => _session.SetSettings(control, v)));
+            }
+
+            // Appearance: only keys have a screen.
+            if (control.Type == ControlType.Key)
+            {
+                _panel.Children.Add(SectionHeader("APPEARANCE"));
+                _panel.Children.Add(new TextBlock
+                {
+                    Text = "Overrides the deck style for this key. Leave empty to use the deck style.",
+                    Foreground = MainWindow.Faint, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, -6, 0, 0),
+                });
+                var style = new SettingsEditor(_session.Catalog.StyleFields, EditorSession.StyleValues(slot.Style));
+                foreach (var field in _session.Catalog.StyleFields)
+                    _panel.Children.Add(FieldEditor(style, field, v => _session.SetStyle(control, v)));
             }
 
             // Actions
@@ -116,18 +136,35 @@ internal sealed class Inspector : UserControl
         }
     }
 
-    private Avalonia.Controls.Control FieldEditor(DeckControl control, SettingsEditor editor, SettingField field)
+    private void BuildDeckStyle()
+    {
+        _panel.Children.Add(new TextBlock { Text = "Deck style", FontSize = 22, FontWeight = FontWeight.SemiBold });
+        _panel.Children.Add(new TextBlock
+        {
+            Text = "Font, text and background for every key. A key's own Appearance settings win.",
+            Foreground = MainWindow.Dim, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, -10, 0, 4),
+        });
+        var style = new SettingsEditor(_session.Catalog.StyleFields, EditorSession.StyleValues(_session.Document.Profile.Style));
+        foreach (var field in _session.Catalog.StyleFields)
+            _panel.Children.Add(FieldEditor(style, field, v => _session.SetDeckStyle(v)));
+    }
+
+    private static TextBlock SectionHeader(string text) =>
+        new() { Text = text, FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = MainWindow.Faint, Margin = new Thickness(0, 8, 0, -4) };
+
+    private Avalonia.Controls.Control FieldEditor(SettingsEditor editor, SettingField field, Action<System.Text.Json.JsonElement?> commit)
     {
         var error = new TextBlock { Foreground = MainWindow.Warn, FontSize = 12, IsVisible = false, TextWrapping = TextWrapping.Wrap };
         void Apply(string? text)
         {
-            if (_building)
+            // Controls can echo their initial value after the form is built; only real edits count.
+            if (_building || (text ?? "") == editor.GetText(field))
                 return;
             var message = editor.SetText(field, text);
             error.Text = message ?? "";
             error.IsVisible = message is not null;
             if (message is null)
-                _session.SetSettings(control, editor.ToElement());
+                commit(editor.ToElement());
         }
 
         Avalonia.Controls.Control input;
@@ -140,17 +177,37 @@ internal sealed class Inspector : UserControl
                     if (_building)
                         return;
                     editor.SetBool(field, toggle.IsChecked == true);
-                    _session.SetSettings(control, editor.ToElement());
+                    commit(editor.ToElement());
                 };
                 input = toggle;
                 break;
             case SettingKind.Choice:
-                var choices = field.Choices.SelectMany(c => c == ChoicesAttribute.Pages ? _session.Document.Pages : [c]).Distinct().ToList();
+                var choices = field.Choices.SelectMany(c => c switch
+                {
+                    ChoicesAttribute.Pages => _session.Document.Pages,
+                    ChoicesAttribute.Fonts => KeyCanvas.InstalledFonts(),
+                    _ => [c],
+                }).Distinct().ToList();
                 var current = editor.GetText(field);
                 if (current.Length > 0 && !choices.Contains(current))
                     choices.Insert(0, current);
-                var combo = new ComboBox { ItemsSource = choices, SelectedItem = current.Length > 0 ? current : null, HorizontalAlignment = HorizontalAlignment.Stretch };
-                combo.SelectionChanged += (_, _) => Apply(combo.SelectedItem as string);
+                // Optional choices (no default) can be reset to "use the default".
+                const string Default = "Default";
+                if (field.Default is null)
+                    choices.Insert(0, Default);
+                var combo = new ComboBox
+                {
+                    ItemsSource = choices,
+                    SelectedItem = current.Length > 0 ? current : field.Default is null ? Default : null,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                };
+                if (field.Choices.Contains(ChoicesAttribute.Fonts))
+                    combo.ItemTemplate = new FuncDataTemplate<string>((name, _) => new TextBlock
+                    {
+                        Text = name,
+                        FontFamily = name == Default ? FontFamily.Default : new FontFamily(name),
+                    });
+                combo.SelectionChanged += (_, _) => Apply(combo.SelectedItem as string is Default ? "" : combo.SelectedItem as string);
                 input = combo;
                 break;
             case SettingKind.Color:

@@ -26,6 +26,8 @@ reasoning: [docs/DESIGN.md](docs/DESIGN.md).
   the live key images: click a control, pick an action, fill in its settings. Changes are saved to
   `profile.json` and appear on the deck within a second. *Test mode* presses keys and turns knobs
   on the running deck, so you can try a page without the hardware plugged in.
+- **Your own look.** Font, text colour, text size and background can be set for the whole deck
+  and overridden per key, for every action, in the editor or in `profile.json`.
 - **Only your code runs.** Tokens live in Windows Credential Manager, every HTTP client has a host
   allowlist, and the only control endpoint is a named pipe that only your user can open.
 
@@ -87,15 +89,26 @@ keeps a copy as `profile.json.bak`.
 {
   "brightness": 70,
   "sleepAfterMinutes": 0,
+  "style": { "font": "Segoe UI", "textColor": "#e5e7eb", "background": "#111827" },
   "pages": {
     "main": {
-      "keys":    [ { "action": "ai.usage", "settings": { "provider": "claude", "style": "ring" } }, null, … ],
+      "keys":    [ { "action": "ai.usage", "settings": { "provider": "claude", "style": "ring" } },
+                   { "action": "info.clock", "style": { "textColor": "#34d399", "textSize": 130 } }, null, … ],
       "buttons": [ { "action": "media.key", "settings": { "key": "playPause" } }, … ],
       "knobs":   [ { "action": "media.volume" }, … ]
     }
   }
 }
 ```
+
+`style` sets how keys look; a key's own `style` wins over the deck-wide one, field by field.
+
+| Style field | Meaning |
+|---|---|
+| `font` | Any font family installed on the PC. Default: Segoe UI. |
+| `textColor` | `#rrggbb`. Replaces white and grey text; coloured text (gauges, warnings, accents) keeps its colour so it still means something. |
+| `textSize` | Percent of normal, 50–200. |
+| `background` | `#rrggbb`. Replaces the action's background colour. |
 
 | Action | Where | Settings |
 |---|---|---|
@@ -169,6 +182,26 @@ Derive from `DeckService`, do the work in `StartAsync`, call `Ready()`, and regi
 redraw, `Fail(ex)` to get restarted. `StartOnFirstUse` delays start until a key needs it.
 For a separate program (script, local server), derive from `ProcessService` and set `FileName`,
 `Arguments` and `HealthPort` or `HealthUrl`.
+
+## Design choices
+
+Decisions that shape the code, and why. New ones get added here.
+
+| Choice | Why | Instead of |
+|---|---|---|
+| **C# / .NET 10** for everything | Same language as your other projects; the Generic Host gives ordered startup, restarts and logging for free; one self-contained `Dockhand.exe`. | Rust (lighter, but a second toolchain for you), Node/Electron (what makes the official app heavy). |
+| **One background process, no plugin runtime** | Actions are C# classes compiled in. Nothing downloaded runs, nothing to sandbox, and a key press is a method call, not a WebSocket round trip. | The Stream Dock plugin model (a Node or browser process per plugin). |
+| **Keys drawn with SkiaSharp** on a 144×144 canvas | Vector drawing scaled to the device size keeps text sharp; the same code draws the deck, the editor previews and the tests. | HTML/canvas in a web view, or bitmaps scaled down. |
+| **Last images cached on disk** and sent before anything loads | This is what makes keys light up immediately at logon and after sleep. | Waiting for every action to start. |
+| **Styles applied by the canvas**, not by each action | Font, text colour/size and background work for every action, including new ones, with no extra code. Only white/grey text is recoloured, so status colours keep their meaning. | A style setting on every action. |
+| **Editor in Avalonia 12, written in C# code (no XAML)** | Native, cross-platform .NET UI with a dark Fluent theme; plain code is compile-checked and short for a handful of screens; renders headless, so tests take the screenshots. | WPF/WinForms (Windows-only, can't be tested headless here), a web UI (needs a browser engine). |
+| **Editor is a separate process** (`Dockhand.exe edit`) | The always-running deck process never loads the UI framework, so it stays small (about 90 MB, no Avalonia). Closing or crashing the editor can't stop the deck. | Editor inside the background process. |
+| **Forms built from the settings classes** | `[Description]`, `[Choices]`, `[Color]`, `[Multiline]` on a settings property give it a form field; adding an action needs no UI code. | A hand-made form per action. |
+| **Tray icon in plain Win32** | A few API calls; no UI framework in the background process. | Avalonia or WinForms tray icon. |
+| **Named pipe for control**, current user only | The editor, tray and CLI talk to the deck without a network port anyone else can reach. | The old plugin's open `127.0.0.1` HTTP port. |
+| **`profile.json` is the single source of truth** | Hand-editable, diffable, reloaded on save; the editor just writes the same file (atomic, with a one-time `.bak` of hand-written files). | A database or hidden settings store. |
+| **Secrets in Windows Credential Manager** | Tokens never end up in the profile or the repo. | Tokens in plugin settings. |
+| **MSI via InstallKit, per-user, autostart from Task Scheduler** | No admin rights; Task Scheduler starts at logon without the Startup-folder delay. | Startup folder shortcut. |
 
 ## Not done yet
 

@@ -166,12 +166,18 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
 
     private void OnProfileChanged(Profile profile)
     {
+        bool styleChanged;
         lock (_gate)
+        {
+            styleChanged = Slot.StyleKey(_profile.Style) != Slot.StyleKey(profile.Style);
             _profile = profile;
+        }
         if (profile.Brightness != Brightness)
             SetBrightness(profile.Brightness);
         var page = profile.Pages.ContainsKey(CurrentPage) ? CurrentPage : profile.FirstPage;
         ShowPage(page, pushCached: false, onlyChanged: page == CurrentPage);
+        if (styleChanged)
+            RedrawAll();
     }
 
     public void GoToPage(string page)
@@ -439,6 +445,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     private void RenderLocked(DeckSession? session, Binding binding, Control control, bool preview)
     {
         var live = binding.DependenciesReady;
+        var style = KeyStyle.Merge(_profile.Style, binding.Slot.Style);
         Action<KeyCanvas> draw = canvas =>
         {
             if (live)
@@ -451,9 +458,9 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         try
         {
             if (session is not null)
-                jpeg = KeyRenderer.Render(session.Model, draw);
+                jpeg = KeyRenderer.Render(session.Model, draw, style);
             if (preview)
-                SetPreview(control.Index, KeyRenderer.RenderPreviewPng(draw));
+                SetPreview(control.Index, KeyRenderer.RenderPreviewPng(draw, style: style));
         }
         catch (Exception ex)
         {

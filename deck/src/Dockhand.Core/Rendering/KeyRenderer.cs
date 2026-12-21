@@ -8,7 +8,7 @@ public static class KeyRenderer
 {
     public const int JpegQuality = 90;
 
-    public static byte[] Render(DeviceModel model, Action<KeyCanvas> draw)
+    public static byte[] Render(DeviceModel model, Action<KeyCanvas> draw, KeyStyle? style = null)
     {
         var size = model.KeyImageSize;
         var info = new SKImageInfo(size, size, SKColorType.Rgba8888, SKAlphaType.Premul);
@@ -23,7 +23,7 @@ public static class KeyRenderer
         canvas.Translate(-size / 2f, -size / 2f);
         canvas.Scale(size / KeyCanvas.Size);
 
-        draw(new KeyCanvas(canvas));
+        draw(new KeyCanvas(canvas, style));
         canvas.Flush();
 
         using var image = surface.Snapshot();
@@ -32,12 +32,12 @@ public static class KeyRenderer
     }
 
     /// <summary>Renders at logical size into a PNG, for previews and the virtual deck.</summary>
-    public static byte[] RenderPreviewPng(Action<KeyCanvas> draw, int size = 144)
+    public static byte[] RenderPreviewPng(Action<KeyCanvas> draw, int size = 144, KeyStyle? style = null)
     {
         using var surface = SKSurface.Create(new SKImageInfo(size, size));
         surface.Canvas.Clear(SKColors.Black);
         surface.Canvas.Scale(size / KeyCanvas.Size);
-        draw(new KeyCanvas(surface.Canvas));
+        draw(new KeyCanvas(surface.Canvas, style));
         using var image = surface.Snapshot();
         using var data = image.Encode(SKEncodedImageFormat.Png, 100);
         return data.ToArray();

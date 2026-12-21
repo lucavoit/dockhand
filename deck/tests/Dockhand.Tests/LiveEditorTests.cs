@@ -139,6 +139,26 @@ public sealed class LiveEditorTests : IAsyncDisposable
             session.Select(Control.Key(0));
             await Settle();
             Save("editor-apps.png");
+
+            session.SelectPage("main");
+            session.SetDeckStyle(System.Text.Json.JsonSerializer.SerializeToElement(new { font = "DejaVu Serif", textColor = "#fde68a", background = "#1e1b4b" }));
+            session.EditDeckStyle();
+            await Settle();
+            await Settle();
+            Save("editor-deck-style.png");
+
+            // Select first: the open form must not undo an edit made elsewhere.
+            session.Select(Control.Key(5));
+            await Settle();
+            session.SetStyle(Control.Key(5), System.Text.Json.JsonSerializer.SerializeToElement(new { font = "DejaVu Sans", textColor = "#34d399", textSize = 130, background = "#052e16" }));
+            await Settle();
+            await Settle();
+            Assert.Equal("#34d399", session.SlotOf(Control.Key(5))!.Style?.TextColor);
+            session.EditDeckStyle();
+            session.Select(Control.Key(5)); // rebuild the form with the new values
+            window.Height = 1120; // show the Appearance section
+            await Settle();
+            Save("editor-key-style.png");
             window.Close();
             return true;
         }, CancellationToken.None);

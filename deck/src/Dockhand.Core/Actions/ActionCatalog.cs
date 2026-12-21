@@ -24,11 +24,14 @@ public sealed record DeckActionRegistration(
     public string DisplayName => Name ?? Id;
 }
 
-/// <summary>Lists choices for a string setting. "@pages" stands for the profile's page names.</summary>
+/// <summary>Lists choices for a string setting. "@pages" stands for the profile's page names, "@fonts" for installed fonts.</summary>
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class ChoicesAttribute(params string[] values) : Attribute
 {
     public const string Pages = "@pages";
+
+    /// <summary>Stands for the font families installed on this PC.</summary>
+    public const string Fonts = "@fonts";
     public IReadOnlyList<string> Values { get; } = values;
 }
 
@@ -64,11 +67,12 @@ public static class SettingsSchema
         return null;
     }
 
-    public static IReadOnlyList<SettingField> For(Type actionType)
+    public static IReadOnlyList<SettingField> For(Type actionType) =>
+        SettingsType(actionType) is { } settingsType ? ForSettings(settingsType) : [];
+
+    /// <summary>Fields of any settings class, e.g. <see cref="Rendering.KeyStyle"/>.</summary>
+    public static IReadOnlyList<SettingField> ForSettings(Type settingsType)
     {
-        var settingsType = SettingsType(actionType);
-        if (settingsType is null)
-            return [];
         var defaults = Activator.CreateInstance(settingsType);
         var defaultJson = JsonSerializer.SerializeToElement(defaults, settingsType, ProfileJson.Options);
 

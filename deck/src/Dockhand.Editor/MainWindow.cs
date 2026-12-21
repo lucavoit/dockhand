@@ -181,7 +181,10 @@ public sealed class MainWindow : Window
 
         var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
         right.Children.Add(status);
+        var deckStyle = SmallButton("Deck style", "Font, text colour and size, and background for all keys");
+        deckStyle.Click += (_, _) => _session.EditDeckStyle();
         right.Children.Add(brightness);
+        right.Children.Add(deckStyle);
         right.Children.Add(_testMode);
 
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"), Margin = new Thickness(20, 12) };

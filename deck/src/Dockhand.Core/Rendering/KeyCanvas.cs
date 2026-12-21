@@ -34,13 +34,27 @@ public sealed class KeyCanvas
         return SKTypeface.FromFamilyName(null, style) ?? SKTypeface.Default;
     }
 
-    internal KeyCanvas(SKCanvas canvas) => Canvas = canvas;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Family, FontWeight Weight), SKTypeface> Custom = new();
+
+    internal KeyCanvas(SKCanvas canvas, KeyStyle? style = null)
+    {
+        Canvas = canvas;
+        Style = style;
+    }
 
     public SKCanvas Canvas { get; }
 
+    /// <summary>The user's style for this key (font, text colour and size, background), already applied by the helpers.</summary>
+    public KeyStyle? Style { get; }
+
+    /// <summary>Installed font families, for the editor.</summary>
+    public static IReadOnlyList<string> InstalledFonts() =>
+        [.. SKFontManager.Default.FontFamilies.Where(f => !string.IsNullOrWhiteSpace(f) && !f.StartsWith('.')).Distinct().Order(StringComparer.OrdinalIgnoreCase)];
+
     public static SKColor Color(string hex) => SKColor.TryParse(hex, out var c) ? c : SKColors.Magenta;
 
-    public void Clear(SKColor color) => Canvas.Clear(color);
+    /// <summary>Fills the key; the style's background, if set, wins over <paramref name="color"/>.</summary>
+    public void Clear(SKColor color) => Canvas.Clear(Style?.ParsedBackground ?? color);
 
     public void Clear(string hex) => Clear(Color(hex));
 
@@ -81,7 +95,7 @@ public sealed class KeyCanvas
         SKTextAlign align = SKTextAlign.Center)
     {
         using var font = Font(size, weight);
-        using var paint = Fill(color);
+        using var paint = Fill(TextColor(color));
         Canvas.DrawText(text, x, y, align, font, paint);
     }
 
@@ -147,12 +161,48 @@ public sealed class KeyCanvas
         Canvas.DrawImage(image, dest, new SKSamplingOptions(SKCubicResampler.Mitchell), paint);
     }
 
-    private static SKFont Font(float size, FontWeight weight) => new(weight switch
+    private SKFont Font(float size, FontWeight weight) =>
+        new(Typeface(weight), size * (Style?.Scale ?? 1f)) { Edging = SKFontEdging.Antialias, Subpixel = true };
+
+    private SKTypeface Typeface(FontWeight weight)
     {
-        FontWeight.Bold => Bold,
-        FontWeight.SemiBold => SemiBold,
-        _ => Regular,
-    }, size) { Edging = SKFontEdging.Antialias, Subpixel = true };
+        if (Style?.Font is { Length: > 0 } family)
+        {
+            var face = Custom.GetOrAdd((family, weight), key =>
+            {
+                var style = key.Weight switch
+                {
+                    FontWeight.Bold => SKFontStyle.Bold,
+                    FontWeight.SemiBold => new SKFontStyle(SKFontStyleWeight.SemiBold, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright),
+                    _ => SKFontStyle.Normal,
+                };
+                return SKFontManager.Default.MatchFamily(key.Family, style) ?? Regular;
+            });
+            return face;
+        }
+        return weight switch
+        {
+            FontWeight.Bold => Bold,
+            FontWeight.SemiBold => SemiBold,
+            _ => Regular,
+        };
+    }
+
+    /// <summary>
+    /// White, black and grey text takes the style's text colour; mid greys (secondary text) get it
+    /// at reduced opacity so the hierarchy stays. Coloured text is left alone.
+    /// </summary>
+    private SKColor TextColor(SKColor requested)
+    {
+        if (Style?.ParsedTextColor is not { } custom)
+            return requested;
+        requested.ToHsv(out _, out var saturation, out var value);
+        if (saturation > 20)
+            return requested;
+        var secondary = Math.Abs(value - 50) < 35;
+        var alpha = (byte)(requested.Alpha * (secondary ? 0.7f : 1f) * custom.Alpha / 255);
+        return custom.WithAlpha(alpha);
+    }
 
     private static SKPaint Fill(SKColor color) => new() { Color = color, IsAntialias = true, Style = SKPaintStyle.Fill };
 
