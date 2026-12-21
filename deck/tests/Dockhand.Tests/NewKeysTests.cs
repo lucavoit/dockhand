@@ -119,11 +119,13 @@ public sealed class ScriptAndStatsTests
         Assert.Equal("Write-Output 'hi \"there\"'", System.Text.Encoding.Unicode.GetString(Convert.FromBase64String(encoded)));
         Assert.True(inline.RedirectStandardOutput);
 
-        var file = Dockhand.Actions.Desktop.ScriptAction.StartInfo(new() { File = "/tmp/x/backup.ps1", Shell = "pwsh", Hidden = false });
+        var folder = Path.Combine(Path.GetTempPath(), "scripts");
+        var path = Path.Combine(folder, "backup.ps1");
+        var file = Dockhand.Actions.Desktop.ScriptAction.StartInfo(new() { File = path, Shell = "pwsh", Hidden = false });
         Assert.Equal("pwsh.exe", file.FileName);
         Assert.Contains("-NoExit", file.ArgumentList);
-        Assert.Equal("/tmp/x/backup.ps1", file.ArgumentList[file.ArgumentList.IndexOf("-File") + 1]);
-        Assert.Equal("/tmp/x", file.WorkingDirectory);
+        Assert.Equal(path, file.ArgumentList[file.ArgumentList.IndexOf("-File") + 1]);
+        Assert.Equal(Path.GetFullPath(folder), file.WorkingDirectory);
     }
 
     [Fact]
