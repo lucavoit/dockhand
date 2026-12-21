@@ -40,6 +40,8 @@ public sealed class ActionCatalogView : IDisposable
 
     public IReadOnlyList<SettingField> StyleFields { get; } = SettingsSchema.ForSettings(typeof(KeyStyle));
 
+    public IReadOnlyList<SettingField> ScreenFields { get; } = SettingsSchema.ForSettings(typeof(Dockhand.Core.Configuration.ScreenSettings));
+
     public IReadOnlyList<SettingField> Fields(string actionId) =>
         Registry.Find(actionId) is { } type ? SettingsSchema.For(type) : [];
 

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Dockhand.Core.Actions;
@@ -42,6 +43,10 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     private long _version;
     private long _previewLeaseUntil;
     private static readonly TimeSpan PreviewLease = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan IdleCheck = TimeSpan.FromSeconds(15);
+    private readonly object _saverGate = new();
+    private readonly Stopwatch _saverClock = new();
+    private Timer? _saverTimer;
 
     public DeckRuntime(DeviceWatcher watcher, ProfileStore profiles, ActionRegistry registry, ServiceSupervisor supervisor,
         FrameCache cache, IServiceProvider provider, ILoggerFactory loggers)
@@ -56,13 +61,16 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         _log = loggers.CreateLogger<DeckRuntime>();
         _profile = profiles.Current;
         _page = _profile.FirstPage;
-        _idleTimer = new Timer(_ => CheckIdle(), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+        _idleTimer = new Timer(_ => CheckIdle(), null, IdleCheck, IdleCheck);
     }
 
     public string CurrentPage { get { lock (_gate) return _page; } }
     public IReadOnlyList<string> Pages => [.. _profile.Pages.Keys];
     public int Brightness { get; private set; }
     public bool IsAsleep { get; private set; }
+
+    /// <summary>True while the screensaver covers the keys; the next input only ends it.</summary>
+    public bool IsScreensaverOn { get; private set; }
 
     /// <summary>The connected model, or null while no deck is plugged in (the virtual deck still runs).</summary>
     public DeviceModel? Model => _session?.Model;
@@ -118,6 +126,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         {
             _session = session;
             IsAsleep = false;
+            IsScreensaverOn = false;
             if (_page != session.InitialPage && _profile.Pages.ContainsKey(session.InitialPage) && _bindings.Count == 0)
                 _page = session.InitialPage;
         }
@@ -166,6 +175,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
 
     private void OnProfileChanged(Profile profile)
     {
+        StopScreensaver(resync: false);
         bool styleChanged;
         lock (_gate)
         {
@@ -320,6 +330,8 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             page = _page;
         for (var key = 0; key < (session?.Model.DisplayKeys ?? KeysWithoutModel); key++)
         {
+            if (IsScreensaverOn)
+                return;
             bool empty;
             lock (_gate)
                 empty = !_bindings.ContainsKey(Control.Key(key));
@@ -344,6 +356,12 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             if (input.Kind == InputKind.Down)
                 Wake();
             return; // the press that wakes the deck does nothing else
+        }
+        if (IsScreensaverOn)
+        {
+            if (input.Kind is InputKind.Down or InputKind.Turn)
+                StopScreensaver(resync: true);
+            return; // likewise for the press that ends the screensaver
         }
 
         Binding? binding;
@@ -391,6 +409,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
 
     public void Sleep()
     {
+        StopScreensaver(resync: false);
         IsAsleep = true;
         _session?.Connection.Sleep();
         Changed();
@@ -407,11 +426,125 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
 
     private void CheckIdle()
     {
-        var minutes = _profile.SleepAfterMinutes;
-        if (minutes <= 0 || IsAsleep)
+        if (IsAsleep)
             return;
-        if (TimeSpan.FromMilliseconds(Environment.TickCount64 - Interlocked.Read(ref _lastInputTicks)) > TimeSpan.FromMinutes(minutes))
+        var idle = TimeSpan.FromMilliseconds(Environment.TickCount64 - Interlocked.Read(ref _lastInputTicks));
+        var sleep = _profile.EffectiveSleepMinutes;
+        var saver = _profile.Screen?.ScreensaverAfterMinutes ?? 0;
+        if (sleep > 0 && idle >= TimeSpan.FromMinutes(sleep))
             Sleep();
+        else if (saver > 0 && idle >= TimeSpan.FromMinutes(saver))
+            StartScreensaver();
+    }
+
+    // ---- screensaver ----
+
+    /// <summary>Covers the keys with the screensaver now (also used by the idle check).</summary>
+    public void StartScreensaver()
+    {
+        lock (_gate)
+        {
+            if (IsScreensaverOn || IsAsleep)
+                return;
+            IsScreensaverOn = true;
+        }
+        var settings = _profile.Screen ?? new ScreenSettings();
+        var image = IconLibrary.Contains(settings.ScreensaverImage) ? null : AnimatedImage.Load(settings.ScreensaverImage);
+        var interval = image is { IsAnimated: true } ? image.FrameInterval
+            : settings.ScreensaverClock ? TimeSpan.FromSeconds(1) : Timeout.InfiniteTimeSpan;
+        _saverClock.Restart();
+        RenderScreensaver();
+        if (interval != Timeout.InfiniteTimeSpan)
+            _saverTimer = new Timer(_ => RenderScreensaver(), null, interval, interval);
+        _log.LogInformation("Screensaver on");
+        Changed();
+    }
+
+    /// <summary>Ends the screensaver; with <paramref name="resync"/> the keys are drawn again.</summary>
+    public void StopScreensaver(bool resync = true)
+    {
+        lock (_gate)
+        {
+            if (!IsScreensaverOn)
+                return;
+            IsScreensaverOn = false;
+        }
+        _saverTimer?.Dispose();
+        _saverTimer = null;
+        if (resync)
+        {
+            if (_session is not null)
+                Resync("screensaver");
+            else
+            {
+                RedrawAll();
+                RenderEmptyKeys();
+            }
+        }
+        Changed();
+    }
+
+    private void RenderScreensaver()
+    {
+        lock (_saverGate)
+        {
+            if (!IsScreensaverOn)
+                return;
+            var session = _session;
+            var preview = PreviewActive;
+            if (session is null && !preview)
+                return;
+            var settings = _profile.Screen ?? new ScreenSettings();
+            var keys = session?.Model.DisplayKeys ?? KeysWithoutModel;
+            var columns = keys <= 6 ? 3 : 5;
+            var rows = (keys + columns - 1) / columns;
+            var icon = IconLibrary.Contains(settings.ScreensaverImage) ? settings.ScreensaverImage : null;
+            var frame = icon is null ? AnimatedImage.Load(settings.ScreensaverImage)?.FrameAt(_saverClock.Elapsed) : null;
+            var now = DateTime.Now;
+            string page;
+            lock (_gate)
+                page = _page;
+            for (var key = 0; key < keys; key++)
+            {
+                var (column, row) = (key % columns, key / columns);
+                void Draw(KeyCanvas c) => DrawScreensaver(c, settings, frame, icon, column, row, columns, rows, now);
+                if (session is not null)
+                    Upload(session, page, key, KeyRenderer.Render(session.Model, Draw), cache: false);
+                if (preview)
+                    SetPreview(key, KeyRenderer.RenderPreviewPng(Draw));
+            }
+        }
+    }
+
+    internal static void DrawScreensaver(KeyCanvas canvas, ScreenSettings settings, SKImage? frame, string? icon,
+        int column, int row, int columns, int rows, DateTime now)
+    {
+        canvas.Canvas.Clear(SKColors.Black);
+        if (frame is not null)
+            canvas.Tile(frame, column, row, columns, rows);
+        else if (icon is not null)
+        {
+            // One large icon across the whole grid.
+            var size = rows * KeyCanvas.Size * 0.8f;
+            canvas.Icon(icon, columns * KeyCanvas.Size / 2 - column * KeyCanvas.Size, rows * KeyCanvas.Size / 2 - row * KeyCanvas.Size, size,
+                IconLibrary.KeyColor(icon) ?? Theme.Accent);
+        }
+        if (!settings.ScreensaverClock || column != columns / 2)
+            return;
+        var shadow = frame is not null || icon is not null;
+        if (row == 0)
+        {
+            if (shadow)
+                canvas.Circle(KeyCanvas.Center, 84, 66, new SKColor(0, 0, 0, 150));
+            canvas.Text(now.ToString("HH:mm"), KeyCanvas.Center, 100, 50, Theme.Text, FontWeight.Bold);
+        }
+        else if (row == 1)
+        {
+            if (shadow)
+                canvas.Circle(KeyCanvas.Center, 60, 54, new SKColor(0, 0, 0, 150));
+            canvas.Text(now.ToString("ddd"), KeyCanvas.Center, 52, 22, Theme.Dim, FontWeight.SemiBold);
+            canvas.Text(now.ToString("d MMM"), KeyCanvas.Center, 84, 26, Theme.Text, FontWeight.SemiBold);
+        }
     }
 
     // ---- services ----
@@ -444,6 +577,8 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
 
     private void RenderLocked(DeckSession? session, Binding binding, Control control, bool preview)
     {
+        if (IsScreensaverOn)
+            return; // drawn again when the screensaver ends
         var live = binding.DependenciesReady;
         var style = KeyStyle.Merge(_profile.Style, binding.Slot.Style);
         Action<KeyCanvas> draw = canvas =>
@@ -473,7 +608,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             live = false;
         }
         if (session is not null && jpeg is not null && !KeepCachedFrame(session, binding, control.Index, live))
-            Upload(session, CurrentPage, control.Index, jpeg, cache: live && binding.Flash is null);
+            Upload(session, CurrentPage, control.Index, jpeg, cache: live && binding.Flash is null && !binding.Action.IsAnimated);
     }
 
     private bool KeepCachedFrame(DeckSession session, Binding binding, int key, bool live)
@@ -512,6 +647,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         {
             RedrawAll();
             RenderEmptyKeys();
+            RenderScreensaver();
         }
         var model = _session?.Model;
         var version = Interlocked.Read(ref _version);
@@ -587,7 +723,11 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         return sb.ToString();
     }
 
-    public void Dispose() => _idleTimer.Dispose();
+    public void Dispose()
+    {
+        _idleTimer.Dispose();
+        _saverTimer?.Dispose();
+    }
 
     // ---- per-control state ----
 

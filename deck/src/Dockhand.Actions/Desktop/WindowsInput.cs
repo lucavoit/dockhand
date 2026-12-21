@@ -40,13 +40,72 @@ public static class WindowsInput
         return keys;
     }
 
-    /// <summary>Presses all keys in order, then releases them in reverse.</summary>
-    public static void SendChord(IReadOnlyList<ushort> keys)
+    /// <summary>
+    /// Presses all keys in order, then releases them in reverse. With <paramref name="hardware"/>
+    /// the keys go out as scan codes, like a physical keyboard, for games that ignore virtual keys.
+    /// </summary>
+    public static void SendChord(IReadOnlyList<ushort> keys, bool hardware = false)
     {
         var inputs = new List<Input>();
-        inputs.AddRange(keys.Select(k => Key(k, up: false)));
-        inputs.AddRange(keys.Reverse().Select(k => Key(k, up: true)));
+        inputs.AddRange(keys.Select(k => hardware ? Scan(k, up: false) : Key(k, up: false)));
+        inputs.AddRange(keys.Reverse().Select(k => hardware ? Scan(k, up: true) : Key(k, up: true)));
         Send(inputs);
+    }
+
+    // ---- mouse ----
+
+    public enum MouseButton { Left, Right, Middle }
+
+    public static void Click(MouseButton button, int times = 1)
+    {
+        var (down, up) = button switch
+        {
+            MouseButton.Right => (0x0008u, 0x0010u),
+            MouseButton.Middle => (0x0020u, 0x0040u),
+            _ => (0x0002u, 0x0004u),
+        };
+        var inputs = new List<Input>();
+        for (var i = 0; i < times; i++)
+        {
+            inputs.Add(Mouse(down));
+            inputs.Add(Mouse(up));
+        }
+        Send(inputs);
+    }
+
+    /// <summary>Scrolls by whole notches; positive is up (or right with <paramref name="horizontal"/>).</summary>
+    public static void Scroll(int notches, bool horizontal = false) =>
+        Send([Mouse(horizontal ? 0x1000u : 0x0800u, data: notches * 120)]);
+
+    public static void MoveBy(int dx, int dy) => Send([Mouse(0x0001u, dx, dy)]);
+
+    public static void MoveTo(int x, int y)
+    {
+        if (OperatingSystem.IsWindows())
+            SetCursorPos(x, y);
+    }
+
+    private static Input Mouse(uint flags, int dx = 0, int dy = 0, int data = 0) => new()
+    {
+        Type = 0,
+        Data = new InputUnion { Mouse = new MouseInput { X = dx, Y = dy, MouseData = unchecked((uint)data), Flags = flags } },
+    };
+
+    private static Input Scan(ushort vk, bool up)
+    {
+        var scan = OperatingSystem.IsWindows() ? (ushort)MapVirtualKeyW(vk, 0) : vk;
+        return new Input
+        {
+            Type = InputKeyboard,
+            Data = new InputUnion
+            {
+                Keyboard = new KeyboardInput
+                {
+                    ScanCode = scan,
+                    Flags = KeyEventFScanCode | (up ? KeyEventFKeyUp : 0) | (Extended.Contains(vk) ? KeyEventFExtendedKey : 0),
+                },
+            },
+        };
     }
 
     public static void Tap(ushort vk, int times = 1)
@@ -81,7 +140,7 @@ public static class WindowsInput
             throw new InvalidOperationException($"SendInput was blocked (error {Marshal.GetLastWin32Error()}). Is an elevated window focused?");
     }
 
-    private const uint InputKeyboard = 1, KeyEventFExtendedKey = 0x1, KeyEventFKeyUp = 0x2, KeyEventFUnicode = 0x4;
+    private const uint InputKeyboard = 1, KeyEventFExtendedKey = 0x1, KeyEventFKeyUp = 0x2, KeyEventFUnicode = 0x4, KeyEventFScanCode = 0x8;
 
     private static Input Key(ushort vk, bool up) => new()
     {
@@ -137,4 +196,10 @@ public static class WindowsInput
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern uint SendInput(uint count, Input[] inputs, int size);
+
+    [DllImport("user32.dll")]
+    private static extern uint MapVirtualKeyW(uint code, uint mapType);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetCursorPos(int x, int y);
 }

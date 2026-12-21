@@ -20,8 +20,15 @@ public sealed class Profile
     /// <summary>Force a model id (see DeviceModels) instead of auto-detecting by USB id.</summary>
     public string? Model { get; set; }
 
-    /// <summary>Turn the screen off after this many minutes without input; 0 = never.</summary>
+    /// <summary>Screensaver and sleep after idle.</summary>
+    public ScreenSettings? Screen { get; set; }
+
+    /// <summary>Older profiles kept this at the top level; read it, but write <see cref="Screen"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int SleepAfterMinutes { get; set; }
+
+    [JsonIgnore]
+    public int EffectiveSleepMinutes => Screen is { SleepAfterMinutes: > 0 } s ? s.SleepAfterMinutes : SleepAfterMinutes;
 
     /// <summary>Deck-wide key style (font, text colour and size, background); keys can override it.</summary>
     public KeyStyle? Style { get; set; }

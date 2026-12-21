@@ -82,6 +82,13 @@ public sealed class ProfileDocument
         Dirty = true;
     }
 
+    public void SetScreen(ScreenSettings? screen)
+    {
+        Profile.Screen = screen;
+        Profile.SleepAfterMinutes = 0; // moved into "screen"
+        Dirty = true;
+    }
+
     public string AddPage(string? name = null)
     {
         name = string.IsNullOrWhiteSpace(name) ? UniqueName("page") : name.Trim();

@@ -38,9 +38,12 @@ public sealed class GalleryTests
             S("system.launch", new { path = "obs64.exe", icon = "brand:obsstudio", label = "OBS" }),
             S("audio.mute", new { device = "microphone" }),
             S("audio.mute", new { device = "speakers" }),
-            S("system.hotkey", new { keys = new[] { "Win+Shift+S" }, icon = "scissors", label = "Snip" }),
-            S("system.launch", new { path = "calc.exe", icon = "calculator", color = "#f472b6" }),
-            S("system.hotkey", new { keys = new[] { "Win+L" }, icon = "lock", label = "Lock PC" }),
+            S("info.timer", new { mode = "countdown", minutes = 25, label = "Focus" }),
+            S("info.timer", new { mode = "stopwatch" }),
+            S("system.screenshot", new { mode = "snip" }),
+            S("system.close", new { process = "spotify" }),
+            S("mouse.event", new { action = "scrollDown" }),
+            S("system.password", new { secret = "Mail" }),
         };
         using var catalog = new ActionCatalogView();
         foreach (var preset in new[] { KeyStyle.Modern, KeyStyle.Glass, KeyStyle.Cartoon })
@@ -62,6 +65,31 @@ public sealed class GalleryTests
             }
             using var png = surface.Snapshot().Encode(SKEncodedImageFormat.Png, 100);
             File.WriteAllBytes(Path.Combine(output, $"keys-{preset}.png"), png.ToArray());
+        }
+    
+        // The screensaver across a 2×3 deck, with an animated picture if one is given.
+        var picture = Environment.GetEnvironmentVariable("DOCKHAND_SCREENSAVER_IMAGE");
+        var frame = AnimatedImage.Load(picture)?.FrameAt(TimeSpan.FromMilliseconds(400));
+        var screen = new Dockhand.Core.Configuration.ScreenSettings { ScreensaverImage = picture };
+        {
+            const int cell = 144, gap = 16;
+            using var surface = SKSurface.Create(new SKImageInfo(3 * (cell + gap) + gap, 2 * (cell + gap) + gap));
+            surface.Canvas.Clear(new SKColor(0x0A, 0x0D, 0x14));
+            var now = new DateTime(2026, 12, 22, 9, 41, 0);
+            for (var i = 0; i < 6; i++)
+            {
+                var (col, row) = (i % 3, i / 3);
+                using var key = SKImage.FromEncodedData(KeyRenderer.RenderPreviewPng(c =>
+                    Dockhand.Core.Runtime.DeckRuntime.DrawScreensaver(c, screen, frame, null, col, row, 3, 2, now)));
+                var x = gap + col * (cell + gap);
+                var y = gap + row * (cell + gap);
+                surface.Canvas.Save();
+                surface.Canvas.ClipRoundRect(new SKRoundRect(new SKRect(x, y, x + cell, y + cell), 14), antialias: true);
+                surface.Canvas.DrawImage(key, x, y);
+                surface.Canvas.Restore();
+            }
+            using var png = surface.Snapshot().Encode(SKEncodedImageFormat.Png, 100);
+            File.WriteAllBytes(Path.Combine(output, "screensaver.png"), png.ToArray());
         }
     }
 }
