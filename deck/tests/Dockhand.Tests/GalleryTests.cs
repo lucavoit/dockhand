@@ -44,6 +44,11 @@ public sealed class GalleryTests
             S("system.close", new { process = "spotify" }),
             S("mouse.event", new { action = "scrollDown" }),
             S("system.password", new { secret = "Mail" }),
+            S("system.script", new { file = @"C:\Scripts\backup.ps1" }),
+            S("info.stats", new { metric = "ram" }),
+            S("info.stats", new { metric = "disk", drive = "/" }),
+            S("info.stats", new { metric = "ram", display = "graph" }),
+            S("info.stats", new { metric = "temperature" }),
         };
         using var catalog = new ActionCatalogView();
         foreach (var preset in new[] { KeyStyle.Modern, KeyStyle.Glass, KeyStyle.Cartoon })

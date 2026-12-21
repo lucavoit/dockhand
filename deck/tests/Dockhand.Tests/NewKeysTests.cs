@@ -107,3 +107,33 @@ public sealed class NewKeysTests
         Assert.DoesNotContain("sleepAfterMinutes\": 0", JsonSerializer.Serialize(new Profile(), ProfileJson.Options));
     }
 }
+
+public sealed class ScriptAndStatsTests
+{
+    [Fact]
+    public void Inline_scripts_are_encoded_and_files_run_from_their_folder()
+    {
+        var inline = Dockhand.Actions.Desktop.ScriptAction.StartInfo(new() { Script = "Write-Output 'hi \"there\"'" });
+        Assert.Equal("powershell.exe", inline.FileName);
+        var encoded = inline.ArgumentList[inline.ArgumentList.IndexOf("-EncodedCommand") + 1];
+        Assert.Equal("Write-Output 'hi \"there\"'", System.Text.Encoding.Unicode.GetString(Convert.FromBase64String(encoded)));
+        Assert.True(inline.RedirectStandardOutput);
+
+        var file = Dockhand.Actions.Desktop.ScriptAction.StartInfo(new() { File = "/tmp/x/backup.ps1", Shell = "pwsh", Hidden = false });
+        Assert.Equal("pwsh.exe", file.FileName);
+        Assert.Contains("-NoExit", file.ArgumentList);
+        Assert.Equal("/tmp/x/backup.ps1", file.ArgumentList[file.ArgumentList.IndexOf("-File") + 1]);
+        Assert.Equal("/tmp/x", file.WorkingDirectory);
+    }
+
+    [Fact]
+    public void Stats_format_rates_and_read_disks()
+    {
+        Assert.Equal("1.5 MB/s", Dockhand.Actions.Desktop.SystemStats.Rate(1_500_000));
+        Assert.Equal("12 KB/s", Dockhand.Actions.Desktop.SystemStats.Rate(12_000));
+        var root = OperatingSystem.IsWindows() ? "C:" : "/";
+        Assert.InRange(Dockhand.Actions.Desktop.SystemStats.DiskUsed(root)!.Value, 0, 100);
+        Assert.Null(Dockhand.Actions.Desktop.SystemStats.DiskUsed("Q:\\does-not-exist"));
+        _ = Dockhand.Actions.Desktop.SystemStats.Read(); // never throws, off Windows too
+    }
+}
