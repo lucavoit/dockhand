@@ -18,6 +18,9 @@ using SkiaSharp;
 // Dockhand                       run the deck (what the logon task starts)
 // Dockhand start                 run the deck in the background and return
 // Dockhand edit                  open the settings editor (also: left-click the tray icon)
+// Dockhand popup                 toggle the on-screen deck (also: the shortcut, the tray)
+// Dockhand profile export|import <file>   one-file profile with its images
+// Dockhand stats                 key press counts and never-used keys
 // Dockhand detect                list connected decks and their USB ids (tell us your model)
 // Dockhand test                  light every key and print presses/knob turns (the hardware spike)
 // Dockhand ctl status|page …     talk to the running instance
@@ -39,6 +42,10 @@ try
         null or "run" => Run(paths, options.NoTray),
         "start" => StartDetached(),
         "edit" => Edit(paths),
+        "popup" => Edit(paths, popup: true),
+        "profile" when options.Rest is ["export", var file] => ExportProfile(paths, file),
+        "profile" when options.Rest is ["import", var file] => ImportProfile(paths, file),
+        "stats" => Stats(paths),
         "detect" => Detect(),
         "test" => await TestPatternAsync(),
         "ctl" => await ControlPipe.SendAsync(string.Join(' ', options.Rest)),
@@ -84,6 +91,9 @@ static int Run(DeckPaths paths, bool noTray)
     builder.Services.AddDeckRuntime(paths);
     builder.Services.AddBuiltInActions();
     builder.Services.AddHostedService<ControlPipe>();
+    builder.Services.AddHostedService<Dockhand.Core.Configuration.ProfileBackup>();
+    builder.Services.AddSingleton<Dockhand.Core.Remote.RemoteServer>();
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<Dockhand.Core.Remote.RemoteServer>());
     if (OperatingSystem.IsWindows() && !noTray)
         builder.Services.AddHostedService<Dockhand.Host.Tray.TrayIcon>();
 
@@ -93,12 +103,12 @@ static int Run(DeckPaths paths, bool noTray)
 }
 
 /// <summary>The editor runs in its own process on an STA thread (Windows UI requirement); the deck keeps running.</summary>
-static int Edit(DeckPaths paths)
+static int Edit(DeckPaths paths, bool popup = false)
 {
     Directory.CreateDirectory(paths.ConfigDirectory);
     SeedProfile(paths);
     var code = 0;
-    var ui = new Thread(() => code = Dockhand.Editor.EditorApp.Run(paths, []));
+    var ui = new Thread(() => code = popup ? Dockhand.Editor.EditorApp.RunPopup(paths) : Dockhand.Editor.EditorApp.Run(paths, []));
     if (OperatingSystem.IsWindows())
         ui.SetApartmentState(ApartmentState.STA);
     ui.Start();
@@ -120,6 +130,43 @@ static void SeedProfile(DeckPaths paths)
     var example = Path.Combine(AppContext.BaseDirectory, "profile.example.json");
     if (!File.Exists(paths.ProfilePath) && File.Exists(example))
         File.Copy(example, paths.ProfilePath);
+}
+
+static int ExportProfile(DeckPaths paths, string file)
+{
+    if (!file.EndsWith(ProfileArchive.Extension, StringComparison.OrdinalIgnoreCase))
+        file += ProfileArchive.Extension;
+    var files = ProfileArchive.Export(File.ReadAllText(paths.ProfilePath), file);
+    Console.WriteLine($"Exported to {Path.GetFullPath(file)} with {files} image/script file(s). Secrets are not included.");
+    return 0;
+}
+
+static int ImportProfile(DeckPaths paths, string file)
+{
+    var json = ProfileArchive.Import(file, paths.AssetsDirectory);
+    if (File.Exists(paths.ProfilePath))
+    {
+        var backup = $"{paths.ProfilePath}.{DateTime.Now:yyyyMMdd-HHmmss}.bak";
+        File.Copy(paths.ProfilePath, backup);
+        Console.WriteLine($"Previous profile kept as {backup}");
+    }
+    File.WriteAllText(paths.ProfilePath, json);
+    Console.WriteLine("Imported. The running deck picks it up by itself.");
+    return 0;
+}
+
+static int Stats(DeckPaths paths)
+{
+    var data = Dockhand.Core.Runtime.PressStats.Load(paths.StatsPath) ?? new Dockhand.Core.Runtime.PressStats.Data();
+    var profile = ProfileJson.Parse(File.ReadAllText(paths.ProfilePath));
+    Console.WriteLine($"Presses since {data.Since:d}:");
+    foreach (var (id, e) in data.Keys.OrderByDescending(k => k.Value.Count))
+        Console.WriteLine($"  {e.Count,6}  {id,-18} {e.Action}  (last {e.Last:g})");
+    var unused = Dockhand.Core.Runtime.PressStats.Unused(profile, data).ToList();
+    Console.WriteLine(unused.Count == 0 ? "Every key has been used." : $"Never pressed ({unused.Count}):");
+    foreach (var (page, control, action, title) in unused)
+        Console.WriteLine($"  {page}/{control}  {title ?? action}");
+    return 0;
 }
 
 static int Detect()
@@ -257,6 +304,9 @@ static int Usage()
         Dockhand [--no-tray]              run the deck
         Dockhand start                    run the deck in the background and return
         Dockhand edit                     open the settings editor (or left-click the tray icon)
+        Dockhand popup                    open or close the on-screen deck (default shortcut Ctrl+Alt+D)
+        Dockhand profile export|import <file.dockhand>   profile plus its images in one file
+        Dockhand stats                    how often each key was pressed, and keys never used
         Dockhand detect                   list connected decks and their USB ids
         Dockhand test                     light every key and print input (hardware check)
         Dockhand ctl <command>            status | page <name> | next | prev | brightness <n> | sleep | wake | reload | quit

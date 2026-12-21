@@ -23,6 +23,15 @@ public sealed class Profile
     /// <summary>Screensaver and sleep after idle.</summary>
     public ScreenSettings? Screen { get; set; }
 
+    /// <summary>On-screen deck: shortcut and behaviour.</summary>
+    public PopupSettings? Popup { get; set; }
+
+    /// <summary>Phone and browser remote on the local network.</summary>
+    public RemoteSettings? Remote { get; set; }
+
+    /// <summary>Automatic backups into a folder.</summary>
+    public BackupSettings? Backup { get; set; }
+
     /// <summary>Older profiles kept this at the top level; read it, but write <see cref="Screen"/>.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int SleepAfterMinutes { get; set; }

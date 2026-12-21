@@ -21,6 +21,7 @@ public static class DeckServiceCollectionExtensions
         services.TryAddSingleton(paths);
         services.TryAddSingleton(sp => new FrameCache(sp.GetRequiredService<DeckPaths>().FramesDirectory));
         services.TryAddSingleton<ProfileStore>();
+        services.TryAddSingleton(sp => new PressStats(sp.GetRequiredService<DeckPaths>().StatsPath));
         services.TryAddSingleton<ActionRegistry>();
         services.TryAddSingleton<ISecretStore>(_ => SecretStore.CreateDefault());
         if (deviceSource is not null)

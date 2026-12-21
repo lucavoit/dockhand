@@ -11,6 +11,7 @@ namespace Dockhand.Editor;
 public sealed class EditorApp : Application
 {
     internal static DeckPaths Paths { get; set; } = new();
+    internal static bool PopupMode { get; set; }
 
     public override void Initialize()
     {
@@ -22,7 +23,9 @@ public sealed class EditorApp : Application
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-            desktop.MainWindow = new MainWindow(new EditorSession(Paths));
+            desktop.MainWindow = PopupMode
+                ? new PopupWindow(closeAfterPress: PopupWindow.ReadSettings(Paths).CloseAfterPress)
+                : new MainWindow(new EditorSession(Paths));
         base.OnFrameworkInitializationCompleted();
     }
 
@@ -36,5 +39,33 @@ public sealed class EditorApp : Application
             return 0;
         Paths = paths;
         return Build().StartWithClassicDesktopLifetime(args);
+    }
+
+    /// <summary>
+    /// Entry point for "Dockhand popup": opens the on-screen deck, or closes it when it is already
+    /// open, so the same shortcut toggles it.
+    /// </summary>
+    public static int RunPopup(DeckPaths paths)
+    {
+        using var single = new Mutex(initiallyOwned: true, @"Local\Dockhand.Popup", out var first);
+        using var toggle = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\Dockhand.Popup.Close");
+        if (!first)
+        {
+            toggle.Set();
+            return 0;
+        }
+        Paths = paths;
+        PopupMode = true;
+        var watcher = new Thread(() =>
+        {
+            toggle.WaitOne();
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime d)
+                    d.MainWindow?.Close();
+            });
+        }) { IsBackground = true };
+        watcher.Start();
+        return Build().StartWithClassicDesktopLifetime([]);
     }
 }

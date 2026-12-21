@@ -154,6 +154,36 @@ public sealed class EditorSession : IDisposable
         Changed?.Invoke();
     }
 
+    /// <summary>Sets one of the profile's settings blocks (popup, remote, backup) from editor values.</summary>
+    public void SetSection<T>(JsonElement? values, Action<Profile, T?> assign, Func<T, bool> isDefault) where T : class, new()
+    {
+        var section = values is { ValueKind: JsonValueKind.Object } v ? v.Deserialize<T>(ProfileJson.Options) : null;
+        Document.Edit(p => assign(p, section is null || isDefault(section) ? null : section));
+        Changed?.Invoke();
+    }
+
+    public static JsonElement SectionValues<T>(T? section) where T : class, new() =>
+        JsonSerializer.SerializeToElement(section ?? new T(), ProfileJson.Options);
+
+    /// <summary>Press counts from the running deck (it writes them about once a minute).</summary>
+    public PressStats.Data? Stats => PressStats.Load(Paths.StatsPath);
+
+    public PressStats.Entry? StatsFor(Control control, string action) =>
+        Stats is { } data && data.Keys.TryGetValue(PressStats.Id(Page, control), out var e)
+            && string.Equals(e.Action, action, StringComparison.OrdinalIgnoreCase) ? e : null;
+
+    /// <summary>Replaces the profile with an exported one; the current file is kept as a .bak.</summary>
+    public void Import(string archivePath)
+    {
+        var json = ProfileArchive.Import(archivePath, Paths.AssetsDirectory);
+        if (File.Exists(Document.Path))
+            File.Copy(Document.Path, $"{Document.Path}.{DateTime.Now:yyyyMMdd-HHmmss}.bak");
+        File.WriteAllText(Document.Path, json);
+        Document.Reload();
+        Page = Document.Profile.FirstPage;
+        Changed?.Invoke();
+    }
+
     public JsonElement ScreenValues()
     {
         var profile = Document.Profile;
