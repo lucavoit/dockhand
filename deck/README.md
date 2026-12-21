@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/dockhand-logo-dark.svg">
+    <img alt="Dockhand" src="docs/brand/dockhand-logo-light.svg" height="72">
+  </picture>
+</p>
+
 # Dockhand
 
 A small Windows background app that replaces the Ajazz Stream Dock software for the **AKP03 family**
@@ -201,7 +208,17 @@ Decisions that shape the code, and why. New ones get added here.
 | **Named pipe for control**, current user only | The editor, tray and CLI talk to the deck without a network port anyone else can reach. | The old plugin's open `127.0.0.1` HTTP port. |
 | **`profile.json` is the single source of truth** | Hand-editable, diffable, reloaded on save; the editor just writes the same file (atomic, with a one-time `.bak` of hand-written files). | A database or hidden settings store. |
 | **Secrets in Windows Credential Manager** | Tokens never end up in the profile or the repo. | Tokens in plugin settings. |
+| **Logo as SVG outlines, small variant for 16–24 px** | Text-free files render the same everywhere; the knob's inner ring disappears at tray size, so the small mark keeps only the D and a thick pointer. | One mark scaled down. |
 | **MSI via InstallKit, per-user, autostart from Task Scheduler** | No admin rights; Task Scheduler starts at logon without the Startup-folder delay. | Startup folder shortcut. |
+
+## Brand
+
+The logo is a **D that is also a knob**, turned to the right, in amber `#F59E0B`. Files in
+[docs/brand](docs/brand): the mark (`dockhand-mark.svg`, plus `dockhand-mark-small.svg` with a
+simpler pointer for 16–24 px), logo lockups and wordmarks for dark and light backgrounds. The
+wordmark is Sora Bold (SIL Open Font License), converted to outlines so no font is needed. The app
+icon `src/Dockhand.Host/Assets/dockhand.ico` uses the small mark at 16 and 24 px (that is what the
+tray shows) and the full mark from 32 px up.
 
 ## Not done yet
 

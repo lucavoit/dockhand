@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="deck/docs/brand/dockhand-logo-dark.svg">
+    <img alt="Dockhand" src="deck/docs/brand/dockhand-logo-light.svg" height="72">
+  </picture>
+</p>
+
 # Dockhand
 
 > **For research purposes only.** This is a personal, unofficial project. It is not affiliated with,

@@ -136,6 +136,8 @@ public sealed class MainWindow : Window
     private Control BuildHeader()
     {
         var title = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
+        if (typeof(MainWindow).Assembly.GetManifestResourceStream("dockhand.png") is { } logo)
+            title.Children.Add(new Image { Source = new Avalonia.Media.Imaging.Bitmap(logo), Width = 26, Height = 26, VerticalAlignment = VerticalAlignment.Center });
         title.Children.Add(new TextBlock { Text = "Dockhand", FontSize = 18, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center });
 
         _pages.SelectionChanged += (_, _) =>
