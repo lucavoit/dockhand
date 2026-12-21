@@ -102,6 +102,27 @@ public sealed class StyleTests : IDisposable
         Assert.DoesNotContain("style", File.ReadAllText(path));
     }
 
+    [Fact]
+    public void Built_in_icons_load_search_and_draw()
+    {
+        Assert.True(IconLibrary.Entries.Count > 1500);
+        Assert.Equal("mic", IconLibrary.Search("mic")[0].Name);
+        Assert.Contains(IconLibrary.Search("microphone"), e => e.Name == "mic");
+        Assert.Empty(IconLibrary.Search("zzzz-nothing"));
+        Assert.Equal("brand:spotify", IconLibrary.Search("spotify", brands: true)[0].Name);
+        Assert.DoesNotContain(IconLibrary.Search("mic", brands: true), e => !e.IsBrand);
+        Assert.Equal(new SKColor(0x1E, 0xD7, 0x60), IconLibrary.KeyColor("brand:spotify"));
+        Assert.NotEqual(new SKColor(0x18, 0x17, 0x17), IconLibrary.KeyColor("brand:github")); // too dark for a key: lightened
+        Assert.Null(IconLibrary.KeyColor("mic"));
+        using var bitmap = Draw(null, c =>
+        {
+            c.Clear(SKColors.Black);
+            Assert.True(c.Icon("mic", KeyCanvas.Center, KeyCanvas.Center, 96, SKColors.White));
+            Assert.False(c.Icon("not-an-icon", 0, 0, 10, SKColors.White));
+        });
+        Assert.Contains(Pixels(bitmap, 0, 144), p => p.Red > 200);
+    }
+
     private static SKBitmap Draw(KeyStyle? style, Action<KeyCanvas> draw) =>
         SKBitmap.Decode(KeyRenderer.RenderPreviewPng(draw, style: style));
 

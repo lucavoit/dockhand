@@ -26,8 +26,9 @@ public sealed class TogglSettings
     [Description("Replaces the project name on the key.")]
     public string? Label { get; set; }
 
-    /// <summary>Optional PNG icon; only its shape is used, recoloured to the project colour.</summary>
-    [Description("Optional PNG icon; only its shape is used, recoloured to the project colour.")]
+    /// <summary>A built-in icon name or a PNG file; drawn in the project colour.</summary>
+    [Description("A built-in icon, or your own PNG; drawn in the project colour.")]
+    [Icon]
     public string? Icon { get; set; }
 }
 
@@ -94,7 +95,12 @@ public sealed class TogglSwitchAction(TogglService toggl) : DeckAction<TogglSett
         if (!IsStopKey)
             g.AccentPill(accent, running ? 60 : 34);
 
-        if (_icon is not null)
+        if (IconLibrary.Contains(Settings.Icon))
+        {
+            g.Icon(Settings.Icon!, KeyCanvas.Center, IsStopKey ? 38 : 46, 46, accent);
+            g.TextBlock(name, 86, 17, Theme.Text, 2, 19, FontWeight.Bold, 124);
+        }
+        else if (_icon is not null)
         {
             g.Image(_icon, 46, IsStopKey ? 12 : 20, 52, g.IconColor(accent));
             g.TextBlock(name, 86, 17, Theme.Text, 2, 19, FontWeight.Bold, 124);
@@ -112,6 +118,6 @@ public sealed class TogglSwitchAction(TogglService toggl) : DeckAction<TogglSett
         else if (running)
             g.Text("● running", KeyCanvas.Center, 132, 15, Theme.Text, FontWeight.SemiBold);
         else if (!IsStopKey)
-            g.Text("start", KeyCanvas.Center, _icon is not null ? 135 : 128, 15, Theme.Dim, FontWeight.SemiBold);
+            g.Text("start", KeyCanvas.Center, _icon is not null || IconLibrary.Contains(Settings.Icon) ? 135 : 128, 15, Theme.Dim, FontWeight.SemiBold);
     }
 }

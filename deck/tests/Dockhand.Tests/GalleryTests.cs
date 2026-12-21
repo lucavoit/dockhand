@@ -31,6 +31,16 @@ public sealed class GalleryTests
             S("deck.multi", new { label = "Stream setup" }),
             S("deck.toggle", new { label = "Focus" }),
             S("info.clock", new { dateFormat = "ddd d MMM" }),
+            S("system.hotkey", new { keys = new[] { "Ctrl+Shift+M" }, icon = "mic-off" }, "Mic"),
+            S("system.launch", new { path = "spotify:", icon = "brand:spotify", label = "Spotify" }),
+            S("system.url", new { path = "https://github.com", icon = "brand:github", label = "GitHub" }),
+            S("system.launch", new { path = "discord:", icon = "brand:discord", label = "Discord" }),
+            S("system.launch", new { path = "obs64.exe", icon = "brand:obsstudio", label = "OBS" }),
+            S("audio.mute", new { device = "microphone" }),
+            S("audio.mute", new { device = "speakers" }),
+            S("system.hotkey", new { keys = new[] { "Win+Shift+S" }, icon = "scissors", label = "Snip" }),
+            S("system.launch", new { path = "calc.exe", icon = "calculator", color = "#f472b6" }),
+            S("system.hotkey", new { keys = new[] { "Win+L" }, icon = "lock", label = "Lock PC" }),
         };
         using var catalog = new ActionCatalogView();
         foreach (var preset in new[] { KeyStyle.Modern, KeyStyle.Glass, KeyStyle.Cartoon })
