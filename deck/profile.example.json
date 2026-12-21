@@ -1,0 +1,47 @@
+// Ajazz Deck profile. Saved changes apply immediately (no restart).
+// Location: %APPDATA%\AjazzDeck\profile.json   Secrets: AjazzDeck secret set <name>
+{
+  "brightness": 70,
+  "startPage": "main",
+  "sleepAfterMinutes": 0,
+  // "model": "akp03r",   // only if auto-detection picks the wrong variant
+
+  "pages": {
+    "main": {
+      // the six display keys, left to right, top to bottom
+      "keys": [
+        { "action": "ai.usage", "settings": { "provider": "claude", "claudeMetric": "block", "style": "ring" } },
+        { "action": "ai.usage", "settings": { "provider": "copilot", "style": "bar" } },
+        { "action": "toggl.switch", "settings": { "projectId": null, "label": "Stop" } },
+        { "action": "system.hotkey", "title": "Mute Teams", "settings": { "keys": ["Ctrl+Shift+M"], "color": "#a78bfa" } },
+        { "action": "info.clock" },
+        { "action": "deck.page", "settings": { "page": "apps" } }
+      ],
+      // the three buttons under the keys
+      "buttons": [
+        { "action": "media.key", "settings": { "key": "previous" } },
+        { "action": "media.key", "settings": { "key": "playPause" } },
+        { "action": "media.key", "settings": { "key": "next" } }
+      ],
+      // the three knobs: turn and press
+      "knobs": [
+        { "action": "media.volume" },
+        { "action": "knob.keys", "settings": { "clockwise": "Ctrl+Tab", "counterClockwise": "Ctrl+Shift+Tab" } },
+        { "action": "deck.brightness" }
+      ]
+    },
+    "apps": {
+      "keys": [
+        { "action": "system.launch", "settings": { "path": "code", "label": "VS Code", "color": "#38bdf8" } },
+        { "action": "system.url", "settings": { "path": "https://github.com", "label": "GitHub" } },
+        { "action": "system.launch", "settings": { "path": "explorer.exe", "label": "Explorer", "color": "#f59e0b" } },
+        null,
+        { "action": "deck.multi", "settings": { "label": "Focus", "steps": [
+          { "action": "system.hotkey", "settings": { "keys": ["Win+D"] }, "delayMs": 200 },
+          { "action": "system.launch", "settings": { "path": "code" } }
+        ] } },
+        { "action": "deck.page", "settings": { "page": "back" } }
+      ]
+    }
+  }
+}

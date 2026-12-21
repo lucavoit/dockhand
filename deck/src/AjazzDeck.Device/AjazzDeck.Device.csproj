@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>AKP03-family HID protocol, connection handling and frame cache.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="HidSharp" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="AjazzDeck.Tests" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,28 @@
+name: deck
+
+on:
+  push:
+    paths: ["deck/**", ".github/workflows/deck.yml"]
+  pull_request:
+    paths: ["deck/**", ".github/workflows/deck.yml"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: deck
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: deck/global.json
+      - name: Test
+        run: dotnet test --solution AjazzDeck.slnx -c Release
+      - name: Build MSI
+        run: dotnet build installer/AjazzDeck.Installer -c Release -p:Version=0.1.${{ github.run_number }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AjazzDeck-msi
+          path: deck/installer/AjazzDeck.Installer/bin/installer/Release/*.msi

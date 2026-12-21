@@ -1,0 +1,6 @@
+<Project>
+  <!-- The installer is a .NET Framework console app built by InstallKit.Sdk; keep the app's settings out. -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+</Project>

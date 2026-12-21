@@ -1,0 +1,124 @@
+using System.Text.Json;
+using AjazzDeck.Actions.Desktop;
+using AjazzDeck.Core.Actions;
+using AjazzDeck.Core.Rendering;
+
+namespace AjazzDeck.Actions.Deck;
+
+public sealed class PageSettings : LabelSettings
+{
+    /// <summary>A page name, or "next", "previous", "back".</summary>
+    public string Page { get; set; } = "next";
+}
+
+/// <summary>deck.page: switch page, or go back from a folder.</summary>
+public sealed class PageAction : LabelledAction<PageSettings>
+{
+    protected override string DefaultLabel => Settings.Page switch
+    {
+        "next" => "Next ›",
+        "previous" => "‹ Prev",
+        "back" => "‹ Back",
+        var page => page,
+    };
+
+    public override Task OnKeyDownAsync()
+    {
+        switch (Settings.Page)
+        {
+            case "next": Deck.NextPage(); break;
+            case "previous": Deck.PreviousPage(); break;
+            case "back": Deck.Back(); break;
+            default: Deck.GoToPage(Settings.Page); break;
+        }
+        return Task.CompletedTask;
+    }
+}
+
+public sealed class BrightnessSettings
+{
+    public int Step { get; set; } = 5;
+}
+
+/// <summary>deck.brightness (knob): turn to change brightness, press to turn the screen off/on.</summary>
+public sealed class BrightnessKnobAction : DeckAction<BrightnessSettings>
+{
+    public override Task OnTurnAsync(int ticks)
+    {
+        Deck.SetBrightness(Deck.Brightness + ticks * Settings.Step);
+        return Task.CompletedTask;
+    }
+
+    public override Task OnKeyDownAsync()
+    {
+        if (Deck.IsAsleep)
+            Deck.Wake();
+        else
+            Deck.Sleep();
+        return Task.CompletedTask;
+    }
+}
+
+public sealed class MultiSettings : LabelSettings
+{
+    public List<MultiStep> Steps { get; set; } = [];
+}
+
+public sealed class MultiStep
+{
+    public string Action { get; set; } = "";
+    public JsonElement? Settings { get; set; }
+
+    /// <summary>Pause after this step.</summary>
+    public int DelayMs { get; set; }
+}
+
+/// <summary>deck.multi: runs several actions in order, with optional delays.</summary>
+public sealed class MultiAction : LabelledAction<MultiSettings>
+{
+    protected override string DefaultLabel => "Multi";
+
+    public override async Task OnKeyDownAsync()
+    {
+        foreach (var step in Settings.Steps)
+        {
+            await Deck.PressAsync(step.Action, step.Settings);
+            if (step.DelayMs > 0)
+                await Task.Delay(step.DelayMs);
+        }
+        ShowOk();
+    }
+}
+
+public sealed class ToggleSettings : LabelSettings
+{
+    public MultiStep On { get; set; } = new();
+    public MultiStep Off { get; set; } = new();
+    public string OnLabel { get; set; } = "On";
+    public string OffLabel { get; set; } = "Off";
+}
+
+/// <summary>deck.toggle: alternates between two actions and shows which state it is in.</summary>
+public sealed class ToggleAction : DeckAction<ToggleSettings>
+{
+    private bool _on;
+
+    public override async Task OnKeyDownAsync()
+    {
+        var step = _on ? Settings.Off : Settings.On;
+        await Deck.PressAsync(step.Action, step.Settings);
+        _on = !_on;
+        Redraw();
+    }
+
+    public override void Render(KeyCanvas canvas)
+    {
+        var accent = Settings.Color is { } c ? KeyCanvas.Color(c) : Theme.Ok;
+        canvas.Clear(_on ? accent.WithAlpha(60) : Theme.Background);
+        canvas.Rect(0, 0, KeyCanvas.Size, 10, _on ? accent : Theme.Track);
+        canvas.TextBlock(Settings.Label ?? Title ?? "Toggle", 60, 22, Theme.Text, 2, 25, FontWeight.Bold);
+        canvas.Text(_on ? Settings.OnLabel : Settings.OffLabel, KeyCanvas.Center, 124, 20, _on ? accent : Theme.Dim, FontWeight.SemiBold);
+    }
+
+    public override void RenderPlaceholder(KeyCanvas canvas) => Render(canvas);
+}
