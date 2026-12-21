@@ -49,7 +49,7 @@ Installer (Windows only, WiX is fetched as a local dotnet tool):
 
 ```powershell
 dotnet tool restore
-dotnet build installer/AjazzDeck.Installer -c Release -p:Version=0.1.0
+dotnet build installer/AjazzDeck.Installer -c Release -p:Version=0.1.0 -p:InstallKitBuildOnBuild=true
 # -> installer/AjazzDeck.Installer/bin/installer/Release/Ajazz Deck.msi
 ```
 
