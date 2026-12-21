@@ -4,14 +4,20 @@ namespace Dockhand.Actions.Toggl;
 
 /// <summary>
 /// Shared Toggl state for all Toggl keys. The free plan allows ~30 requests an hour, so the
-/// service reads today's entries once at start and then every <see cref="SyncInterval"/> (one
+/// service reads today's entries once at start and then every <see cref="SyncMinutes"/> (one
 /// request: running timer, its start, today's total), and otherwise only changes state on presses.
 /// Elapsed time is counted locally, so the timer key ticks every second without any request.
 /// </summary>
 public sealed class TogglService(TogglApi api) : DeckService
 {
-    /// <summary>Picks up timers started or stopped in the Toggl app or website. 12 requests an hour.</summary>
-    public static readonly TimeSpan SyncInterval = TimeSpan.FromMinutes(5);
+    /// <summary>Default for picking up timers started or stopped in the Toggl app or website: 12 requests an hour.</summary>
+    public const int DefaultSyncMinutes = 5;
+
+    private Timer? _syncTimer;
+    private int _syncMinutes = DefaultSyncMinutes;
+
+    /// <summary>Minutes between syncs; 0 = only at start and on presses. Set by the Toggl timer key.</summary>
+    public int SyncMinutes => _syncMinutes;
 
     private readonly SemaphoreSlim _busy = new(1, 1);
     private long? _workspaceId;
@@ -53,7 +59,29 @@ public sealed class TogglService(TogglApi api) : DeckService
         }
         await SyncAsync(cancellationToken);
         Ready();
-        Every(SyncInterval, SyncAsync);
+        lock (_busy)
+            _syncTimer = new Timer(_ => _ = SyncAsync(Stopping), null, Period(_syncMinutes), Period(_syncMinutes));
+    }
+
+    protected override Task StopAsync()
+    {
+        _syncTimer?.Dispose();
+        return Task.CompletedTask;
+    }
+
+    private static TimeSpan Period(int minutes) => minutes > 0 ? TimeSpan.FromMinutes(minutes) : Timeout.InfiniteTimeSpan;
+
+    /// <summary>Changes how often the service syncs (0 = never); takes effect at once.</summary>
+    public void SetSyncMinutes(int minutes)
+    {
+        minutes = Math.Clamp(minutes, 0, 120);
+        lock (_busy)
+        {
+            if (minutes == _syncMinutes)
+                return;
+            _syncMinutes = minutes;
+            _syncTimer?.Change(Period(minutes), Period(minutes));
+        }
     }
 
     /// <summary>Reads today's entries (one request) and updates every Toggl key.</summary>

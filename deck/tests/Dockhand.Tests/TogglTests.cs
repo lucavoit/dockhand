@@ -96,6 +96,19 @@ public sealed class TogglTests
     }
 
     [Fact]
+    public void Sync_interval_is_a_clamped_setting()
+    {
+        var (toggl, _) = Create();
+        Assert.Equal(TogglService.DefaultSyncMinutes, toggl.SyncMinutes);
+        toggl.SetSyncMinutes(10);
+        Assert.Equal(10, toggl.SyncMinutes);
+        toggl.SetSyncMinutes(-3);
+        Assert.Equal(0, toggl.SyncMinutes);
+        toggl.SetSyncMinutes(999);
+        Assert.Equal(120, toggl.SyncMinutes);
+    }
+
+    [Fact]
     public void Timer_key_preview()
     {
         var output = Environment.GetEnvironmentVariable("DOCKHAND_SCREENSHOTS");

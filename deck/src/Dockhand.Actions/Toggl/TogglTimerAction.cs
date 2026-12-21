@@ -13,6 +13,9 @@ public sealed class TogglTimerSettings
 
     [Description("Show the entry's description under the project.")]
     public bool ShowDescription { get; set; } = true;
+
+    [Description("Check Toggl for timers started in its app or website every this many minutes (1 request each). 0 = only at start and when you press a key. Toggl's free plan allows about 30 requests an hour; each press uses 2–3.")]
+    public int SyncMinutes { get; set; } = TogglService.DefaultSyncMinutes;
 }
 
 /// <summary>
@@ -32,6 +35,7 @@ public sealed class TogglTimerAction(TogglService toggl) : DeckAction<TogglTimer
     {
         _onChanged = Redraw;
         toggl.Changed += _onChanged;
+        toggl.SetSyncMinutes(Settings.SyncMinutes);
         RedrawEvery(TimeSpan.FromSeconds(1));
         return Task.CompletedTask;
     }
