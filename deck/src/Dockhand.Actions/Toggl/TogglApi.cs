@@ -12,7 +12,18 @@ public sealed record TogglEntry(
     [property: JsonPropertyName("id")] long Id,
     [property: JsonPropertyName("workspace_id")] long WorkspaceId,
     [property: JsonPropertyName("project_id")] long? ProjectId,
-    [property: JsonPropertyName("description")] string? Description);
+    [property: JsonPropertyName("description")] string? Description,
+    [property: JsonPropertyName("start")] DateTimeOffset? Start = null,
+    [property: JsonPropertyName("duration")] long Duration = 0)
+{
+    /// <summary>A running entry has a negative duration in API v9.</summary>
+    [JsonIgnore]
+    public bool IsRunning => Duration < 0;
+
+    /// <summary>Time on this entry: up to <paramref name="now"/> while running.</summary>
+    public TimeSpan Elapsed(DateTimeOffset now) =>
+        IsRunning ? (Start is { } s && now > s ? now - s : TimeSpan.Zero) : TimeSpan.FromSeconds(Duration);
+}
 
 public sealed record TogglProject(
     [property: JsonPropertyName("id")] long Id,
@@ -42,7 +53,15 @@ public sealed class TogglApi(HttpClient http, ISecretStore secrets)
     public Task StopAsync(TogglEntry entry, CancellationToken ct) =>
         CallAsync<JsonElement?>(HttpMethod.Patch, $"/workspaces/{entry.WorkspaceId}/time_entries/{entry.Id}/stop", null, ct);
 
-    public Task<TogglEntry?> StartAsync(long workspaceId, long projectId, string? description, CancellationToken ct) =>
+    /// <summary>Today's entries (local day), newest first, the running one included. One request.</summary>
+    public async Task<IReadOnlyList<TogglEntry>> TodayAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        var start = new DateTimeOffset(now.LocalDateTime.Date, now.Offset);
+        var query = $"start_date={Uri.EscapeDataString(start.ToString("O"))}&end_date={Uri.EscapeDataString(start.AddDays(1).ToString("O"))}";
+        return await CallAsync<List<TogglEntry>>(HttpMethod.Get, "/me/time_entries?" + query, null, ct) ?? [];
+    }
+
+    public Task<TogglEntry?> StartAsync(long workspaceId, long? projectId, string? description, CancellationToken ct) =>
         CallAsync<TogglEntry?>(HttpMethod.Post, $"/workspaces/{workspaceId}/time_entries", new
         {
             created_with = "dockhand",

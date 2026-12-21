@@ -148,6 +148,8 @@ Microsoft Teams) asked Simple Icons to remove theirs, so use your own PNG for th
 | `info.stats` | key | `metric` (cpu, ram, gpu, temperature, disk, download, upload), `display` (ring, graph), `drive`, `interval`, `label`, `color` |
 | `info.timer` | key/knob | `mode` (stopwatch, countdown), `minutes`, `seconds`, `label`, `sound`. Press starts/pauses, double press or hold resets; turning a knob sets the countdown. |
 | `ai.usage` | key | `provider` (claude, copilot), `claudeMetric`, `claudeLimit`, `style`, `theme`: same as the old plugin |
+| `toggl.timer` | key | `showToday`, `showDescription`, `syncMinutes` (default 5, 0 = only at start and on presses). The running timer, ticking every second: project, description, today's total. Press stops it, or resumes the last entry. Replaces Toggl's mini timer window. |
+| `toggl.knob` | knob | Turn to pick a project (shown on the Toggl timer key for 5 s), press to start it; press without a pick stops or resumes. |
 | `toggl.switch` | key | `projectId` (empty = stop key), `workspaceId`, `projectName`, `projectColor`, `description`, `label`, `icon` |
 
 ## CLI
@@ -226,6 +228,7 @@ Decisions that shape the code, and why. New ones get added here.
 | **Animated GIFs decoded once, frame picked by time** (`AnimatedImage`) | Frames are decoded into memory once per file; a key redraws at the GIF's frame rate (at most ~15 fps) and only changed images are uploaded. Animated frames skip the disk frame cache. | Re-decoding per frame, or caching every frame on disk. |
 | **Screensaver drawn by the runtime** (`screen` in profile.json) | One picture or GIF spread across all keys like a wallpaper, with an optional clock; while it shows, keys don't upload and the next press only ends it. Sleep after idle still turns the screen off later. | A screensaver action per key. |
 | **Screenshots via Windows' own shortcuts** | Snipping Tool (Win+Shift+S) and Win+PrintScreen already save and copy; no capture code or extra install. | Own GDI capture. |
+| **Toggl synced every 5 minutes, ticking locally** | The free plan allows about 30 requests an hour. One request (today's entries) gives the running timer, its start and today's total; the seconds are counted on the PC. Timers started in the Toggl app or website show up within `syncMinutes` (default 5, a setting on the timer key); presses update at once. | Polling every few seconds like the desktop app. |
 | **PC stats from Windows' own counters** (`SystemStats`) | CPU from kernel times, RAM from memory status, GPU and temperature from performance counters, network from adapter byte counts: no driver, no admin rights, no package such as LibreHardwareMonitor. The catch: temperature is the ACPI thermal zone (a board sensor), not the exact CPU core. | LibreHardwareMonitor (needs admin and a kernel driver). |
 | **Scripts run as `-EncodedCommand`** | Inline PowerShell is passed base64-encoded, so quotes and newlines never break. Scripts run off the input queue, so the key shows "running" and other keys stay responsive. | Writing temp .ps1 files, or quoting on the command line. |
 | **Passwords from Credential Manager** | `system.password` types a secret saved with `Dockhand secret set`; nothing in the profile. | Passwords in profile.json. |
