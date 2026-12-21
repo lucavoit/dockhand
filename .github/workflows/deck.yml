@@ -21,8 +21,9 @@ jobs:
       - name: Test
         run: dotnet test --solution AjazzDeck.slnx -c Release
       - name: Build MSI
-        run: dotnet build installer/AjazzDeck.Installer -c Release -p:Version=0.1.${{ github.run_number }}
+        run: dotnet build installer/AjazzDeck.Installer -c Release -p:Version=0.1.${{ github.run_number }} -p:InstallKitBuildOnBuild=true
       - uses: actions/upload-artifact@v4
         with:
           name: AjazzDeck-msi
           path: deck/installer/AjazzDeck.Installer/bin/installer/Release/*.msi
+          if-no-files-found: error
