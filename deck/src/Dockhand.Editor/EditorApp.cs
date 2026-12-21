@@ -16,7 +16,7 @@ public sealed class EditorApp : Application
     {
         Styles.Add(new FluentTheme());
         RequestedThemeVariant = ThemeVariant.Dark;
-        Resources["SystemAccentColor"] = Color.Parse("#38BDF8");
+        Ui.Apply(this);
     }
 
     public override void OnFrameworkInitializationCompleted()

@@ -13,11 +13,11 @@ namespace Dockhand.Editor;
 /// <summary>Right-hand panel: the selected control's action, title and settings form.</summary>
 internal sealed class Inspector : UserControl
 {
-    private static readonly string[] Swatches = ["#38bdf8", "#34d399", "#a78bfa", "#f59e0b", "#ef4444", "#f472b6", "#e5e7eb", "#64748b"];
+    private static readonly string[] Swatches = ["#f59e0b", "#38bdf8", "#34d399", "#a78bfa", "#ef4444", "#f472b6", "#e5e7eb", "#64748b"];
 
     private readonly EditorSession _session;
     private readonly MainWindow _window;
-    private readonly StackPanel _panel = new() { Spacing = 14, Margin = new Thickness(22, 20, 22, 28) };
+    private readonly StackPanel _panel = new() { Spacing = 14, Margin = new Thickness(22, 22, 22, 28) };
     private string? _shownFor;
     private bool _building;
 
@@ -52,8 +52,8 @@ internal sealed class Inspector : UserControl
             var slot = _session.SelectedSlot;
             var reg = slot is null ? null : _session.Catalog.Registry.Get(slot.Action);
 
-            _panel.Children.Add(new TextBlock { Text = Heading(control), FontSize = 22, FontWeight = FontWeight.SemiBold });
-            _panel.Children.Add(new TextBlock { Text = $"{Kind(control)} · page {_session.Page}", Foreground = MainWindow.Dim, Margin = new Thickness(0, -10, 0, 4) });
+            AddHeading(Heading(control), $"{Kind(control)} \u00B7 {_session.Page}");
+            var actionCard = Section(null);
 
             // Action picker
             var items = new List<ActionItem> { ActionItem.None };
@@ -72,11 +72,11 @@ internal sealed class Inspector : UserControl
                 if (!_building && picker.SelectedItem is ActionItem item)
                     _session.SetAction(control, item.Id);
             };
-            _panel.Children.Add(Field("Action", picker, reg?.Description));
+            actionCard.Children.Add(Field("Action", picker, reg?.Description));
 
             if (slot is null)
             {
-                _panel.Children.Add(new TextBlock
+                actionCard.Children.Add(new TextBlock
                 {
                     Text = control.Type == ControlType.Knob
                         ? "Pick what this knob does when you turn or press it."
@@ -93,38 +93,33 @@ internal sealed class Inspector : UserControl
             {
                 var title = new TextBox { Text = slot.Title ?? "", PlaceholderText = "Optional" };
                 title.TextChanged += (_, _) => { if (!_building) _session.SetTitle(control, title.Text); };
-                _panel.Children.Add(Field("Title", title, hasLabel ? "Used when Label below is empty." : "Shown while the action is loading."));
+                actionCard.Children.Add(Field("Title", title, hasLabel ? "Used when Label below is empty." : "Shown while the action is loading."));
             }
 
             // Settings
             if (fields.Count > 0)
             {
-                _panel.Children.Add(SectionHeader("SETTINGS"));
+                var settingsCard = Section("Settings");
                 var editor = new SettingsEditor(fields, slot.Settings);
                 foreach (var field in fields)
-                    _panel.Children.Add(FieldEditor(editor, field, v => _session.SetSettings(control, v)));
+                    settingsCard.Children.Add(FieldEditor(editor, field, v => _session.SetSettings(control, v)));
             }
 
             // Appearance: only keys have a screen.
             if (control.Type == ControlType.Key)
             {
-                _panel.Children.Add(SectionHeader("APPEARANCE"));
-                _panel.Children.Add(new TextBlock
-                {
-                    Text = "Overrides the deck style for this key. Leave empty to use the deck style.",
-                    Foreground = MainWindow.Faint, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, -6, 0, 0),
-                });
+                var appearance = Section("Appearance", "Overrides the deck style for this key. Leave empty to use the deck style.");
                 var style = new SettingsEditor(_session.Catalog.StyleFields, EditorSession.StyleValues(slot.Style));
                 foreach (var field in _session.Catalog.StyleFields)
-                    _panel.Children.Add(FieldEditor(style, field, v => _session.SetStyle(control, v)));
+                    appearance.Children.Add(FieldEditor(style, field, v => _session.SetStyle(control, v)));
             }
 
             // Actions
-            var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 10, 0, 0) };
-            var press = MainWindow.SmallButton("Press now", "Run this action on the running deck");
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 2, 0, 0) };
+            var press = Ui.Button("Press now", "primary", "Run this action on the running deck");
             press.IsEnabled = _session.Live;
             press.Click += async (_, _) => await _session.PressAsync(control);
-            var clear = MainWindow.SmallButton("Clear", "Remove the action from this control");
+            var clear = Ui.Button("Clear", "ghost", "Remove the action from this control");
             clear.Click += (_, _) => _session.SetAction(control, null);
             buttons.Children.Add(press);
             buttons.Children.Add(clear);
@@ -138,19 +133,37 @@ internal sealed class Inspector : UserControl
 
     private void BuildDeckStyle()
     {
-        _panel.Children.Add(new TextBlock { Text = "Deck style", FontSize = 22, FontWeight = FontWeight.SemiBold });
-        _panel.Children.Add(new TextBlock
-        {
-            Text = "Font, text and background for every key. A key's own Appearance settings win.",
-            Foreground = MainWindow.Dim, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, -10, 0, 4),
-        });
+        AddHeading("Deck style", "All keys");
+        var card = Section(null, "Font, text and background for every key. A key's own Appearance settings win.");
         var style = new SettingsEditor(_session.Catalog.StyleFields, EditorSession.StyleValues(_session.Document.Profile.Style));
         foreach (var field in _session.Catalog.StyleFields)
-            _panel.Children.Add(FieldEditor(style, field, v => _session.SetDeckStyle(v)));
+            card.Children.Add(FieldEditor(style, field, v => _session.SetDeckStyle(v)));
     }
 
-    private static TextBlock SectionHeader(string text) =>
-        new() { Text = text, FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = MainWindow.Faint, Margin = new Thickness(0, 8, 0, -4) };
+    private void AddHeading(string title, string kind)
+    {
+        var head = new StackPanel { Spacing = 2, Margin = new Thickness(2, 0, 0, 4) };
+        head.Children.Add(Ui.Label(kind));
+        head.Children.Add(new TextBlock { Text = title, FontSize = 24, FontWeight = FontWeight.SemiBold, FontFamily = Ui.DisplayFont });
+        _panel.Children.Add(head);
+    }
+
+    /// <summary>Adds a card to the panel and returns the stack to put its fields in.</summary>
+    private StackPanel Section(string? title, string? note = null)
+    {
+        var inner = new StackPanel { Spacing = 14 };
+        if (title is not null || note is not null)
+        {
+            var head = new StackPanel { Spacing = 3, Margin = new Thickness(0, 0, 0, 2) };
+            if (title is not null)
+                head.Children.Add(Ui.Label(title));
+            if (note is not null)
+                head.Children.Add(new TextBlock { Text = note, Foreground = Ui.Faint, FontSize = 12, TextWrapping = TextWrapping.Wrap });
+            inner.Children.Add(head);
+        }
+        _panel.Children.Add(Ui.CardOf(inner));
+        return inner;
+    }
 
     private Avalonia.Controls.Control FieldEditor(SettingsEditor editor, SettingField field, Action<System.Text.Json.JsonElement?> commit)
     {
@@ -212,7 +225,7 @@ internal sealed class Inspector : UserControl
                 break;
             case SettingKind.Color:
                 var box = new TextBox { Text = editor.GetText(field), PlaceholderText = "#rrggbb", Width = 110, HorizontalAlignment = HorizontalAlignment.Left };
-                var swatch = new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(6), BorderBrush = MainWindow.Faint, BorderThickness = new Thickness(1) };
+                var swatch = new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(8), BorderBrush = Brush.Parse("#334059"), BorderThickness = new Thickness(1) };
                 void Paint() => swatch.Background = Color.TryParse(box.Text, out var c) ? new SolidColorBrush(c) : Brushes.Transparent;
                 Paint();
                 box.TextChanged += (_, _) => { Paint(); Apply(box.Text); };
@@ -223,7 +236,8 @@ internal sealed class Inspector : UserControl
                 {
                     var preset = new Border
                     {
-                        Width = 18, Height = 18, CornerRadius = new CornerRadius(9), Background = Brush.Parse(hex),
+                        Width = 16, Height = 16, CornerRadius = new CornerRadius(8), Background = Brush.Parse(hex),
+                        BorderBrush = Brush.Parse("#33FFFFFF"), BorderThickness = new Thickness(1),
                         VerticalAlignment = VerticalAlignment.Center, Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
                     };
                     ToolTip.SetTip(preset, hex);
@@ -266,7 +280,7 @@ internal sealed class Inspector : UserControl
     private static Avalonia.Controls.Control Field(string label, Avalonia.Controls.Control input, string? help)
     {
         var stack = new StackPanel { Spacing = 5 };
-        stack.Children.Add(new TextBlock { Text = label, FontWeight = FontWeight.SemiBold, FontSize = 13 });
+        stack.Children.Add(new TextBlock { Text = label, FontWeight = FontWeight.Medium, FontSize = 13, Foreground = Ui.Text });
         stack.Children.Add(input);
         if (!string.IsNullOrWhiteSpace(help))
             stack.Children.Add(new TextBlock { Text = help, Foreground = MainWindow.Faint, FontSize = 12, TextWrapping = TextWrapping.Wrap });

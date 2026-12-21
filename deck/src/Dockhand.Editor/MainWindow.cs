@@ -21,27 +21,24 @@ namespace Dockhand.Editor;
 /// </summary>
 public sealed class MainWindow : Window
 {
-    internal static readonly IBrush Bg = Brush.Parse("#0f1115");
-    internal static readonly IBrush Panel = Brush.Parse("#171a20");
-    internal static readonly IBrush DeckBody = Brush.Parse("#1d2027");
-    internal static readonly IBrush Bezel = Brush.Parse("#0a0b0d");
-    internal static readonly IBrush Accent = Brush.Parse("#38bdf8");
-    internal static readonly IBrush Dim = Brush.Parse("#9ca3af");
-    internal static readonly IBrush Faint = Brush.Parse("#6b7280");
-    internal static readonly IBrush Ok = Brush.Parse("#34d399");
-    internal static readonly IBrush Warn = Brush.Parse("#f59e0b");
+    internal static IBrush Accent => Ui.Amber;
+    internal static IBrush Dim => Ui.Dim;
+    internal static IBrush Faint => Ui.Faint;
+    internal static IBrush Ok => Ui.Ok;
+    internal static IBrush Warn => Ui.Error;
 
     private readonly EditorSession _session;
     private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private readonly DispatcherTimer _pollTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
-    private readonly ComboBox _pages = new() { MinWidth = 160 };
-    private readonly ToggleButton _testMode = new() { Content = "Test mode" };
-    private readonly Slider _brightness = new() { Minimum = 0, Maximum = 100, Width = 110, VerticalAlignment = VerticalAlignment.Center };
-    private readonly TextBlock _status = new() { VerticalAlignment = VerticalAlignment.Center, FontSize = 13 };
-    private readonly Ellipse _statusDot = new() { Width = 9, Height = 9, VerticalAlignment = VerticalAlignment.Center };
-    private readonly Button _startButton = new() { Content = "Start Dockhand", IsVisible = false, Padding = new Thickness(10, 3) };
-    private readonly TextBlock _saved = new() { Foreground = Faint, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
-    private readonly TextBlock _hint = new() { Foreground = Faint, FontSize = 12, TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 14, 0, 0) };
+    private readonly StackPanel _pageTabs = new() { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+    private readonly ToggleSwitch _testMode = new() { OnContent = null, OffContent = null, MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Slider _brightness = new() { Minimum = 0, Maximum = 100, Width = 96, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _status = new() { VerticalAlignment = VerticalAlignment.Center, FontSize = 12.5, Foreground = Ui.Dim };
+    private readonly Ellipse _statusDot = new() { Width = 8, Height = 8, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Button _startButton = Ui.Button("Start", "primary", "Start Dockhand in the background");
+    private readonly TextBlock _saved = new() { Foreground = Ui.Faint, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _hint = new() { Foreground = Ui.Faint, FontSize = 12.5, TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 22, 0, 0), MaxWidth = 460 };
+    private IReadOnlyList<string> _shownTabs = [];
     private readonly List<(DeckControl Control, Border Frame)> _controls = [];
     private readonly Image[] _keyImages;
     private readonly TextBlock[] _emptyMarks;
@@ -60,7 +57,9 @@ public sealed class MainWindow : Window
         Height = 740;
         MinWidth = 900;
         MinHeight = 620;
-        Background = Bg;
+        Background = Ui.Bg;
+        _startButton.IsVisible = false;
+        _startButton.Padding = new Thickness(10, 3);
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         if (typeof(MainWindow).Assembly.GetManifestResourceStream("dockhand.png") is { } icon)
             Icon = new WindowIcon(icon);
@@ -77,10 +76,10 @@ public sealed class MainWindow : Window
         DockPanel.SetDock(header, Dock.Top);
         root.Children.Add(header);
 
-        var body = new Grid { ColumnDefinitions = new ColumnDefinitions("*,430") };
+        var body = new Grid { ColumnDefinitions = new ColumnDefinitions("*,440") };
         var deck = BuildDeck();
         body.Children.Add(deck);
-        var inspectorHost = new Border { Background = Panel, Child = _inspector, BorderBrush = Brush.Parse("#23262d"), BorderThickness = new Thickness(1, 0, 0, 0) };
+        var inspectorHost = new Border { Background = Ui.Surface, Child = _inspector, BorderBrush = Ui.LineSoft, BorderThickness = new Thickness(1, 0, 0, 0) };
         Grid.SetColumn(inspectorHost, 1);
         body.Children.Add(inspectorHost);
         root.Children.Add(body);
@@ -135,35 +134,39 @@ public sealed class MainWindow : Window
 
     private Control BuildHeader()
     {
-        var title = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
-        if (typeof(MainWindow).Assembly.GetManifestResourceStream("dockhand.png") is { } logo)
-            title.Children.Add(new Image { Source = new Avalonia.Media.Imaging.Bitmap(logo), Width = 26, Height = 26, VerticalAlignment = VerticalAlignment.Center });
-        title.Children.Add(new TextBlock { Text = "Dockhand", FontSize = 18, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        Control title;
+        if (typeof(MainWindow).Assembly.GetManifestResourceStream("dockhand-logo.png") is { } logo)
+            title = new Image { Source = new Bitmap(logo), Height = 24, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+        else
+            title = new TextBlock { Text = "Dockhand", FontSize = 18, FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center };
 
-        _pages.SelectionChanged += (_, _) =>
-        {
-            if (!_updatingHeader && _pages.SelectedItem is string page)
-                _session.SelectPage(page);
-        };
-        var add = SmallButton("+ Page", "Add a page");
+        var add = Ui.Button("+", "ghost", "Add a page");
+        add.Padding = new Thickness(10, 4);
         add.Click += (_, _) => _session.AddPage();
-        var rename = SmallButton("Rename", "Rename this page");
-        rename.Flyout = RenameFlyout();
-        var delete = SmallButton("Delete", "Delete this page");
-        delete.Flyout = DeleteFlyout();
-
-        var pageBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-        pageBar.Children.Add(new TextBlock { Text = "Page", Foreground = Dim, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(18, 0, 4, 0) });
-        pageBar.Children.Add(_pages);
+        var more = Ui.Button("⋯", "ghost", "Rename or delete this page");
+        more.Padding = new Thickness(10, 4);
+        more.Flyout = PageFlyout();
+        var tabs = new Border
+        {
+            Background = Ui.Surface, BorderBrush = Ui.LineSoft, BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10), Padding = new Thickness(4),
+            Child = _pageTabs, VerticalAlignment = VerticalAlignment.Center,
+        };
+        var pageBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(28, 0, 0, 0) };
+        pageBar.Children.Add(new ScrollViewer { Content = tabs, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, MaxWidth = 420 });
         pageBar.Children.Add(add);
-        pageBar.Children.Add(rename);
-        pageBar.Children.Add(delete);
+        pageBar.Children.Add(more);
 
         _startButton.Click += (_, _) => StartDockhand();
-        var status = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-        status.Children.Add(_statusDot);
-        status.Children.Add(_status);
-        status.Children.Add(_startButton);
+        var statusRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        statusRow.Children.Add(_statusDot);
+        statusRow.Children.Add(_status);
+        statusRow.Children.Add(_startButton);
+        var status = new Border
+        {
+            Background = Ui.Surface, BorderBrush = Ui.LineSoft, BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(999), Padding = new Thickness(12, 5), Child = statusRow, VerticalAlignment = VerticalAlignment.Center,
+        };
 
         _brightness.Value = _session.Document.Profile.Brightness;
         _brightness.ValueChanged += (_, e) =>
@@ -174,50 +177,82 @@ public sealed class MainWindow : Window
                 OnSessionChanged();
             }
         };
-        var brightness = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-        brightness.Children.Add(new TextBlock { Text = "☀", Foreground = Dim, VerticalAlignment = VerticalAlignment.Center, FontSize = 15 });
+        ToolTip.SetTip(_brightness, "Screen brightness");
+        var brightness = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        brightness.Children.Add(new TextBlock { Text = "☀", Foreground = Ui.Faint, VerticalAlignment = VerticalAlignment.Center, FontSize = 14 });
         brightness.Children.Add(_brightness);
 
         _testMode.IsCheckedChanged += (_, _) => Refresh();
-        ToolTip.SetTip(_testMode, "Clicks press the control on the running deck instead of selecting it");
+        var test = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+        test.Children.Add(new TextBlock { Text = "Test", Foreground = Ui.Dim, FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
+        test.Children.Add(_testMode);
+        ToolTip.SetTip(test, "Clicks press the control on the running deck instead of selecting it");
 
-        var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
-        right.Children.Add(status);
-        var deckStyle = SmallButton("Deck style", "Font, text colour and size, and background for all keys");
+        var deckStyle = Ui.Button("Deck style", "ghost", "Font, text colour and size, and background for all keys");
         deckStyle.Click += (_, _) => _session.EditDeckStyle();
+
+        var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
+        right.Children.Add(status);
         right.Children.Add(brightness);
         right.Children.Add(deckStyle);
-        right.Children.Add(_testMode);
+        right.Children.Add(test);
 
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"), Margin = new Thickness(20, 12) };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"), Margin = new Thickness(22, 12, 18, 12) };
         grid.Children.Add(title);
         Grid.SetColumn(pageBar, 1);
         grid.Children.Add(pageBar);
         Grid.SetColumn(right, 2);
         grid.Children.Add(right);
-        return new Border { Child = grid, BorderBrush = Brush.Parse("#23262d"), BorderThickness = new Thickness(0, 0, 0, 1) };
+        return new Border { Child = grid, Background = Ui.Surface, BorderBrush = Ui.LineSoft, BorderThickness = new Thickness(0, 0, 0, 1) };
     }
 
-    internal static Button SmallButton(string text, string? tip = null)
+    internal static Button SmallButton(string text, string? tip = null) => Ui.Button(text, "ghost", tip);
+
+    private void RefreshTabs()
     {
-        var b = new Button { Content = text, Padding = new Thickness(10, 4), FontSize = 13 };
-        if (tip is not null)
-            ToolTip.SetTip(b, tip);
-        return b;
+        var pages = _session.Document.Pages;
+        if (!_shownTabs.SequenceEqual(pages))
+        {
+            _shownTabs = pages.ToList();
+            _pageTabs.Children.Clear();
+            foreach (var page in pages)
+            {
+                var tab = Ui.Button(page, "tab");
+                tab.Padding = new Thickness(14, 5);
+                tab.Tag = page;
+                tab.Click += (_, _) => _session.SelectPage(page);
+                _pageTabs.Children.Add(tab);
+            }
+        }
+        foreach (var tab in _pageTabs.Children.OfType<Button>())
+            tab.Classes.Set("selected", string.Equals((string?)tab.Tag, _session.Page, StringComparison.OrdinalIgnoreCase));
     }
 
-    private Flyout RenameFlyout()
+    private Flyout PageFlyout()
     {
-        var box = new TextBox { Width = 200 };
-        var ok = new Button { Content = "Rename" };
-        var error = new TextBlock { Foreground = Warn, FontSize = 12 };
-        var panel = new StackPanel { Spacing = 8 };
-        panel.Children.Add(new TextBlock { Text = "New name" });
+        var box = new TextBox { Width = 220 };
+        var rename = Ui.Button("Rename", "primary");
+        var delete = Ui.Button("Delete page", "ghost");
+        delete.Foreground = Ui.Error;
+        var error = new TextBlock { Foreground = Ui.Error, FontSize = 12, TextWrapping = TextWrapping.Wrap, MaxWidth = 220 };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        row.Children.Add(rename);
+        row.Children.Add(delete);
+        var panel = new StackPanel { Spacing = 10, Margin = new Thickness(4) };
+        panel.Children.Add(Ui.Label("Page name"));
         panel.Children.Add(box);
         panel.Children.Add(error);
-        panel.Children.Add(ok);
+        panel.Children.Add(row);
         var flyout = new Flyout { Content = panel };
-        flyout.Opened += (_, _) => { box.Text = _session.Page; error.Text = ""; box.Focus(); box.SelectAll(); };
+        flyout.Opened += (_, _) =>
+        {
+            box.Text = _session.Page;
+            error.Text = "";
+            delete.IsEnabled = _session.Document.Pages.Count > 1;
+            ToolTip.SetTip(delete, delete.IsEnabled ? "Delete this page and everything on it" : "The last page cannot be deleted");
+            box.Focus();
+            box.SelectAll();
+        };
         void Apply()
         {
             try
@@ -230,30 +265,23 @@ public sealed class MainWindow : Window
                 error.Text = ex.Message;
             }
         }
-        ok.Click += (_, _) => Apply();
+        rename.Click += (_, _) => Apply();
         box.KeyDown += (_, e) => { if (e.Key == Key.Enter) Apply(); };
-        return flyout;
-    }
-
-    private Flyout DeleteFlyout()
-    {
-        var text = new TextBlock();
-        var ok = new Button { Content = "Delete page" };
-        var panel = new StackPanel { Spacing = 8 };
-        panel.Children.Add(text);
-        panel.Children.Add(ok);
-        var flyout = new Flyout { Content = panel };
-        flyout.Opened += (_, _) =>
+        var armed = false;
+        delete.Click += (_, _) =>
         {
-            var last = _session.Document.Pages.Count <= 1;
-            text.Text = last ? "The last page cannot be deleted." : $"Delete the page \"{_session.Page}\" and everything on it?";
-            ok.IsVisible = !last;
-        };
-        ok.Click += (_, _) =>
-        {
+            if (!armed)
+            {
+                armed = true;
+                delete.Content = "Click again to delete";
+                return;
+            }
+            armed = false;
+            delete.Content = "Delete page";
             _session.DeletePage();
             flyout.Hide();
         };
+        flyout.Closed += (_, _) => { armed = false; delete.Content = "Delete page"; };
         return flyout;
     }
 
@@ -278,7 +306,7 @@ public sealed class MainWindow : Window
         {
             var image = new Image { Width = key, Height = key, Stretch = Stretch.UniformToFill };
             _keyImages[i] = image;
-            var plus = new TextBlock { Text = "+", FontSize = 34, Foreground = Brush.Parse("#3a3f4a"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+            var plus = new TextBlock { Text = "+", FontSize = 30, FontWeight = FontWeight.Light, Foreground = Brush.Parse("#2E3748"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
             _emptyMarks[i] = plus;
             var layers = new Grid();
             layers.Children.Add(image);
@@ -293,10 +321,22 @@ public sealed class MainWindow : Window
         var buttons = new UniformGrid { Columns = 3, Margin = new Thickness(0, 6, 0, 0), HorizontalAlignment = HorizontalAlignment.Center, Width = 3 * (key + gap) };
         for (var i = 0; i < _session.Buttons; i++)
         {
-            var label = new TextBlock { FontSize = 12, Foreground = Dim, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 100 };
+            var label = new TextBlock { FontSize = 12, FontWeight = FontWeight.Medium, Foreground = Ui.Dim, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 100 };
             _buttonLabels[i] = label;
-            var pill = new Border { Width = 104, Height = 40, CornerRadius = new CornerRadius(12), Background = Bezel, Child = label };
-            buttons.Children.Add(Selectable(DeckControl.Button(i), pill, new CornerRadius(15), new Thickness(gap / 2, 6)));
+            var pill = new Border
+            {
+                Width = 108, Height = 38, CornerRadius = new CornerRadius(11), Child = label,
+                Background = new LinearGradientBrush
+                {
+                    StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+                    GradientStops = { new GradientStop(Color.Parse("#151A26"), 0), new GradientStop(Color.Parse("#0C0F17"), 1) },
+                },
+                BorderBrush = Brush.Parse("#232B3B"), BorderThickness = new Thickness(1),
+            };
+            var buttonFrame = Selectable(DeckControl.Button(i), pill, new CornerRadius(14), new Thickness(gap / 2, 6));
+            buttonFrame.Background = Brushes.Transparent;
+            buttonFrame.Padding = new Thickness(1);
+            buttons.Children.Add(buttonFrame);
         }
 
         var knobs = new UniformGrid { Columns = 3, Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Center, Width = 3 * (key + gap) };
@@ -305,14 +345,23 @@ public sealed class MainWindow : Window
             var knob = DeckControl.Knob(i);
             var dial = new Border
             {
-                Width = 84, Height = 84, CornerRadius = new CornerRadius(42),
+                Width = 78, Height = 78, CornerRadius = new CornerRadius(39),
                 Background = new RadialGradientBrush
                 {
-                    GradientStops = { new GradientStop(Color.Parse("#3a3e47"), 0), new GradientStop(Color.Parse("#23262d"), 1) },
+                    Center = new RelativePoint(0.5, 0.3, RelativeUnit.Relative),
+                    GradientOrigin = new RelativePoint(0.5, 0.3, RelativeUnit.Relative),
+                    GradientStops = { new GradientStop(Color.Parse("#2C3446"), 0), new GradientStop(Color.Parse("#161B27"), 1) },
                 },
-                BorderBrush = Brush.Parse("#454a55"), BorderThickness = new Thickness(3),
+                BorderBrush = Brush.Parse("#2A3345"), BorderThickness = new Thickness(1.5),
+                BoxShadow = BoxShadows.Parse("0 6 14 0 #80000000"),
+                // Pointer notch, like the brand mark's knob.
+                Child = new Border
+                {
+                    Width = 4, Height = 14, CornerRadius = new CornerRadius(2), Background = Brush.Parse("#5B6579"),
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 9, 0, 0),
+                },
             };
-            var label = new TextBlock { FontSize = 12, Foreground = Dim, HorizontalAlignment = HorizontalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 120 };
+            var label = new TextBlock { FontSize = 12, FontWeight = FontWeight.Medium, Foreground = Ui.Dim, HorizontalAlignment = HorizontalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 120 };
             _knobLabels[i] = label;
             var left = TurnButton("⟲", knob, -1);
             var right = TurnButton("⟳", knob, +1);
@@ -333,12 +382,14 @@ public sealed class MainWindow : Window
 
         var device = new Border
         {
-            Background = DeckBody,
-            CornerRadius = new CornerRadius(30),
-            Padding = new Thickness(22, 24),
+            Background = Ui.DeckBody,
+            BorderBrush = Brush.Parse("#262E40"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(32),
+            Padding = new Thickness(24, 26, 24, 22),
             Child = body,
             HorizontalAlignment = HorizontalAlignment.Center,
-            BoxShadow = BoxShadows.Parse("0 18 40 0 #80000000"),
+            BoxShadow = BoxShadows.Parse("0 30 60 -10 #CC000000"),
         };
         var column2 = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(24) };
         column2.Children.Add(device);
@@ -346,12 +397,25 @@ public sealed class MainWindow : Window
         _saved.HorizontalAlignment = HorizontalAlignment.Center;
         _saved.Margin = new Thickness(0, 6, 0, 0);
         column2.Children.Add(_saved);
-        return new ScrollViewer { Content = column2 };
+        // A faint amber glow behind the deck.
+        return new Border
+        {
+            Background = new RadialGradientBrush
+            {
+                Center = new RelativePoint(0.5, 0.42, RelativeUnit.Relative),
+                GradientOrigin = new RelativePoint(0.5, 0.42, RelativeUnit.Relative),
+                RadiusX = new RelativeScalar(0.6, RelativeUnit.Relative),
+                RadiusY = new RelativeScalar(0.6, RelativeUnit.Relative),
+                GradientStops = { new GradientStop(Color.Parse("#14F59E0B"), 0), new GradientStop(Color.Parse("#00F59E0B"), 1) },
+            },
+            Child = new ScrollViewer { Content = column2 },
+        };
     }
 
     private Button TurnButton(string glyph, DeckControl knob, int delta)
     {
-        var b = new Button { Content = glyph, FontSize = 15, Padding = new Thickness(10, 2), MinWidth = 0 };
+        var b = new Button { Content = glyph, FontSize = 14, Padding = new Thickness(10, 2), MinWidth = 0 };
+        b.Classes.Add("ghost");
         ToolTip.SetTip(b, delta < 0 ? "Turn left" : "Turn right");
         b.Click += async (_, _) => await _session.TurnAsync(knob, delta);
         b.Classes.Add("turn");
@@ -365,9 +429,9 @@ public sealed class MainWindow : Window
             Child = child,
             Padding = new Thickness(3),
             CornerRadius = radius,
-            BorderThickness = new Thickness(3),
+            BorderThickness = new Thickness(2),
             BorderBrush = Brushes.Transparent,
-            Background = Bezel,
+            Background = Ui.Bezel,
             Margin = margin,
             Cursor = new Cursor(StandardCursorType.Hand),
         };
@@ -403,10 +467,7 @@ public sealed class MainWindow : Window
         _updatingHeader = true;
         try
         {
-            var pages = _session.Document.Pages;
-            if (_pages.ItemsSource is not IReadOnlyList<string> shown || !shown.SequenceEqual(pages))
-                _pages.ItemsSource = pages.ToList();
-            _pages.SelectedItem = pages.FirstOrDefault(p => string.Equals(p, _session.Page, StringComparison.OrdinalIgnoreCase));
+            RefreshTabs();
             _brightness.Value = _session.Document.Profile.Brightness;
         }
         finally
@@ -417,13 +478,13 @@ public sealed class MainWindow : Window
         if (_session.Live)
         {
             _statusDot.Fill = _session.Device is null ? Warn : Ok;
-            _status.Text = _session.Device is { } d ? Shorten(d) : "Running · no deck plugged in";
+            _status.Text = _session.Device is { } d ? Shorten(d) : "Running · no deck";
             _startButton.IsVisible = false;
         }
         else
         {
             _statusDot.Fill = Faint;
-            _status.Text = "Dockhand isn't running";
+            _status.Text = "Not running";
             _startButton.IsVisible = true;
         }
         _testMode.IsEnabled = _session.Live;
@@ -449,12 +510,16 @@ public sealed class MainWindow : Window
         for (var i = 0; i < _knobLabels.Length; i++)
             _knobLabels[i].Text = Describe(DeckControl.Knob(i));
         foreach (var (control, frame) in _controls)
-            frame.BorderBrush = !TestMode && control == _session.Selected ? Accent : Brushes.Transparent;
+        {
+            var selected = !TestMode && !_session.EditingDeckStyle && control == _session.Selected;
+            frame.BorderBrush = selected ? Ui.Amber : Brushes.Transparent;
+            frame.BoxShadow = selected ? BoxShadows.Parse("0 0 22 0 #59F59E0B") : default;
+        }
         foreach (var turn in this.GetLogicalDescendants().OfType<Button>().Where(b => b.Classes.Contains("turn")))
             turn.IsVisible = TestMode;
     }
 
-    private static string Shorten(string device) => device.Split(" (")[0] + " connected";
+    private static string Shorten(string device) => device.Split(" (")[0].Replace("Ajazz ", "");
 
     private string Describe(DeckControl control) => Summary(_session, control);
 
