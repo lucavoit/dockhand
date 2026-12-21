@@ -14,11 +14,15 @@ namespace Dockhand.Host.Tray;
 /// Runs its own message loop on a background thread.
 /// </summary>
 [SupportedOSPlatform("windows")]
-public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, IHostApplicationLifetime lifetime, ILogger<TrayIcon> log) : IHostedService
+public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore profiles, Dockhand.Core.Remote.RemoteServer remote,
+    IHostApplicationLifetime lifetime, ILogger<TrayIcon> log) : IHostedService
 {
     private const int CallbackMessage = WmApp + 1;
     private const int UpdateMessage = WmApp + 2;
-    private const int CmdOpenEditor = 1, CmdScreen = 2, CmdProfileFolder = 3, CmdLogs = 4, CmdQuit = 5, CmdPageBase = 100;
+    private const int HotkeyMessage = WmApp + 3;
+    private const int CmdOpenEditor = 1, CmdScreen = 2, CmdProfileFolder = 3, CmdLogs = 4, CmdQuit = 5, CmdPopup = 6, CmdRemote = 7, CmdPageBase = 100;
+    private const int PopupHotkeyId = 1;
+    private string? _hotkey;
 
     private Thread? _thread;
     private IntPtr _hwnd;
@@ -34,12 +38,67 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, IHostApplicat
         _thread.Start();
         _ready.Wait(TimeSpan.FromSeconds(5), cancellationToken);
         runtime.StateChanged += OnStateChanged;
+        profiles.Changed += OnProfileChanged;
         return Task.CompletedTask;
+    }
+
+    private void OnProfileChanged(Profile _)
+    {
+        if (_hwnd != IntPtr.Zero)
+            PostMessageW(_hwnd, HotkeyMessage, IntPtr.Zero, IntPtr.Zero);
+    }
+
+    /// <summary>(Re)registers the on-screen deck shortcut from the profile. Runs on the tray thread.</summary>
+    private void UpdateHotkey()
+    {
+        var wanted = profiles.Current.Popup is { } p ? p.Hotkey : new PopupSettings().Hotkey;
+        if (wanted == _hotkey)
+            return;
+        UnregisterHotKey(_hwnd, PopupHotkeyId);
+        _hotkey = wanted;
+        if (string.IsNullOrWhiteSpace(wanted))
+            return;
+        if (ParseHotkey(wanted) is not { } parsed)
+        {
+            log.LogWarning("On-screen deck shortcut '{Hotkey}' is not a valid shortcut", wanted);
+            return;
+        }
+        if (!RegisterHotKey(_hwnd, PopupHotkeyId, parsed.Modifiers | ModNoRepeat, parsed.Key))
+            log.LogWarning("On-screen deck shortcut {Hotkey} is taken by another app", wanted);
+    }
+
+    /// <summary>"Ctrl+Alt+D" → RegisterHotKey modifiers and virtual key; null if it has no modifier or no key.</summary>
+    internal static (int Modifiers, int Key)? ParseHotkey(string text)
+    {
+        IReadOnlyList<ushort> keys;
+        try
+        {
+            keys = Dockhand.Actions.Desktop.WindowsInput.ParseChord(text);
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
+        var mods = 0;
+        int? key = null;
+        foreach (var k in keys)
+        {
+            switch (k)
+            {
+                case 0x11: mods |= 0x2; break; // Ctrl
+                case 0x12: mods |= 0x1; break; // Alt
+                case 0x10: mods |= 0x4; break; // Shift
+                case 0x5B: mods |= 0x8; break; // Win
+                default: key = k; break;
+            }
+        }
+        return mods != 0 && key is { } vk ? (mods, vk) : null;
     }
 
     public Task StopAsync(CancellationToken cancellationToken)
     {
         runtime.StateChanged -= OnStateChanged;
+        profiles.Changed -= OnProfileChanged;
         if (_hwnd != IntPtr.Zero)
             PostMessageW(_hwnd, WmClose, IntPtr.Zero, IntPtr.Zero);
         _thread?.Join(TimeSpan.FromSeconds(2));
@@ -70,6 +129,7 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, IHostApplicat
             _hwnd = CreateWindowExW(0, wc.lpszClassName, "Dockhand", 0, 0, 0, 0, 0, HwndMessage, IntPtr.Zero, instance, IntPtr.Zero);
             _icon = LoadAppIcon();
             AddIcon();
+            UpdateHotkey();
         }
         catch (Exception ex)
         {
@@ -105,12 +165,26 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, IHostApplicat
                 {
                     case NinSelect:
                     case NinKeySelect:
-                        OpenEditor();
+                        // No deck plugged in: the click opens the on-screen deck instead of the editor.
+                        if (runtime.Model is null)
+                            OpenPopup();
+                        else
+                            OpenEditor();
                         break;
                     case WmContextMenu:
                         ShowMenu();
                         break;
                 }
+                return IntPtr.Zero;
+            }
+            if (msg == WmHotkey && wParam.ToInt32() == PopupHotkeyId)
+            {
+                OpenPopup();
+                return IntPtr.Zero;
+            }
+            if (msg == HotkeyMessage)
+            {
+                UpdateHotkey();
                 return IntPtr.Zero;
             }
             if (msg == UpdateMessage)
@@ -125,6 +199,7 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, IHostApplicat
             }
             if (msg == WmDestroy)
             {
+                UnregisterHotKey(_hwnd, PopupHotkeyId);
                 Notify(NimDelete);
                 PostQuitMessage(0);
                 return IntPtr.Zero;
@@ -180,6 +255,9 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, IHostApplicat
             AppendMenuW(menu, MfString | MfGrayed, 0, runtime.Model is { } m ? $"{m.Name} connected" : "No deck connected");
             AppendMenuW(menu, MfSeparator, 0, null);
             AppendMenuW(menu, MfString, CmdOpenEditor, "Open editor");
+            AppendMenuW(menu, MfString, CmdPopup, string.IsNullOrWhiteSpace(_hotkey) ? "On-screen deck" : $"On-screen deck\t{_hotkey}");
+            var link = remote.Link;
+            AppendMenuW(menu, MfString | (link is null ? MfGrayed : 0), CmdRemote, link is null ? "Phone remote (off: turn on in the editor)" : "Phone remote: open link");
             var list = runtime.Pages;
             for (var i = 0; i < list.Count; i++)
                 AppendMenuW(pages, MfString | (list[i] == runtime.CurrentPage ? MfChecked : 0), CmdPageBase + i, list[i]);
@@ -211,6 +289,12 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, IHostApplicat
             case CmdOpenEditor:
                 OpenEditor();
                 break;
+            case CmdPopup:
+                OpenPopup();
+                break;
+            case CmdRemote when remote.Link is { } url:
+                Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose(); // open it here; send or scan it from the browser
+                break;
             case CmdScreen:
                 if (runtime.IsAsleep) runtime.Wake(); else runtime.Sleep();
                 break;
@@ -235,6 +319,13 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, IHostApplicat
             Process.Start(new ProcessStartInfo(exe, "edit") { UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory })?.Dispose();
     }
 
+    /// <summary>Opens the on-screen deck, or closes it if it is open (the popup process handles the toggle).</summary>
+    private static void OpenPopup()
+    {
+        if (Environment.ProcessPath is { } exe)
+            Process.Start(new ProcessStartInfo(exe, "popup") { UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory })?.Dispose();
+    }
+
     private static void Shell(string path)
     {
         Directory.CreateDirectory(path);
@@ -243,7 +334,8 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, IHostApplicat
 
     // ---- Win32 ----
 
-    private const int WmApp = 0x8000, WmClose = 0x0010, WmDestroy = 0x0002, WmContextMenu = 0x007B;
+    private const int WmApp = 0x8000, WmClose = 0x0010, WmDestroy = 0x0002, WmContextMenu = 0x007B, WmHotkey = 0x0312;
+    private const int ModNoRepeat = 0x4000;
     private const int NinSelect = 0x0400, NinKeySelect = 0x0401;
     private const int NimAdd = 0, NimModify = 1, NimDelete = 2, NimSetVersion = 4, NotifyIconVersion4 = 4;
     private const int NifMessage = 0x1, NifIcon = 0x2, NifTip = 0x4, NifShowTip = 0x80;
@@ -324,4 +416,6 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, IHostApplicat
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern int ExtractIconExW(string file, int index, IntPtr large, out IntPtr small, int count);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern bool Shell_NotifyIconW(int message, ref NotifyIconData data);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandleW(string? name);
+    [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr hwnd, int id, int modifiers, int key);
+    [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr hwnd, int id);
 }

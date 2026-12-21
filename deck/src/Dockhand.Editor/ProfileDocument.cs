@@ -82,6 +82,12 @@ public sealed class ProfileDocument
         Dirty = true;
     }
 
+    public void Edit(Action<Profile> change)
+    {
+        change(Profile);
+        Dirty = true;
+    }
+
     public void SetScreen(ScreenSettings? screen)
     {
         Profile.Screen = screen;

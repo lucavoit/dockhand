@@ -35,6 +35,16 @@ reasoning: [docs/DESIGN.md](docs/DESIGN.md).
   on the running deck, so you can try a page without the hardware plugged in.
 - **Your own look.** Font, text colour, text size and background can be set for the whole deck
   and overridden per key, for every action, in the editor or in `profile.json`.
+- **No deck plugged in? Use it on screen.** `Ctrl+Alt+D` (changeable), or a left click on the tray
+  icon while no deck is plugged in, opens a small window in the bottom right corner with the same keys, buttons and knobs; a
+  click presses them. Press the hotkey again or Esc to close it.
+- **Phone remote.** Turn on *Phone remote* in the editor and open the link it shows on your phone
+  (same Wi-Fi): the deck's pages and keys in the browser, no app to install. Off by default.
+- **Backups and moving to another PC.** *Export…* writes a `.dockhand` file with the profile and
+  every picture it uses; *Import…* reads one back. Set a backup folder (e.g. in OneDrive) and every
+  change is saved there too, keeping the last 30.
+- **Which keys do you use?** Every press is counted; the editor shows the count per key and lists
+  the keys that were never pressed.
 - **Only your code runs.** Tokens live in Windows Credential Manager, every HTTP client has a host
   allowlist, and the only control endpoint is a named pipe that only your user can open.
 
@@ -96,6 +106,9 @@ keeps a copy as `profile.json.bak`.
 {
   "brightness": 70,
   "screen": { "screensaverAfterMinutes": 5, "screensaverImage": "C:\\Pictures\\waves.gif", "screensaverClock": true, "sleepAfterMinutes": 30 },
+  "popup": { "hotkey": "Ctrl+Alt+D", "closeAfterPress": false },
+  "remote": { "enabled": false, "port": 8765 },
+  "backup": { "folder": "C:\\Users\\you\\OneDrive\\Dockhand", "keep": 30 },
   "style": { "preset": "glass", "font": "Segoe UI", "textColor": "#e5e7eb", "background": "#111827" },
   "pages": {
     "main": {
@@ -107,6 +120,11 @@ keeps a copy as `profile.json.bak`.
   }
 }
 ```
+
+`popup` is the on-screen deck: its global `hotkey` and whether it closes after a press. `remote`
+turns the phone remote on (the port must be free; Windows asks once to allow it through the
+firewall, choose *Private networks*). `backup` copies every change to `folder` as a `.dockhand`
+file and keeps the newest `keep`; identical saves are skipped.
 
 `style` sets how keys look; a key's own `style` wins over the deck-wide one, field by field.
 
@@ -160,6 +178,10 @@ Dockhand start                    run in the background and return
 Dockhand edit                     open the editor (same as left-clicking the tray icon)
 Dockhand detect | test            hardware check
 Dockhand ctl status               page, brightness, every key's action, every service's state
+Dockhand popup                    open or close the on-screen deck
+Dockhand profile export <file>    profile + its pictures -> one .dockhand file
+Dockhand profile import <file>    the reverse; the current profile is kept as a .bak first
+Dockhand stats                    presses per key, and keys never pressed
 Dockhand ctl page <name> | next | prev | brightness <n> | sleep | screensaver | wake | reload | quit
 Dockhand secret set toggl         API token -> Windows Credential Manager
 Dockhand copilot-login            one-time GitHub device login for the Copilot quota
@@ -167,7 +189,8 @@ Dockhand toggl projects           project ids and colours to paste into the prof
 Dockhand autostart enable|disable [--all-users]
 ```
 
-Logs: `%LOCALAPPDATA%\Dockhand\logs`. Cached frames: `%LOCALAPPDATA%\Dockhand\frames`.
+Logs: `%LOCALAPPDATA%\Dockhand\logs`. Cached frames: `%LOCALAPPDATA%\Dockhand\frames`. Key press
+counts: `%LOCALAPPDATA%\Dockhand\stats.json`. Imported pictures: `%APPDATA%\Dockhand\assets`.
 
 ## Adding an action
 
@@ -240,6 +263,12 @@ Decisions that shape the code, and why. New ones get added here.
 | **`profile.json` is the single source of truth** | Hand-editable, diffable, reloaded on save; the editor just writes the same file (atomic, with a one-time `.bak` of hand-written files). | A database or hidden settings store. |
 | **Secrets in Windows Credential Manager** | Tokens never end up in the profile or the repo. | Tokens in plugin settings. |
 | **Logo as SVG outlines, small variant for 16–24 px** | Text-free files render the same everywhere; the knob's inner ring disappears at tray size, so the small mark keeps only the D and a thick pointer. | One mark scaled down. |
+| **On-screen deck is the editor app in a small window** (`Dockhand popup`) | It reuses the editor's deck view and the control pipe, so the background process still loads no UI framework. A global hotkey (`RegisterHotKey`) in the tray toggles it; a second launch closes the open one. | A Win32 window drawn by the background process. |
+| **Phone remote: a tiny HTTP server on a socket, one page, polling** | `HttpListener` needs an admin-made URL reservation to listen beyond localhost; a `TcpListener` with a 16 KB request limit doesn't. The page is one self-contained HTML file in the app (no CDN). It polls every 0.7 s and only gets key images that changed. | ASP.NET Core (adds ~20 MB), WebSockets, a phone app. |
+| **Remote is off by default, LAN-only, with a token** | Only private, link-local and loopback addresses get an answer. Every API call needs a random token that lives after the `#` in the link, so it never shows up in a request line or log. It can press keys, so it can do what your keys do: leave it off if you don't use it. | Open port, or a password form. |
+| **Export as a `.dockhand` zip with the pictures inside** | Icon and screensaver paths are swapped for files in the zip, so a profile works on another PC. Import checks the profile first, unpacks into its own folder and refuses paths that climb out of it. Secrets aren't in the profile, so they are never exported. | Copying profile.json and fixing paths by hand. |
+| **Backups are the same `.dockhand` files**, 10 s after a change | A synced folder (OneDrive, Dropbox) then gives an off-PC copy with no sync code in Dockhand. Unchanged saves are skipped by hash; the oldest are pruned. | Our own cloud sync. |
+| **Press counts per page and control**, reset when the action changes | A key that got a new action starts at zero, so "never pressed" means the current action. Saved about once a minute, not on every press. | Counting per action type. |
 | **MSI via InstallKit, per-user, autostart from Task Scheduler** | No admin rights; Task Scheduler starts at logon without the Startup-folder delay. | Startup folder shortcut. |
 
 ## Brand
@@ -257,6 +286,5 @@ tray shows) and the full mark from 32 px up.
 
 - Verified on real hardware (tomorrow): image size, rotation, key-up, keep-alive interval.
 - Audio device switching, OBS/Home Assistant integrations.
-- Stage two: virtual buttons in the tray for when the deck is unplugged. The pieces exist: the
-  runtime runs and renders without a device, and the control pipe already serves key images and
-  takes presses (that is how the editor's test mode works).
+- A QR code for the phone remote link (copy it from the editor for now).
+- Drag and drop to rearrange keys in the on-screen deck.

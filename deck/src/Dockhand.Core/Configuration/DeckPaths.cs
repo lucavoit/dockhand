@@ -15,4 +15,8 @@ public sealed class DeckPaths
     public string ProfilePath { get; }
     public string FramesDirectory => Path.Combine(DataDirectory, "frames");
     public string LogsDirectory => Path.Combine(DataDirectory, "logs");
+    public string StatsPath => Path.Combine(DataDirectory, "stats.json");
+
+    /// <summary>Images and scripts that came with an imported profile.</summary>
+    public string AssetsDirectory => Path.Combine(ConfigDirectory, "assets");
 }

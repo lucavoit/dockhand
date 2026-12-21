@@ -49,8 +49,9 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     private Timer? _saverTimer;
 
     public DeckRuntime(DeviceWatcher watcher, ProfileStore profiles, ActionRegistry registry, ServiceSupervisor supervisor,
-        FrameCache cache, IServiceProvider provider, ILoggerFactory loggers)
+        FrameCache cache, IServiceProvider provider, ILoggerFactory loggers, PressStats? stats = null)
     {
+        Stats = stats ?? new PressStats(null);
         _watcher = watcher;
         _profiles = profiles;
         _registry = registry;
@@ -65,6 +66,9 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     }
 
     public string CurrentPage { get { lock (_gate) return _page; } }
+
+    /// <summary>Press counts per key, for finding keys that are never used.</summary>
+    public PressStats Stats { get; }
     public IReadOnlyList<string> Pages => [.. _profile.Pages.Keys];
     public int Brightness { get; private set; }
     public bool IsAsleep { get; private set; }
@@ -114,6 +118,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             _bindings.Clear();
         }
         await Task.WhenAll(bindings.Select(b => b.DisappearAsync())).WaitAsync(cancellationToken);
+        Stats.Save();
     }
 
     // ---- device ----
@@ -374,6 +379,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         switch (input.Kind)
         {
             case InputKind.Down:
+                Stats.Count(CurrentPage, input.Control, binding.Slot.Action);
                 binding.Enqueue(() => binding.PressAsync(synthesiseUp: model is { SupportsKeyUp: false }));
                 break;
             case InputKind.Up:
@@ -424,8 +430,12 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         Changed();
     }
 
+    private int _idleTicks;
+
     private void CheckIdle()
     {
+        if (++_idleTicks % 4 == 0)
+            Stats.Save(); // about once a minute, and only when something was pressed
         if (IsAsleep)
             return;
         var idle = TimeSpan.FromMilliseconds(Environment.TickCount64 - Interlocked.Read(ref _lastInputTicks));
