@@ -7,7 +7,7 @@
   "Category": "AI Usage",
   "CategoryIcon": "images/plugin",
   "Icon": "images/plugin",
-  "URL": "https://github.com/lucavoit/ajazz-steamdock-plugins",
+  "URL": "https://github.com/lucavoit/dockhand",
   "CodePath": "plugin/index.html",
   "PropertyInspectorPath": "propertyinspector/index.html",
   "OS": [

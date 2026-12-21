@@ -1,0 +1,11 @@
+<Project Sdk="InstallKit.Sdk/1.0.0">
+  <!--
+    dotnet build deck/installer/Dockhand.Installer -c Release -p:Version=0.1.0   (on Windows)
+    → bin/installer/Release/Dockhand.msi
+    Other OSes: add -p:InstallKitBuildOnBuild=false to only compile the installer program.
+  -->
+  <ItemGroup>
+    <InstallerPayload Include="..\..\src\Dockhand.Host\Dockhand.Host.csproj"
+                      PublishProperties="RuntimeIdentifier=win-x64;SelfContained=true;PublishSingleFile=true" />
+  </ItemGroup>
+</Project>

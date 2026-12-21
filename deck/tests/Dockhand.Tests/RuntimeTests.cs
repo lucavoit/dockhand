@@ -1,0 +1,168 @@
+using Dockhand.Core;
+using Dockhand.Core.Actions;
+using Dockhand.Core.Configuration;
+using Dockhand.Core.Rendering;
+using Dockhand.Core.Runtime;
+using Dockhand.Core.Services;
+using Dockhand.Device;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using SkiaSharp;
+
+namespace Dockhand.Tests;
+
+/// <summary>End to end: host + runtime + fake USB device.</summary>
+public sealed class RuntimeTests : IAsyncDisposable
+{
+    private static readonly DeviceModel Model = DeviceModels.Find(0x0300, 0x1003)!; // v2: no key-up
+
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "deck-rt-" + Guid.NewGuid().ToString("N"));
+    private readonly FakeDeviceSource _device = new(Model);
+    private IHost? _host;
+
+    public sealed class GateService : DeckService
+    {
+        private readonly TaskCompletionSource _open = new();
+        public void Open() => _open.TrySetResult();
+        protected override async Task StartAsync(CancellationToken ct)
+        {
+            await _open.Task.WaitAsync(ct);
+            Ready();
+        }
+    }
+
+    public sealed class CounterAction(GateService gate) : DeckAction
+    {
+        public static int Downs, Ups;
+        public GateService Gate { get; } = gate;
+        public override Task OnKeyDownAsync() { Interlocked.Increment(ref Downs); return Task.CompletedTask; }
+        public override Task OnKeyUpAsync() { Interlocked.Increment(ref Ups); return Task.CompletedTask; }
+        public override void RenderPlaceholder(KeyCanvas c) => c.Clear(SKColors.Blue);
+        public override void Render(KeyCanvas c) => c.Clear(SKColors.Red);
+    }
+
+    private const string ProfileJson = """
+        // comments are allowed
+        {
+          "brightness": 33,
+          "pages": {
+            "main": { "keys": [ { "action": "test.counter" }, null, { "action": "does.not.exist" } ] },
+            "second": { "keys": [ null, { "action": "test.counter" } ] }
+          }
+        }
+        """;
+
+    private async Task<IHost> StartAsync()
+    {
+        Directory.CreateDirectory(_root);
+        var profilePath = Path.Combine(_root, "profile.json");
+        if (!File.Exists(profilePath))
+            File.WriteAllText(profilePath, ProfileJson);
+        var builder = Host.CreateApplicationBuilder();
+        builder.Logging.ClearProviders();
+        builder.Services.AddDeckRuntime(new DeckPaths(profilePath, Path.Combine(_root, "data")), _device);
+        builder.Services.AddDeckService<GateService>();
+        builder.Services.AddDeckAction<CounterAction>("test.counter");
+        _host = builder.Build();
+        await _host.StartAsync();
+        return _host;
+    }
+
+    private static bool IsColor(byte[] jpeg, SKColor expected)
+    {
+        using var bitmap = SKBitmap.Decode(jpeg);
+        var c = bitmap.GetPixel(bitmap.Width / 2, bitmap.Height / 2);
+        return Math.Abs(c.Red - expected.Red) < 30 && Math.Abs(c.Green - expected.Green) < 30 && Math.Abs(c.Blue - expected.Blue) < 30;
+    }
+
+    private byte[]? LastFrame(int key) =>
+        _device.Stream?.Frames(Model.PacketSize).LastOrDefault(f => f.Key == key).Jpeg;
+
+    [Fact]
+    public async Task Cached_frames_go_out_first_then_placeholder_then_live_render()
+    {
+        // A frame from "last time" in the cache.
+        var cache = new FrameCache(Path.Combine(_root, "data", "frames"));
+        var cached = KeyRenderer.Render(Model, c => c.Clear(SKColors.Lime));
+        cache.Save(Model, "main", 0, cached);
+
+        var host = await StartAsync();
+        var stream = _device.Stream!;
+
+        // 1. the very first image on key 1 is the cached one
+        await Wait.Until(() => stream.Frames(Model.PacketSize).Any());
+        Assert.Equal(cached, stream.Frames(Model.PacketSize)[0].Jpeg);
+        Assert.Equal(33, stream.Writes[1][11]); // brightness from the profile, right after DIS
+
+        // 2. service not ready yet: placeholder (blue) replaces it
+        await Wait.Until(() => LastFrame(0) is { } f && IsColor(f, SKColors.Blue), because: "placeholder");
+
+        // 3. service ready: live render (red), and it is cached for next time
+        host.Services.GetRequiredService<GateService>().Open();
+        await Wait.Until(() => LastFrame(0) is { } f && IsColor(f, SKColors.Red), because: "live frame");
+        await Wait.Until(() => cache.Load(Model, "main").TryGetValue(0, out var c) && IsColor(c, SKColors.Red), because: "cached live frame");
+
+        // unknown actions show an error frame instead of crashing; empty keys are black
+        await Wait.Until(() => LastFrame(2) is not null && LastFrame(1) is { } f && IsColor(f, SKColors.Black));
+    }
+
+    [Fact]
+    public async Task Unchanged_frames_are_not_resent()
+    {
+        var host = await StartAsync();
+        host.Services.GetRequiredService<GateService>().Open();
+        await Wait.Until(() => LastFrame(0) is { } f && IsColor(f, SKColors.Red));
+        var before = _device.Stream!.Frames(Model.PacketSize).Count(f => f.Key == 0);
+        host.Services.GetRequiredService<DeckRuntime>().RedrawAll();
+        await Task.Delay(300);
+        Assert.Equal(before, _device.Stream!.Frames(Model.PacketSize).Count(f => f.Key == 0));
+    }
+
+    [Fact]
+    public async Task Press_waits_for_service_and_synthesises_key_up_on_v2()
+    {
+        CounterAction.Downs = CounterAction.Ups = 0;
+        var host = await StartAsync();
+        await Wait.Until(() => _device.Stream is not null);
+        _device.Stream!.Press(0x01);
+        await Task.Delay(200);
+        Assert.Equal(0, CounterAction.Downs); // held until the service is ready
+        host.Services.GetRequiredService<GateService>().Open();
+        await Wait.Until(() => CounterAction.Downs == 1 && CounterAction.Ups == 1);
+    }
+
+    [Fact]
+    public async Task Page_switch_and_profile_reload()
+    {
+        var host = await StartAsync();
+        var runtime = host.Services.GetRequiredService<DeckRuntime>();
+        runtime.GoToPage("second");
+        Assert.Equal("second", runtime.CurrentPage);
+        runtime.Back();
+        Assert.Equal("main", runtime.CurrentPage);
+
+        File.WriteAllText(Path.Combine(_root, "profile.json"), ProfileJson.Replace("\"brightness\": 33", "\"brightness\": 80"));
+        await Wait.Until(() => runtime.Brightness == 80, because: "profile reload");
+        await Wait.Until(() => _device.Stream!.Writes.Any(w => w[6] == (byte)'L' && w[11] == 80));
+    }
+
+    [Fact]
+    public async Task Reconnects_after_unplug()
+    {
+        await StartAsync();
+        var first = _device.Stream!;
+        first.Unplug();
+        await Wait.Until(() => _device.Stream != first && _device.Stream!.CountCommand("DIS") >= 1, because: "reconnect");
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_host is not null)
+        {
+            await _host.StopAsync();
+            _host.Dispose();
+        }
+        try { Directory.Delete(_root, recursive: true); } catch (IOException) { }
+    }
+}

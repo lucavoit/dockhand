@@ -1,4 +1,4 @@
-# ajazz-steamdock-plugins
+# Dockhand
 
 > **For research purposes only.** This is a personal, unofficial project. It is not affiliated with,
 > endorsed by or supported by Ajazz, Mirabox, Elgato, GitHub, Anthropic or Toggl. Device protocol

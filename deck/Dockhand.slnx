@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Dockhand.Device/Dockhand.Device.csproj" />
+    <Project Path="src/Dockhand.Core/Dockhand.Core.csproj" />
+    <Project Path="src/Dockhand.Actions/Dockhand.Actions.csproj" />
+    <Project Path="src/Dockhand.Host/Dockhand.Host.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Dockhand.Tests/Dockhand.Tests.csproj" />
+  </Folder>
+</Solution>

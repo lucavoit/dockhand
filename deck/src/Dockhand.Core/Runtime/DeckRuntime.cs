@@ -1,0 +1,655 @@
+using System.Text;
+using System.Text.Json;
+using Dockhand.Core.Actions;
+using Dockhand.Core.Configuration;
+using Dockhand.Core.Rendering;
+using Dockhand.Core.Services;
+using Dockhand.Device;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using SkiaSharp;
+
+namespace Dockhand.Core.Runtime;
+
+/// <summary>
+/// The router: binds the current page's actions to controls, delivers input, renders keys and
+/// uploads only frames that changed. Also implements page switching, brightness and sleep.
+/// </summary>
+public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
+{
+    private static readonly TimeSpan PressWaitLimit = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan FlashDuration = TimeSpan.FromMilliseconds(600);
+    private const int KeysWithoutModel = 6;
+
+    private readonly DeviceWatcher _watcher;
+    private readonly ProfileStore _profiles;
+    private readonly ActionRegistry _registry;
+    private readonly ServiceSupervisor _supervisor;
+    private readonly FrameCache _cache;
+    private readonly IServiceProvider _provider;
+    private readonly ILoggerFactory _loggers;
+    private readonly ILogger _log;
+    private readonly object _gate = new();
+    private readonly Dictionary<Control, Binding> _bindings = new();
+    private readonly Stack<string> _history = new();
+    private readonly Timer _idleTimer;
+    private Profile _profile;
+    private DeckSession? _session;
+    private string _page;
+    private long _lastInputTicks = Environment.TickCount64;
+
+    public DeckRuntime(DeviceWatcher watcher, ProfileStore profiles, ActionRegistry registry, ServiceSupervisor supervisor,
+        FrameCache cache, IServiceProvider provider, ILoggerFactory loggers)
+    {
+        _watcher = watcher;
+        _profiles = profiles;
+        _registry = registry;
+        _supervisor = supervisor;
+        _cache = cache;
+        _provider = provider;
+        _loggers = loggers;
+        _log = loggers.CreateLogger<DeckRuntime>();
+        _profile = profiles.Current;
+        _page = _profile.FirstPage;
+        _idleTimer = new Timer(_ => CheckIdle(), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+    }
+
+    public string CurrentPage { get { lock (_gate) return _page; } }
+    public IReadOnlyList<string> Pages => [.. _profile.Pages.Keys];
+    public int Brightness { get; private set; }
+    public bool IsAsleep { get; private set; }
+
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        Brightness = _profile.Brightness;
+        _watcher.Connected += OnConnected;
+        _watcher.Disconnected += OnDisconnected;
+        _profiles.Changed += OnProfileChanged;
+        foreach (var service in _supervisor.Services)
+            service.StateChanged += OnServiceStateChanged;
+
+        if (_watcher.Current is { } session)
+            OnConnected(session);
+        else
+            ShowPage(_page, pushCached: false);
+        return Task.CompletedTask;
+    }
+
+    public async Task StopAsync(CancellationToken cancellationToken)
+    {
+        _watcher.Connected -= OnConnected;
+        _watcher.Disconnected -= OnDisconnected;
+        _profiles.Changed -= OnProfileChanged;
+        foreach (var service in _supervisor.Services)
+            service.StateChanged -= OnServiceStateChanged;
+        List<Binding> bindings;
+        lock (_gate)
+        {
+            bindings = [.. _bindings.Values];
+            _bindings.Clear();
+        }
+        await Task.WhenAll(bindings.Select(b => b.DisappearAsync())).WaitAsync(cancellationToken);
+    }
+
+    // ---- device ----
+
+    private void OnConnected(DeckSession session)
+    {
+        session.Connection.Input += OnInput;
+        session.Connection.Resumed += () => Resync("resume");
+        lock (_gate)
+        {
+            _session = session;
+            IsAsleep = false;
+            if (_page != session.InitialPage && _profile.Pages.ContainsKey(session.InitialPage) && _bindings.Count == 0)
+                _page = session.InitialPage;
+        }
+        if (session.Connection.Model is { } model && Brightness != _profile.Brightness)
+            session.Connection.SetBrightness(Brightness);
+        ShowPage(_page, pushCached: false); // cached frames were pushed by the watcher already
+    }
+
+    private void OnDisconnected(DeckSession session)
+    {
+        lock (_gate)
+        {
+            if (ReferenceEquals(_session, session))
+                _session = null;
+        }
+    }
+
+    /// <summary>Re-sends everything (after the PC slept, or the screen was woken).</summary>
+    private void Resync(string reason)
+    {
+        var session = _session;
+        if (session is null)
+            return;
+        _log.LogInformation("Re-syncing deck ({Reason})", reason);
+        session.Connection.Wake(Brightness);
+        lock (_gate)
+            session.SentHashes.Clear();
+        foreach (var binding in SnapshotBindings())
+            binding.RequestRedraw();
+        RenderEmptyKeys();
+    }
+
+    /// <summary>Asks every action to draw again; only images that changed are uploaded.</summary>
+    public void RedrawAll()
+    {
+        foreach (var binding in SnapshotBindings())
+            binding.RequestRedraw();
+    }
+
+    // ---- profile & pages ----
+
+    private void OnProfileChanged(Profile profile)
+    {
+        lock (_gate)
+            _profile = profile;
+        if (profile.Brightness != Brightness)
+            SetBrightness(profile.Brightness);
+        var page = profile.Pages.ContainsKey(CurrentPage) ? CurrentPage : profile.FirstPage;
+        ShowPage(page, pushCached: false, onlyChanged: page == CurrentPage);
+    }
+
+    public void GoToPage(string page)
+    {
+        if (!_profile.Pages.ContainsKey(page))
+        {
+            _log.LogWarning("No page named '{Page}'", page);
+            return;
+        }
+        lock (_gate)
+        {
+            if (_page == page)
+                return;
+            _history.Push(_page);
+        }
+        ShowPage(page, pushCached: true);
+    }
+
+    public void NextPage() => StepPage(+1);
+    public void PreviousPage() => StepPage(-1);
+
+    private void StepPage(int step)
+    {
+        var pages = Pages;
+        if (pages.Count == 0)
+            return;
+        var index = Math.Max(0, pages.ToList().FindIndex(p => string.Equals(p, CurrentPage, StringComparison.OrdinalIgnoreCase)));
+        GoToPage(pages[(index + step + pages.Count) % pages.Count]);
+    }
+
+    public void Back()
+    {
+        string? previous;
+        lock (_gate)
+            previous = _history.Count > 0 ? _history.Pop() : null;
+        if (previous is not null)
+            ShowPage(previous, pushCached: true);
+    }
+
+    private void ShowPage(string page, bool pushCached, bool onlyChanged = false)
+    {
+        var definition = _profile.Pages.GetValueOrDefault(page) ?? new Page();
+        var session = _session;
+        var model = session?.Model;
+        List<Binding> removed = [];
+        List<Binding> added = [];
+
+        lock (_gate)
+        {
+            var switching = _page != page;
+            _page = page;
+
+            // Instant page switch: last frames of the new page go out before actions are created.
+            if (pushCached && session is not null)
+            {
+                foreach (var (key, jpeg) in _cache.Load(session.Model, page))
+                {
+                    var hash = FrameCache.Hash(jpeg);
+                    if (session.SentHashes.GetValueOrDefault(key) == hash)
+                        continue;
+                    session.Connection.QueueFrame(key, jpeg);
+                    session.SentHashes[key] = hash;
+                }
+            }
+            if (session is not null && switching)
+                _cache.SaveLastPage(session.Model, page);
+
+            foreach (var control in ControlsOf(model))
+            {
+                var slot = definition.Get(control);
+                _bindings.TryGetValue(control, out var existing);
+                if (onlyChanged && !switching && existing?.Slot?.Fingerprint == slot?.Fingerprint)
+                    continue;
+                if (existing is not null)
+                {
+                    _bindings.Remove(control);
+                    removed.Add(existing);
+                }
+                if (slot is null)
+                    continue;
+                var binding = CreateBinding(control, slot);
+                _bindings[control] = binding;
+                added.Add(binding);
+            }
+        }
+
+        foreach (var binding in removed)
+            _ = binding.DisappearAsync();
+        foreach (var binding in added)
+        {
+            binding.RequestRedraw();
+            binding.Enqueue(() => binding.Action.OnAppearAsync());
+        }
+        RenderEmptyKeys();
+    }
+
+    private static IEnumerable<Control> ControlsOf(DeviceModel? model)
+    {
+        for (var i = 0; i < (model?.DisplayKeys ?? KeysWithoutModel); i++)
+            yield return Control.Key(i);
+        for (var i = 0; i < (model?.Buttons ?? 3); i++)
+            yield return Control.Button(i);
+        for (var i = 0; i < (model?.Knobs ?? 3); i++)
+            yield return Control.Knob(i);
+    }
+
+    private Binding CreateBinding(Control control, Slot slot)
+    {
+        var type = _registry.Find(slot.Action);
+        DeckAction action;
+        try
+        {
+            action = type is null
+                ? new MissingAction($"Unknown action '{slot.Action}'")
+                : (DeckAction)ActivatorUtilities.CreateInstance(_provider, type);
+            action.Title = slot.Title;
+            action.BindSettings(slot.Settings);
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "Could not create {Action} on {Control}", slot.Action, control);
+            action = new MissingAction($"{slot.Action}: {ex.GetBaseException().Message}");
+        }
+
+        var deps = type is null ? [] : Dependencies.ServiceTypes(type)
+            .Select(t => _supervisor.Services.FirstOrDefault(s => s.GetType() == t))
+            .OfType<DeckService>()
+            .ToArray();
+        return new Binding(this, control, slot, action, deps, _loggers.CreateLogger(type ?? typeof(MissingAction)));
+    }
+
+    /// <summary>Keys with nothing on them are drawn black, so stale cached images never linger.</summary>
+    private void RenderEmptyKeys()
+    {
+        var session = _session;
+        if (session is null)
+            return;
+        string page;
+        lock (_gate)
+            page = _page;
+        for (var key = 0; key < session.Model.DisplayKeys; key++)
+        {
+            bool empty;
+            lock (_gate)
+                empty = !_bindings.ContainsKey(Control.Key(key));
+            if (!empty)
+                continue;
+            var jpeg = KeyRenderer.Render(session.Model, c => c.Clear(SKColors.Black));
+            Upload(session, page, key, jpeg, cache: false);
+            _cache.Delete(session.Model, page, key);
+        }
+    }
+
+    // ---- input ----
+
+    private void OnInput(InputEvent input)
+    {
+        Interlocked.Exchange(ref _lastInputTicks, Environment.TickCount64);
+        if (IsAsleep)
+        {
+            if (input.Kind == InputKind.Down)
+                Wake();
+            return; // the press that wakes the deck does nothing else
+        }
+
+        Binding? binding;
+        lock (_gate)
+            _bindings.TryGetValue(input.Control, out binding);
+        if (binding is null)
+            return;
+
+        var model = _session?.Model;
+        switch (input.Kind)
+        {
+            case InputKind.Down:
+                binding.Enqueue(() => binding.PressAsync(synthesiseUp: model is { SupportsKeyUp: false }));
+                break;
+            case InputKind.Up:
+                binding.Enqueue(() => binding.Action.OnKeyUpAsync());
+                break;
+            case InputKind.Turn:
+                if (binding.DependenciesReady)
+                    binding.Enqueue(() => binding.Action.OnTurnAsync(input.Delta));
+                break;
+        }
+    }
+
+    public async Task PressAsync(string actionId, JsonElement? settings, CancellationToken cancellationToken = default)
+    {
+        var type = _registry.Find(actionId) ?? throw new InvalidOperationException($"Unknown action '{actionId}'");
+        var action = (DeckAction)ActivatorUtilities.CreateInstance(_provider, type);
+        action.BindSettings(settings);
+        action.Host = new DetachedHost(this, _loggers.CreateLogger(type));
+        var deps = Dependencies.ServiceTypes(type).Select(t => _supervisor.Services.First(s => s.GetType() == t));
+        await Task.WhenAll(deps.Select(d => d.EnsureStartedAsync())).WaitAsync(PressWaitLimit, cancellationToken);
+        await action.OnKeyDownAsync();
+        await action.OnKeyUpAsync();
+    }
+
+    // ---- brightness & sleep ----
+
+    public void SetBrightness(int percent)
+    {
+        Brightness = Math.Clamp(percent, 0, 100);
+        _session?.Connection.SetBrightness(Brightness);
+    }
+
+    public void Sleep()
+    {
+        IsAsleep = true;
+        _session?.Connection.Sleep();
+    }
+
+    public void Wake()
+    {
+        if (!IsAsleep)
+            return;
+        IsAsleep = false;
+        Resync("wake");
+    }
+
+    private void CheckIdle()
+    {
+        var minutes = _profile.SleepAfterMinutes;
+        if (minutes <= 0 || IsAsleep)
+            return;
+        if (TimeSpan.FromMilliseconds(Environment.TickCount64 - Interlocked.Read(ref _lastInputTicks)) > TimeSpan.FromMinutes(minutes))
+            Sleep();
+    }
+
+    // ---- services ----
+
+    private void OnServiceStateChanged(DeckService service)
+    {
+        foreach (var binding in SnapshotBindings().Where(b => b.Dependencies.Contains(service)))
+            binding.RequestRedraw();
+    }
+
+    // ---- rendering ----
+
+    private void Render(Binding binding)
+    {
+        var session = _session;
+        var control = binding.Control;
+        if (session is null || !control.HasDisplay || control.Index >= session.Model.DisplayKeys)
+            return;
+        lock (_gate)
+        {
+            if (!_bindings.TryGetValue(control, out var current) || !ReferenceEquals(current, binding))
+                return; // replaced meanwhile
+        }
+
+        // One render at a time per key, so a slow stale render can never overwrite a newer one.
+        lock (binding.RenderGate)
+            RenderLocked(session, binding, control);
+    }
+
+    private void RenderLocked(DeckSession session, Binding binding, Control control)
+    {
+        var live = binding.DependenciesReady;
+        byte[] jpeg;
+        try
+        {
+            jpeg = KeyRenderer.Render(session.Model, canvas =>
+            {
+                if (live)
+                    binding.Action.Render(canvas);
+                else
+                    binding.Action.RenderPlaceholder(canvas);
+                DrawStatus(canvas, binding, live);
+            });
+        }
+        catch (Exception ex)
+        {
+            binding.Log.LogError(ex, "Render failed on {Control}", control);
+            jpeg = KeyRenderer.Render(session.Model, c => ErrorFrame(c, ex.GetBaseException().Message));
+            live = false;
+        }
+        Upload(session, CurrentPage, control.Index, jpeg, cache: live && binding.Flash is null);
+    }
+
+    private void Upload(DeckSession session, string page, int key, byte[] jpeg, bool cache)
+    {
+        var hash = FrameCache.Hash(jpeg);
+        lock (_gate)
+        {
+            if (session.SentHashes.GetValueOrDefault(key) == hash)
+                return;
+            session.SentHashes[key] = hash;
+        }
+        session.Connection.QueueFrame(key, jpeg);
+        if (cache)
+        {
+            try { _cache.Save(session.Model, page, key, jpeg); }
+            catch (IOException ex) { _log.LogDebug("Frame cache write failed: {Message}", ex.Message); }
+        }
+    }
+
+    private static void DrawStatus(KeyCanvas canvas, Binding binding, bool live)
+    {
+        if (binding.Flash is { } success)
+        {
+            canvas.RoundRectOutline(4, 4, 136, 136, 14, 8, success ? Theme.Ok : Theme.Error);
+            return;
+        }
+        if (live)
+            return;
+        var unhealthy = binding.Dependencies.Any(d => d.State == ServiceState.Unhealthy);
+        canvas.Circle(128, 16, 9, unhealthy ? Theme.Error : Theme.Warn);
+    }
+
+    private static void ErrorFrame(KeyCanvas canvas, string message)
+    {
+        canvas.Clear(Theme.Background);
+        canvas.Text("ERROR", KeyCanvas.Center, 50, 26, Theme.Error, FontWeight.Bold);
+        canvas.TextBlock(message, 80, 15, Theme.Text, 3, 17);
+    }
+
+    private List<Binding> SnapshotBindings()
+    {
+        lock (_gate)
+            return [.. _bindings.Values];
+    }
+
+    /// <summary>One line per control and service, for <c>Dockhand ctl status</c>.</summary>
+    public string Describe()
+    {
+        var sb = new StringBuilder();
+        var session = _session;
+        sb.AppendLine(session is null ? "Device: not connected" : $"Device: {session.Model}");
+        sb.AppendLine($"Page: {CurrentPage}   Brightness: {Brightness}%   Asleep: {IsAsleep}");
+        foreach (var binding in SnapshotBindings().OrderBy(b => b.Control.Type).ThenBy(b => b.Control.Index))
+            sb.AppendLine($"  {binding.Control,-8} {binding.Slot.Action}{(binding.DependenciesReady ? "" : "  (waiting for services)")}");
+        sb.AppendLine("Services:");
+        foreach (var service in _supervisor.Services)
+            sb.AppendLine($"  {service.Name,-24} {service.State}{(service.StatusMessage is { } m ? "  " + m : "")}");
+        return sb.ToString();
+    }
+
+    public void Dispose() => _idleTimer.Dispose();
+
+    // ---- per-control state ----
+
+    private sealed class Binding : IActionHost
+    {
+        private readonly DeckRuntime _runtime;
+        private readonly object _gate = new();
+        private readonly List<Timer> _timers = [];
+        private Task _tail = Task.CompletedTask;
+        private int _redrawQueued;
+        private Timer? _flashTimer;
+        private bool _gone;
+
+        public Binding(DeckRuntime runtime, Control control, Slot slot, DeckAction action, DeckService[] dependencies, ILogger log)
+        {
+            _runtime = runtime;
+            Control = control;
+            Slot = slot;
+            Action = action;
+            Dependencies = dependencies;
+            Log = log;
+            action.Host = this;
+            foreach (var dep in dependencies.Where(d => !d.StartOnFirstUse))
+                _ = dep.EnsureStartedAsync();
+        }
+
+        public Control Control { get; }
+        public Slot Slot { get; }
+        public DeckAction Action { get; }
+        public DeckService[] Dependencies { get; }
+        public ILogger Log { get; }
+        public IDeckController Deck => _runtime;
+        public bool? Flash { get; private set; }
+        public object RenderGate { get; } = new();
+        public bool DependenciesReady => Dependencies.All(d => d.IsReady);
+
+        /// <summary>Runs action callbacks one at a time, in order, off the USB reader thread.</summary>
+        public void Enqueue(Func<Task> work)
+        {
+            lock (_gate)
+            {
+                if (_gone)
+                    return;
+                _tail = _tail.ContinueWith(async _ =>
+                {
+                    try
+                    {
+                        await work();
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.LogError(ex, "{Action} on {Control} failed", Action.GetType().Name, Control);
+                        ((IActionHost)this).Flash(success: false);
+                    }
+                }, TaskScheduler.Default).Unwrap();
+            }
+        }
+
+        public async Task PressAsync(bool synthesiseUp)
+        {
+            if (!DependenciesReady)
+            {
+                var ready = Task.WhenAll(Dependencies.Select(d => d.EnsureStartedAsync()));
+                if (Action.WhenNotReady == PressPolicy.Reject)
+                {
+                    ((IActionHost)this).Flash(success: false);
+                    return;
+                }
+                try
+                {
+                    await ready.WaitAsync(PressWaitLimit);
+                }
+                catch (TimeoutException)
+                {
+                    Log.LogWarning("{Control}: services not ready after {Seconds}s, press dropped", Control, PressWaitLimit.TotalSeconds);
+                    ((IActionHost)this).Flash(success: false);
+                    return;
+                }
+            }
+            await Action.OnKeyDownAsync();
+            if (synthesiseUp)
+                await Action.OnKeyUpAsync();
+        }
+
+        public void RequestRedraw()
+        {
+            if (Interlocked.Exchange(ref _redrawQueued, 1) == 1)
+                return;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                Interlocked.Exchange(ref _redrawQueued, 0);
+                if (!_gone)
+                    _runtime.Render(this);
+            });
+        }
+
+        void IActionHost.Redraw() => RequestRedraw();
+
+        void IActionHost.RedrawEvery(TimeSpan interval)
+        {
+            lock (_gate)
+            {
+                if (!_gone)
+                    _timers.Add(new Timer(_ => RequestRedraw(), null, interval, interval));
+            }
+        }
+
+        void IActionHost.Flash(bool success)
+        {
+            Flash = success;
+            RequestRedraw();
+            _flashTimer?.Dispose();
+            _flashTimer = new Timer(_ =>
+            {
+                Flash = null;
+                RequestRedraw();
+            }, null, FlashDuration, Timeout.InfiniteTimeSpan);
+        }
+
+        public async Task DisappearAsync()
+        {
+            Task tail;
+            lock (_gate)
+            {
+                if (_gone)
+                    return;
+                _gone = true;
+                foreach (var timer in _timers)
+                    timer.Dispose();
+                _timers.Clear();
+                _flashTimer?.Dispose();
+                tail = _tail;
+            }
+            try
+            {
+                await tail;
+                await Action.OnDisappearAsync();
+            }
+            catch (Exception ex)
+            {
+                Log.LogWarning(ex, "{Action} on {Control} failed to clean up", Action.GetType().Name, Control);
+            }
+            (Action as IDisposable)?.Dispose();
+        }
+    }
+
+    private sealed class DetachedHost(DeckRuntime runtime, ILogger log) : IActionHost
+    {
+        public Control Control => default;
+        public IDeckController Deck => runtime;
+        public ILogger Log => log;
+        public void Redraw() { }
+        public void RedrawEvery(TimeSpan interval) { }
+        public void Flash(bool success) { }
+    }
+
+    /// <summary>Stands in for an action id that is not registered or failed to construct.</summary>
+    private sealed class MissingAction(string message) : DeckAction
+    {
+        public override void RenderPlaceholder(KeyCanvas canvas) => ErrorFrame(canvas, message);
+    }
+}
