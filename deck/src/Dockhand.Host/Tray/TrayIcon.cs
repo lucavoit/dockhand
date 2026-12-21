@@ -1,0 +1,327 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using Dockhand.Core.Configuration;
+using Dockhand.Core.Runtime;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+
+namespace Dockhand.Host.Tray;
+
+/// <summary>
+/// The notification-area icon, written against plain Win32 so the always-running process loads
+/// no UI framework. Left click opens the editor; right click shows status, pages and quit.
+/// Runs its own message loop on a background thread.
+/// </summary>
+[SupportedOSPlatform("windows")]
+public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, IHostApplicationLifetime lifetime, ILogger<TrayIcon> log) : IHostedService
+{
+    private const int CallbackMessage = WmApp + 1;
+    private const int UpdateMessage = WmApp + 2;
+    private const int CmdOpenEditor = 1, CmdScreen = 2, CmdProfileFolder = 3, CmdLogs = 4, CmdQuit = 5, CmdPageBase = 100;
+
+    private Thread? _thread;
+    private IntPtr _hwnd;
+    private IntPtr _icon;
+    private int _taskbarCreated;
+    private WndProc? _proc; // keeps the delegate alive for the native callback
+    private readonly ManualResetEventSlim _ready = new();
+
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        _thread = new Thread(Loop) { IsBackground = true, Name = "Tray" };
+        _thread.SetApartmentState(ApartmentState.STA);
+        _thread.Start();
+        _ready.Wait(TimeSpan.FromSeconds(5), cancellationToken);
+        runtime.StateChanged += OnStateChanged;
+        return Task.CompletedTask;
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken)
+    {
+        runtime.StateChanged -= OnStateChanged;
+        if (_hwnd != IntPtr.Zero)
+            PostMessageW(_hwnd, WmClose, IntPtr.Zero, IntPtr.Zero);
+        _thread?.Join(TimeSpan.FromSeconds(2));
+        return Task.CompletedTask;
+    }
+
+    private void OnStateChanged()
+    {
+        if (_hwnd != IntPtr.Zero)
+            PostMessageW(_hwnd, UpdateMessage, IntPtr.Zero, IntPtr.Zero);
+    }
+
+    private void Loop()
+    {
+        try
+        {
+            _proc = WindowProc;
+            var instance = GetModuleHandleW(null);
+            var wc = new WndClassEx
+            {
+                cbSize = Marshal.SizeOf<WndClassEx>(),
+                lpfnWndProc = Marshal.GetFunctionPointerForDelegate(_proc),
+                hInstance = instance,
+                lpszClassName = "Dockhand.Tray",
+            };
+            RegisterClassExW(ref wc);
+            _taskbarCreated = RegisterWindowMessageW("TaskbarCreated");
+            _hwnd = CreateWindowExW(0, wc.lpszClassName, "Dockhand", 0, 0, 0, 0, 0, HwndMessage, IntPtr.Zero, instance, IntPtr.Zero);
+            _icon = LoadAppIcon();
+            AddIcon();
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Tray icon unavailable");
+            return;
+        }
+        finally
+        {
+            _ready.Set();
+        }
+
+        while (GetMessageW(out var msg, IntPtr.Zero, 0, 0) > 0)
+        {
+            TranslateMessage(ref msg);
+            DispatchMessageW(ref msg);
+        }
+    }
+
+    private static IntPtr LoadAppIcon()
+    {
+        if (Environment.ProcessPath is { } exe && ExtractIconExW(exe, 0, IntPtr.Zero, out var small, 1) > 0 && small != IntPtr.Zero)
+            return small;
+        return LoadIconW(IntPtr.Zero, (IntPtr)32512); // IDI_APPLICATION
+    }
+
+    private IntPtr WindowProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam)
+    {
+        try
+        {
+            if (msg == CallbackMessage)
+            {
+                switch ((int)(lParam.ToInt64() & 0xFFFF))
+                {
+                    case NinSelect:
+                    case NinKeySelect:
+                        OpenEditor();
+                        break;
+                    case WmContextMenu:
+                        ShowMenu();
+                        break;
+                }
+                return IntPtr.Zero;
+            }
+            if (msg == UpdateMessage)
+            {
+                Notify(NimModify);
+                return IntPtr.Zero;
+            }
+            if (msg == _taskbarCreated && _taskbarCreated != 0)
+            {
+                AddIcon(); // Explorer restarted
+                return IntPtr.Zero;
+            }
+            if (msg == WmDestroy)
+            {
+                Notify(NimDelete);
+                PostQuitMessage(0);
+                return IntPtr.Zero;
+            }
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Tray action failed");
+        }
+        return DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+
+    private void AddIcon()
+    {
+        Notify(NimAdd);
+        var data = Data();
+        data.uVersion = NotifyIconVersion4;
+        Shell_NotifyIconW(NimSetVersion, ref data);
+    }
+
+    private void Notify(int message)
+    {
+        var data = Data();
+        Shell_NotifyIconW(message, ref data);
+    }
+
+    private NotifyIconData Data() => new()
+    {
+        cbSize = Marshal.SizeOf<NotifyIconData>(),
+        hWnd = _hwnd,
+        uID = 1,
+        uFlags = NifMessage | NifIcon | NifTip | NifShowTip,
+        uCallbackMessage = CallbackMessage,
+        hIcon = _icon,
+        szTip = Tooltip(),
+        szInfo = "",
+        szInfoTitle = "",
+    };
+
+    internal string Tooltip()
+    {
+        var device = runtime.Model?.Name ?? "no deck (virtual only)";
+        var text = $"Dockhand · {device} · {runtime.CurrentPage}{(runtime.IsAsleep ? " · screen off" : "")}";
+        return text.Length > 127 ? text[..127] : text;
+    }
+
+    private void ShowMenu()
+    {
+        var menu = CreatePopupMenu();
+        var pages = CreatePopupMenu();
+        try
+        {
+            AppendMenuW(menu, MfString | MfGrayed, 0, runtime.Model is { } m ? $"{m.Name} connected" : "No deck connected");
+            AppendMenuW(menu, MfSeparator, 0, null);
+            AppendMenuW(menu, MfString, CmdOpenEditor, "Open editor");
+            var list = runtime.Pages;
+            for (var i = 0; i < list.Count; i++)
+                AppendMenuW(pages, MfString | (list[i] == runtime.CurrentPage ? MfChecked : 0), CmdPageBase + i, list[i]);
+            AppendMenuW(menu, MfPopup | (list.Count == 0 ? MfGrayed : 0), (int)pages, "Page");
+            AppendMenuW(menu, MfString | (runtime.IsAsleep ? MfChecked : 0), CmdScreen, "Screen off");
+            AppendMenuW(menu, MfSeparator, 0, null);
+            AppendMenuW(menu, MfString, CmdProfileFolder, "Open profile folder");
+            AppendMenuW(menu, MfString, CmdLogs, "Open logs");
+            AppendMenuW(menu, MfSeparator, 0, null);
+            AppendMenuW(menu, MfString, CmdQuit, "Quit Dockhand");
+            SetMenuDefaultItem(menu, CmdOpenEditor, 0);
+
+            GetCursorPos(out var pt);
+            SetForegroundWindow(_hwnd); // otherwise the menu does not close when clicking elsewhere
+            var cmd = TrackPopupMenuEx(menu, TpmReturnCmd | TpmRightButton, pt.X, pt.Y, _hwnd, IntPtr.Zero);
+            PostMessageW(_hwnd, 0, IntPtr.Zero, IntPtr.Zero);
+            Run(cmd, list);
+        }
+        finally
+        {
+            DestroyMenu(menu); // also destroys the submenu
+        }
+    }
+
+    private void Run(int cmd, IReadOnlyList<string> pages)
+    {
+        switch (cmd)
+        {
+            case CmdOpenEditor:
+                OpenEditor();
+                break;
+            case CmdScreen:
+                if (runtime.IsAsleep) runtime.Wake(); else runtime.Sleep();
+                break;
+            case CmdProfileFolder:
+                Shell(paths.ConfigDirectory);
+                break;
+            case CmdLogs:
+                Shell(paths.LogsDirectory);
+                break;
+            case CmdQuit:
+                lifetime.StopApplication();
+                break;
+            case >= CmdPageBase when cmd - CmdPageBase < pages.Count:
+                runtime.GoToPage(pages[cmd - CmdPageBase]);
+                break;
+        }
+    }
+
+    private static void OpenEditor()
+    {
+        if (Environment.ProcessPath is { } exe)
+            Process.Start(new ProcessStartInfo(exe, "edit") { UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory })?.Dispose();
+    }
+
+    private static void Shell(string path)
+    {
+        Directory.CreateDirectory(path);
+        Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
+    }
+
+    // ---- Win32 ----
+
+    private const int WmApp = 0x8000, WmClose = 0x0010, WmDestroy = 0x0002, WmContextMenu = 0x007B;
+    private const int NinSelect = 0x0400, NinKeySelect = 0x0401;
+    private const int NimAdd = 0, NimModify = 1, NimDelete = 2, NimSetVersion = 4, NotifyIconVersion4 = 4;
+    private const int NifMessage = 0x1, NifIcon = 0x2, NifTip = 0x4, NifShowTip = 0x80;
+    private const int MfString = 0x0, MfGrayed = 0x1, MfChecked = 0x8, MfPopup = 0x10, MfSeparator = 0x800;
+    private const int TpmReturnCmd = 0x100, TpmRightButton = 0x2;
+    private static readonly IntPtr HwndMessage = new(-3);
+
+    private delegate IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct WndClassEx
+    {
+        public int cbSize;
+        public int style;
+        public IntPtr lpfnWndProc;
+        public int cbClsExtra;
+        public int cbWndExtra;
+        public IntPtr hInstance;
+        public IntPtr hIcon;
+        public IntPtr hCursor;
+        public IntPtr hbrBackground;
+        public string? lpszMenuName;
+        public string lpszClassName;
+        public IntPtr hIconSm;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct NotifyIconData
+    {
+        public int cbSize;
+        public IntPtr hWnd;
+        public int uID;
+        public int uFlags;
+        public int uCallbackMessage;
+        public IntPtr hIcon;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string szTip;
+        public int dwState;
+        public int dwStateMask;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string szInfo;
+        public int uVersion;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string szInfoTitle;
+        public int dwInfoFlags;
+        public Guid guidItem;
+        public IntPtr hBalloonIcon;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Point { public int X, Y; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Msg
+    {
+        public IntPtr hwnd;
+        public int message;
+        public IntPtr wParam;
+        public IntPtr lParam;
+        public int time;
+        public Point pt;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern ushort RegisterClassExW(ref WndClassEx wc);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int RegisterWindowMessageW(string name);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr CreateWindowExW(int exStyle, string cls, string name, int style, int x, int y, int w, int h, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
+    [DllImport("user32.dll")] private static extern IntPtr DefWindowProcW(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern int GetMessageW(out Msg msg, IntPtr hwnd, int min, int max);
+    [DllImport("user32.dll")] private static extern bool TranslateMessage(ref Msg msg);
+    [DllImport("user32.dll")] private static extern IntPtr DispatchMessageW(ref Msg msg);
+    [DllImport("user32.dll")] private static extern bool PostMessageW(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern void PostQuitMessage(int code);
+    [DllImport("user32.dll")] private static extern IntPtr CreatePopupMenu();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool AppendMenuW(IntPtr menu, int flags, nint id, string? text);
+    [DllImport("user32.dll")] private static extern bool SetMenuDefaultItem(IntPtr menu, int item, int byPosition);
+    [DllImport("user32.dll")] private static extern int TrackPopupMenuEx(IntPtr menu, int flags, int x, int y, IntPtr hwnd, IntPtr tpm);
+    [DllImport("user32.dll")] private static extern bool DestroyMenu(IntPtr menu);
+    [DllImport("user32.dll")] private static extern bool GetCursorPos(out Point point);
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern IntPtr LoadIconW(IntPtr instance, IntPtr name);
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern int ExtractIconExW(string file, int index, IntPtr large, out IntPtr small, int count);
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern bool Shell_NotifyIconW(int message, ref NotifyIconData data);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandleW(string? name);
+}

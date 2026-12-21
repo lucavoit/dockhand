@@ -101,7 +101,7 @@ Everything runs in **one per-user process** built on the .NET Generic Host. It i
 | **Services** | Long-lived background parts that actions depend on (usage reader, Toggl client, OBS connection, …). See §5. |
 | **Renderer** | SkiaSharp. Draws title, icon, colours and progress bars straight at device size (60×60 or 64×64), applies the variant's rotation, encodes JPEG. Skips unchanged frames by content hash. |
 | **Config** | `profile.json` (layout + per-key settings) is watched; saving it applies live. Secrets are referenced by name and stored in Windows Credential Manager. |
-| **Control endpoint** | A named pipe that only your user can open, for the `deckctl` CLI and a possible settings UI later. |
+| **Control endpoint** | A named pipe that only your user can open, for `Dockhand ctl` and the editor (live key images, simulated presses, page and brightness). |
 
 ## 5. Services that must start before actions
 
@@ -202,7 +202,7 @@ Dockhand/
   profile.json
 ```
 
-Adding an action is one file: a settings record, a class deriving from `DeckAction<TSettings>`, and one `AddDeckAction<T>("id")` line. Settings are edited in `profile.json` (with a generated JSON schema for autocomplete in VS Code/Rider). A small local settings UI can come later as a Blazor page that talks to the named pipe; it is not needed to use the deck.
+Adding an action is one file: a settings record, a class deriving from `DeckAction<TSettings>`, and one `AddDeckAction<T>("id")` line. Settings are edited in `profile.json` (with a generated JSON schema for autocomplete in VS Code/Rider). The editor (`Dockhand edit`, an Avalonia window in its own process) builds each action's form from its settings class and writes `profile.json`; the running deck reloads it. The deck process itself never loads the UI framework, and its tray icon is plain Win32.
 
 For development, a **virtual deck** window (WPF or a console preview) shows the six keys and three knobs, so actions can be built and tested without the hardware.
 

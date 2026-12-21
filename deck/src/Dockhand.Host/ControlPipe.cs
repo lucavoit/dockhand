@@ -1,32 +1,33 @@
 using System.IO.Pipes;
+using System.Text.Json;
 using Dockhand.Core.Configuration;
+using Dockhand.Core.Remote;
 using Dockhand.Core.Runtime;
+using Dockhand.Device;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace Dockhand.Host;
 
 /// <summary>
-/// Local control endpoint for "Dockhand ctl …". A named pipe only your user can open
-/// (PipeOptions.CurrentUserOnly); no network port.
+/// Local control endpoint for "Dockhand ctl …" and the editor. A named pipe only your user can
+/// open (PipeOptions.CurrentUserOnly); no network port. See <see cref="DeckProtocol"/>.
 /// </summary>
 public sealed class ControlPipe(DeckRuntime runtime, ProfileStore profiles, IHostApplicationLifetime lifetime, ILogger<ControlPipe> log) : BackgroundService
 {
-    public const string PipeName = "Dockhand.Control";
-
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
         {
+            NamedPipeServerStream? pipe = null;
             try
             {
-                await using var pipe = new NamedPipeServerStream(PipeName, PipeDirection.InOut, 1,
+                pipe = new NamedPipeServerStream(DeckProtocol.PipeName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances,
                     PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 await pipe.WaitForConnectionAsync(stoppingToken);
-                using var reader = new StreamReader(pipe, leaveOpen: true);
-                await using var writer = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };
-                var line = await reader.ReadLineAsync(stoppingToken);
-                await writer.WriteAsync(Handle(line ?? ""));
+                var connected = pipe;
+                pipe = null;
+                _ = Task.Run(() => ServeAsync(connected, stoppingToken), stoppingToken);
             }
             catch (OperationCanceledException)
             {
@@ -37,6 +38,93 @@ public sealed class ControlPipe(DeckRuntime runtime, ProfileStore profiles, IHos
                 log.LogWarning(ex, "Control pipe error");
                 await Task.Delay(500, stoppingToken);
             }
+            finally
+            {
+                if (pipe is not null)
+                    await pipe.DisposeAsync();
+            }
+        }
+    }
+
+    private async Task ServeAsync(NamedPipeServerStream pipe, CancellationToken ct)
+    {
+        await using var _ = pipe;
+        try
+        {
+            using var reader = new StreamReader(pipe, leaveOpen: true);
+            await using var writer = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true, NewLine = "\n" };
+            while (await reader.ReadLineAsync(ct) is { } line)
+            {
+                if (!line.TrimStart().StartsWith('{'))
+                {
+                    await writer.WriteAsync(Handle(line)); // ctl: one command per connection
+                    return;
+                }
+                await writer.WriteLineAsync(HandleJson(line));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException)
+        {
+        }
+    }
+
+    internal string HandleJson(string line)
+    {
+        DeckReply reply;
+        try
+        {
+            var request = JsonSerializer.Deserialize<DeckRequest>(line, DeckProtocol.Json) ?? throw new JsonException("Empty request");
+            reply = Execute(request);
+        }
+        catch (Exception ex)
+        {
+            reply = new DeckReply(false, ex.Message);
+        }
+        return JsonSerializer.Serialize(reply, DeckProtocol.Json);
+    }
+
+    private DeckReply Execute(DeckRequest r)
+    {
+        switch (r.Cmd)
+        {
+            case "snapshot":
+                return new DeckReply(true, Snapshot: runtime.Snapshot(r.Since ?? -1));
+            case "input":
+                var type = r.Control switch
+                {
+                    "key" => ControlType.Key,
+                    "button" => ControlType.Button,
+                    "knob" => ControlType.Knob,
+                    _ => throw new ArgumentException($"Unknown control '{r.Control}'"),
+                };
+                var control = new Control(type, r.Index ?? 0);
+                switch (r.Kind)
+                {
+                    case "press":
+                        runtime.Simulate(new InputEvent(control, InputKind.Down));
+                        runtime.Simulate(new InputEvent(control, InputKind.Up));
+                        break;
+                    case "down":
+                        runtime.Simulate(new InputEvent(control, InputKind.Down));
+                        break;
+                    case "up":
+                        runtime.Simulate(new InputEvent(control, InputKind.Up));
+                        break;
+                    case "turn":
+                        runtime.Simulate(new InputEvent(control, InputKind.Turn, r.Delta ?? 1));
+                        break;
+                    default:
+                        throw new ArgumentException($"Unknown input kind '{r.Kind}'");
+                }
+                return new DeckReply(true);
+            case "page":
+                runtime.GoToPage(r.Name ?? "");
+                return new DeckReply(true);
+            case "brightness":
+                runtime.SetBrightness(r.Value ?? runtime.Brightness);
+                return new DeckReply(true);
+            default:
+                throw new ArgumentException($"Unknown command '{r.Cmd}'");
         }
     }
 
@@ -79,7 +167,7 @@ public sealed class ControlPipe(DeckRuntime runtime, ProfileStore profiles, IHos
 
     public static async Task<int> SendAsync(string command)
     {
-        await using var pipe = new NamedPipeClientStream(".", PipeName, PipeDirection.InOut, PipeOptions.CurrentUserOnly);
+        await using var pipe = new NamedPipeClientStream(".", DeckProtocol.PipeName, PipeDirection.InOut, PipeOptions.CurrentUserOnly);
         try
         {
             await pipe.ConnectAsync(2000);

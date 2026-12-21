@@ -38,6 +38,10 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     private DeckSession? _session;
     private string _page;
     private long _lastInputTicks = Environment.TickCount64;
+    private readonly Dictionary<int, byte[]?> _previews = new();
+    private long _version;
+    private long _previewLeaseUntil;
+    private static readonly TimeSpan PreviewLease = TimeSpan.FromSeconds(5);
 
     public DeckRuntime(DeviceWatcher watcher, ProfileStore profiles, ActionRegistry registry, ServiceSupervisor supervisor,
         FrameCache cache, IServiceProvider provider, ILoggerFactory loggers)
@@ -59,6 +63,18 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     public IReadOnlyList<string> Pages => [.. _profile.Pages.Keys];
     public int Brightness { get; private set; }
     public bool IsAsleep { get; private set; }
+
+    /// <summary>The connected model, or null while no deck is plugged in (the virtual deck still runs).</summary>
+    public DeviceModel? Model => _session?.Model;
+
+    /// <summary>Raised when the page, device, brightness or sleep state changes (tray, editor).</summary>
+    public event Action? StateChanged;
+
+    private void Changed()
+    {
+        Interlocked.Increment(ref _version);
+        StateChanged?.Invoke();
+    }
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
@@ -108,6 +124,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         if (session.Connection.Model is { } model && Brightness != _profile.Brightness)
             session.Connection.SetBrightness(Brightness);
         ShowPage(_page, pushCached: false); // cached frames were pushed by the watcher already
+        Changed();
     }
 
     private void OnDisconnected(DeckSession session)
@@ -117,6 +134,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             if (ReferenceEquals(_session, session))
                 _session = null;
         }
+        Changed();
     }
 
     /// <summary>Re-sends everything (after the PC slept, or the screen was woken).</summary>
@@ -128,7 +146,10 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         _log.LogInformation("Re-syncing deck ({Reason})", reason);
         session.Connection.Wake(Brightness);
         lock (_gate)
+        {
             session.SentHashes.Clear();
+            session.CachedKeys.Clear();
+        }
         foreach (var binding in SnapshotBindings())
             binding.RequestRedraw();
         RenderEmptyKeys();
@@ -213,6 +234,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
                         continue;
                     session.Connection.QueueFrame(key, jpeg);
                     session.SentHashes[key] = hash;
+                    session.CachedKeys.Add(key);
                 }
             }
             if (session is not null && switching)
@@ -239,6 +261,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
 
         foreach (var binding in removed)
             _ = binding.DisappearAsync();
+        Changed();
         foreach (var binding in added)
         {
             binding.RequestRedraw();
@@ -286,17 +309,18 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     private void RenderEmptyKeys()
     {
         var session = _session;
-        if (session is null)
-            return;
         string page;
         lock (_gate)
             page = _page;
-        for (var key = 0; key < session.Model.DisplayKeys; key++)
+        for (var key = 0; key < (session?.Model.DisplayKeys ?? KeysWithoutModel); key++)
         {
             bool empty;
             lock (_gate)
                 empty = !_bindings.ContainsKey(Control.Key(key));
             if (!empty)
+                continue;
+            SetPreview(key, null);
+            if (session is null)
                 continue;
             var jpeg = KeyRenderer.Render(session.Model, c => c.Clear(SKColors.Black));
             Upload(session, page, key, jpeg, cache: false);
@@ -356,12 +380,14 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     {
         Brightness = Math.Clamp(percent, 0, 100);
         _session?.Connection.SetBrightness(Brightness);
+        Changed();
     }
 
     public void Sleep()
     {
         IsAsleep = true;
         _session?.Connection.Sleep();
+        Changed();
     }
 
     public void Wake()
@@ -370,6 +396,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             return;
         IsAsleep = false;
         Resync("wake");
+        Changed();
     }
 
     private void CheckIdle()
@@ -395,7 +422,8 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     {
         var session = _session;
         var control = binding.Control;
-        if (session is null || !control.HasDisplay || control.Index >= session.Model.DisplayKeys)
+        var preview = PreviewActive;
+        if (!control.HasDisplay || control.Index >= (session?.Model.DisplayKeys ?? KeysWithoutModel) || (session is null && !preview))
             return;
         lock (_gate)
         {
@@ -405,38 +433,100 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
 
         // One render at a time per key, so a slow stale render can never overwrite a newer one.
         lock (binding.RenderGate)
-            RenderLocked(session, binding, control);
+            RenderLocked(session, binding, control, preview);
     }
 
-    private void RenderLocked(DeckSession session, Binding binding, Control control)
+    private void RenderLocked(DeckSession? session, Binding binding, Control control, bool preview)
     {
         var live = binding.DependenciesReady;
-        byte[] jpeg;
+        Action<KeyCanvas> draw = canvas =>
+        {
+            if (live)
+                binding.Action.Render(canvas);
+            else
+                binding.Action.RenderPlaceholder(canvas);
+            DrawStatus(canvas, binding, live);
+        };
+        byte[]? jpeg = null;
         try
         {
-            jpeg = KeyRenderer.Render(session.Model, canvas =>
-            {
-                if (live)
-                    binding.Action.Render(canvas);
-                else
-                    binding.Action.RenderPlaceholder(canvas);
-                DrawStatus(canvas, binding, live);
-            });
+            if (session is not null)
+                jpeg = KeyRenderer.Render(session.Model, draw);
+            if (preview)
+                SetPreview(control.Index, KeyRenderer.RenderPreviewPng(draw));
         }
         catch (Exception ex)
         {
             binding.Log.LogError(ex, "Render failed on {Control}", control);
-            jpeg = KeyRenderer.Render(session.Model, c => ErrorFrame(c, ex.GetBaseException().Message));
+            var message = ex.GetBaseException().Message;
+            if (session is not null)
+                jpeg = KeyRenderer.Render(session.Model, c => ErrorFrame(c, message));
+            if (preview)
+                SetPreview(control.Index, KeyRenderer.RenderPreviewPng(c => ErrorFrame(c, message)));
             live = false;
         }
-        Upload(session, CurrentPage, control.Index, jpeg, cache: live && binding.Flash is null);
+        if (session is not null && jpeg is not null && !KeepCachedFrame(session, binding, control.Index, live))
+            Upload(session, CurrentPage, control.Index, jpeg, cache: live && binding.Flash is null);
     }
+
+    private bool KeepCachedFrame(DeckSession session, Binding binding, int key, bool live)
+    {
+        if (live || binding.Flash is not null || binding.Dependencies.Any(d => d.State == ServiceState.Unhealthy))
+            return false;
+        lock (_gate)
+            return session.CachedKeys.Contains(key);
+    }
+
+    // ---- virtual deck (editor preview, simulated input) ----
+
+    private bool PreviewActive => Environment.TickCount64 < Interlocked.Read(ref _previewLeaseUntil);
+
+    private void SetPreview(int key, byte[]? png)
+    {
+        lock (_gate)
+        {
+            if (_previews.TryGetValue(key, out var old) && (old == png || (old is not null && png is not null && old.AsSpan().SequenceEqual(png))))
+                return;
+            _previews[key] = png;
+        }
+        Interlocked.Increment(ref _version);
+    }
+
+    /// <summary>
+    /// What the deck shows right now, for the editor's virtual deck. Calling it keeps preview
+    /// rendering on for a few seconds; without callers the runtime renders only for the device.
+    /// Frames are included only when something changed since <paramref name="since"/>.
+    /// </summary>
+    public DeckSnapshot Snapshot(long since = -1)
+    {
+        var wasActive = PreviewActive;
+        Interlocked.Exchange(ref _previewLeaseUntil, Environment.TickCount64 + (long)PreviewLease.TotalMilliseconds);
+        if (!wasActive)
+        {
+            RedrawAll();
+            RenderEmptyKeys();
+        }
+        var model = _session?.Model;
+        var version = Interlocked.Read(ref _version);
+        Dictionary<int, byte[]?>? frames = null;
+        if (version != since)
+        {
+            lock (_gate)
+                frames = new Dictionary<int, byte[]?>(_previews);
+        }
+        return new DeckSnapshot(version, CurrentPage, Pages, model?.ToString(), Brightness, IsAsleep,
+            model?.DisplayKeys ?? KeysWithoutModel, model?.Buttons ?? 3, model?.Knobs ?? 3, frames);
+    }
+
+    /// <summary>Feeds input as if it came from the deck (virtual deck, tray buttons, tests).</summary>
+    public void Simulate(InputEvent input) => OnInput(input);
 
     private void Upload(DeckSession session, string page, int key, byte[] jpeg, bool cache)
     {
         var hash = FrameCache.Hash(jpeg);
         lock (_gate)
         {
+            session.CachedKeys.Remove(key);
             if (session.SentHashes.GetValueOrDefault(key) == hash)
                 return;
             session.SentHashes[key] = hash;

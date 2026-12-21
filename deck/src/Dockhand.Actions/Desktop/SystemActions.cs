@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using Dockhand.Core.Actions;
 using Dockhand.Core.Rendering;
@@ -9,12 +10,16 @@ namespace Dockhand.Actions.Desktop;
 public class LabelSettings
 {
     /// <summary>Text on the key; falls back to the slot's "title".</summary>
+    [Description("Text on the key; falls back to the slot's \"title\".")]
     public string? Label { get; set; }
 
     /// <summary>Accent colour as #rrggbb.</summary>
+    [Description("Accent colour as #rrggbb.")]
+    [Color]
     public string? Color { get; set; }
 
     /// <summary>Optional PNG/JPEG icon path; drawn recoloured with <see cref="Color"/>.</summary>
+    [Description("Optional PNG/JPEG icon path; drawn recoloured with Color.")]
     public string? Icon { get; set; }
 }
 
@@ -59,6 +64,7 @@ public abstract class LabelledAction<TSettings> : DeckAction<TSettings> where TS
 public sealed class HotkeySettings : LabelSettings
 {
     /// <summary>"Ctrl+Shift+M", "Win+D", "F13". Several chords run in sequence.</summary>
+    [Description("\"Ctrl+Shift+M\", \"Win+D\", \"F13\". Several chords run in sequence.")]
     public List<string> Keys { get; set; } = [];
 
     public int DelayMs { get; set; } = 30;
@@ -82,6 +88,7 @@ public sealed class HotkeyAction : LabelledAction<HotkeySettings>
 
 public sealed class TypeTextSettings : LabelSettings
 {
+    [Multiline]
     public string Text { get; set; } = "";
 }
 
@@ -99,6 +106,7 @@ public sealed class TypeTextAction : LabelledAction<TypeTextSettings>
 public sealed class LaunchSettings : LabelSettings
 {
     /// <summary>Program, document, folder or URL.</summary>
+    [Description("Program, document, folder or URL.")]
     public string Path { get; set; } = "";
 
     public List<string> Arguments { get; set; } = [];
@@ -106,6 +114,7 @@ public sealed class LaunchSettings : LabelSettings
     public string? WorkingDirectory { get; set; }
 
     /// <summary>Run without a window (scripts). Only applies to programs.</summary>
+    [Description("Run without a window (scripts). Only applies to programs.")]
     public bool Hidden { get; set; }
 }
 
@@ -132,6 +141,7 @@ public sealed class LaunchAction : LabelledAction<LaunchSettings>
 public sealed class MediaSettings : LabelSettings
 {
     /// <summary>playPause, next, previous, stop, mute, volumeUp, volumeDown.</summary>
+    [Choices("playPause", "next", "previous", "stop", "mute", "volumeUp", "volumeDown")]
     public string Key { get; set; } = "playPause";
 }
 
@@ -168,6 +178,7 @@ public sealed class MediaKeyAction : LabelledAction<MediaSettings>
 public sealed class VolumeKnobSettings
 {
     /// <summary>Volume key presses per knob tick (each is 2 % on Windows).</summary>
+    [Description("Volume key presses per knob tick (each is 2 % on Windows).")]
     public int Step { get; set; } = 1;
 }
 
@@ -190,11 +201,13 @@ public sealed class VolumeKnobAction : DeckAction<VolumeKnobSettings>
 public sealed class KnobKeysSettings
 {
     /// <summary>Chord sent per clockwise tick, e.g. "Ctrl+Right".</summary>
+    [Description("Chord sent per clockwise tick, e.g. \"Ctrl+Right\".")]
     public string? Clockwise { get; set; }
 
     public string? CounterClockwise { get; set; }
 
     /// <summary>Chord sent on press.</summary>
+    [Description("Chord sent on press.")]
     public string? Press { get; set; }
 }
 

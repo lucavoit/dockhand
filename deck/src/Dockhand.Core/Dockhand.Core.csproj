@@ -12,5 +12,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Dockhand.Tests" />
+    <InternalsVisibleTo Include="Dockhand.Editor" />
   </ItemGroup>
 </Project>

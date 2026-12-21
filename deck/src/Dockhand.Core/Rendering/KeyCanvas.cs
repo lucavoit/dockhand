@@ -13,9 +13,26 @@ public sealed class KeyCanvas
     public const float Size = 144f;
     public const float Center = Size / 2;
 
-    private static readonly SKTypeface Regular = SKTypeface.FromFamilyName("Segoe UI", SKFontStyle.Normal) ?? SKTypeface.Default;
-    private static readonly SKTypeface SemiBold = SKTypeface.FromFamilyName("Segoe UI", SKFontStyleWeight.SemiBold, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright) ?? SKTypeface.Default;
-    private static readonly SKTypeface Bold = SKTypeface.FromFamilyName("Segoe UI", SKFontStyle.Bold) ?? SKTypeface.Default;
+    // Segoe UI on Windows; a similar sans-serif elsewhere (tests, previews on Linux CI).
+    private static readonly string[] Families = ["Segoe UI", "Inter", "Noto Sans", "DejaVu Sans", "Arial"];
+    private static readonly SKTypeface Regular = Pick(SKFontStyle.Normal);
+    private static readonly SKTypeface SemiBold = Pick(new SKFontStyle(SKFontStyleWeight.SemiBold, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright));
+    private static readonly SKTypeface Bold = Pick(SKFontStyle.Bold);
+
+    private static SKTypeface Pick(SKFontStyle style)
+    {
+        foreach (var family in Families)
+        {
+            // Font managers return a fallback face for unknown names; only accept an exact family.
+            if (SKFontManager.Default.MatchFamily(family, style) is { } face)
+            {
+                if (string.Equals(face.FamilyName, family, StringComparison.OrdinalIgnoreCase))
+                    return face;
+                face.Dispose();
+            }
+        }
+        return SKTypeface.FromFamilyName(null, style) ?? SKTypeface.Default;
+    }
 
     internal KeyCanvas(SKCanvas canvas) => Canvas = canvas;
 

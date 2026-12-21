@@ -1,0 +1,156 @@
+using System.Text.Json;
+using Avalonia;
+using ComboBox = Avalonia.Controls.ComboBox;
+using Avalonia.Headless;
+using Avalonia.Threading;
+using Dockhand.Core.Actions;
+using Dockhand.Core.Configuration;
+using Dockhand.Device;
+using Dockhand.Editor;
+
+namespace Dockhand.Tests;
+
+public sealed class HeadlessApp
+{
+    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<EditorApp>()
+        .UseSkia()
+        .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
+
+    private static readonly Lazy<HeadlessUnitTestSession> Shared = new(() => HeadlessUnitTestSession.StartNew(typeof(HeadlessApp)));
+
+    public static HeadlessUnitTestSession Session => Shared.Value;
+}
+
+public sealed class EditorTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "deck-ed-" + Guid.NewGuid().ToString("N"));
+
+    private string Profile(string json)
+    {
+        Directory.CreateDirectory(_dir);
+        var path = Path.Combine(_dir, "profile.json");
+        File.WriteAllText(path, json);
+        return path;
+    }
+
+    private const string Sample = """
+        // hand-written
+        {
+          "brightness": 40,
+          "pages": {
+            "main": { "keys": [ { "action": "deck.page", "settings": { "page": "apps" } } ] },
+            "apps": { "keys": [ null, { "action": "system.hotkey", "title": "Mute", "settings": { "keys": ["Ctrl+M"] } } ] }
+          }
+        }
+        """;
+
+    [Fact]
+    public void Profile_edits_trim_lists_rename_pages_and_back_up_comments()
+    {
+        var path = Profile(Sample);
+        var doc = new ProfileDocument(path);
+        Assert.Equal(["main", "apps"], doc.Pages);
+
+        doc.Set("apps", Control.Key(1), null);
+        Assert.Empty(doc.Profile.Pages["apps"].Keys); // trailing nulls removed
+        doc.Set("main", Control.Knob(2), new Slot { Action = "media.volume" });
+        Assert.Equal(3, doc.Profile.Pages["main"].Knobs.Count);
+
+        doc.RenamePage("apps", "launch");
+        Assert.Equal(["main", "launch"], doc.Pages);
+        Assert.Equal("launch", doc.Profile.Pages["main"].Keys[0]!.Settings!.Value.GetProperty("page").GetString());
+
+        doc.Save();
+        Assert.True(File.Exists(doc.BackupPath));
+        Assert.Contains("hand-written", File.ReadAllText(doc.BackupPath));
+        var reread = ProfileJson.Parse(File.ReadAllText(path));
+        Assert.Equal(["main", "launch"], reread.Pages.Keys);
+        Assert.DoesNotContain("\"title\": null", File.ReadAllText(path));
+        Assert.Throws<InvalidOperationException>(() => doc.RenamePage("main", "launch"));
+    }
+
+    [Fact]
+    public void Settings_editor_drops_defaults_and_validates()
+    {
+        using var catalog = new ActionCatalogView();
+        var fields = catalog.Fields("system.hotkey");
+        var editor = new SettingsEditor(fields, null);
+        var keys = fields.Single(f => f.Key == "keys");
+        var delay = fields.Single(f => f.Key == "delayMs");
+        var color = fields.Single(f => f.Key == "color");
+
+        Assert.Null(editor.SetText(keys, "Ctrl+C\n\n  Ctrl+V "));
+        Assert.Equal("Enter a whole number.", editor.SetText(delay, "abc"));
+        Assert.Null(editor.SetText(delay, "30")); // the default: not stored
+        Assert.Equal("Use #rrggbb.", editor.SetText(color, "blue"));
+        Assert.Null(editor.SetText(color, "#a78bfa"));
+
+        var json = editor.ToElement()!.Value;
+        Assert.Equal(["Ctrl+C", "Ctrl+V"], json.GetProperty("keys").EnumerateArray().Select(e => e.GetString()));
+        Assert.False(json.TryGetProperty("delayMs", out _));
+        Assert.Equal("#a78bfa", json.GetProperty("color").GetString());
+    }
+
+    [Fact]
+    public void Offline_previews_render_every_built_in_action()
+    {
+        using var catalog = new ActionCatalogView();
+        foreach (var r in catalog.Registry.All)
+        {
+            var png = catalog.Preview(new Slot { Action = r.Id });
+            Assert.True(png.Length > 100, r.Id);
+        }
+    }
+
+    [Fact]
+    public async Task Editor_window_selects_controls_and_saves_changes()
+    {
+        var path = Profile(Sample);
+        await HeadlessApp.Session.Dispatch(() =>
+        {
+            // A pipe name nobody serves: this test must not talk to a deck another test runs.
+            using var session = new EditorSession(new DeckPaths(path, Path.Combine(_dir, "data")), client: new Dockhand.Core.Remote.DeckClient("dockhand-test-" + Guid.NewGuid().ToString("N")));
+            var window = new MainWindow(session);
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            var before = File.ReadAllText(path);
+            foreach (var c in new[] { Control.Key(0), Control.Key(1), Control.Button(0), Control.Knob(0) })
+            {
+                session.Select(c);
+                Dispatcher.UIThread.RunJobs();
+            }
+            session.SelectPage("apps");
+            session.Select(Control.Key(1));
+            Dispatcher.UIThread.RunJobs();
+            session.SelectPage("main");
+            session.Select(Control.Knob(0));
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(session.Document.Dirty, "just looking must not change the profile");
+            Assert.Equal(before, File.ReadAllText(path));
+            var pickers = window.GetLogicalDescendantsOfType<ComboBox>().ToList();
+            Assert.Contains(pickers, p => p.ItemsSource is System.Collections.IEnumerable items
+                && items.Cast<object>().Any(i => i.ToString() == "Volume"));
+
+            session.SetAction(Control.Knob(0), "media.volume");
+            session.SaveIfDirty();
+            Assert.Equal("media.volume", ProfileJson.Parse(File.ReadAllText(path)).Pages["main"].Knobs[0]!.Action);
+
+            session.SelectPage("apps");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("apps", session.Page);
+            window.Close();
+        }, CancellationToken.None);
+    }
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_dir, recursive: true); } catch (IOException) { }
+    }
+}
+
+internal static class LogicalExtensions
+{
+    public static IEnumerable<T> GetLogicalDescendantsOfType<T>(this Avalonia.LogicalTree.ILogical root) =>
+        Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(root).OfType<T>();
+}

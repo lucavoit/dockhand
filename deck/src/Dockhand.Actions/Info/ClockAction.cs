@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Globalization;
 using Dockhand.Core.Actions;
 using Dockhand.Core.Rendering;
@@ -6,7 +7,10 @@ namespace Dockhand.Actions.Info;
 
 public sealed class ClockSettings
 {
+    [Description(".NET time format, e.g. HH:mm or h:mm tt.")]
     public string Format { get; set; } = "HH:mm";
+
+    [Description(".NET date format for the second line; empty hides it.")]
     public string? DateFormat { get; set; } = "ddd d MMM";
 }
 

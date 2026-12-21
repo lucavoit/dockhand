@@ -6,6 +6,7 @@
     <RootNamespace>Dockhand.Host</RootNamespace>
     <Version>0.1.0</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\dockhand.ico</ApplicationIcon>
     <ServerGarbageCollection>false</ServerGarbageCollection>
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <InvariantGlobalization>false</InvariantGlobalization>
@@ -23,8 +24,19 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Dockhand.Actions\Dockhand.Actions.csproj" />
+    <!-- The editor's assemblies (Avalonia) are only loaded by "Dockhand edit", not by the running deck. -->
+    <ProjectReference Include="..\Dockhand.Editor\Dockhand.Editor.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Include="..\..\profile.example.json" Link="profile.example.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <!-- Keep debug symbols (Skia's native ones are ~120 MB) out of the published app and the MSI. -->
+  <Target Name="DropSymbolsFromPublish" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.pdb'" />
+    </ItemGroup>
+  </Target>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Dockhand.Tests" />
   </ItemGroup>
 </Project>

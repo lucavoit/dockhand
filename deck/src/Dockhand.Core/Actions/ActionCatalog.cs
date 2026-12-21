@@ -1,0 +1,128 @@
+using System.ComponentModel;
+using System.Reflection;
+using System.Text.Json;
+using Dockhand.Core.Configuration;
+
+namespace Dockhand.Core.Actions;
+
+/// <summary>Where an action can go. Every action works on a key, a button or a knob press; knob actions need a knob.</summary>
+public enum ActionPlacement
+{
+    Press,
+    Knob,
+}
+
+/// <summary>An action id, its class and how the editor shows it.</summary>
+public sealed record DeckActionRegistration(
+    string Id,
+    Type ActionType,
+    string? Name = null,
+    string? Group = null,
+    string? Description = null,
+    ActionPlacement Placement = ActionPlacement.Press)
+{
+    public string DisplayName => Name ?? Id;
+}
+
+/// <summary>Lists choices for a string setting. "@pages" stands for the profile's page names.</summary>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class ChoicesAttribute(params string[] values) : Attribute
+{
+    public const string Pages = "@pages";
+    public IReadOnlyList<string> Values { get; } = values;
+}
+
+/// <summary>Marks a string setting as a #rrggbb colour.</summary>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class ColorAttribute : Attribute;
+
+/// <summary>Marks a string setting as multi-line text.</summary>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class MultilineAttribute : Attribute;
+
+public enum SettingKind { Text, Multiline, Number, Integer, Toggle, Color, Choice, List, Json }
+
+/// <summary>One field of an action's settings, as the editor shows it.</summary>
+public sealed record SettingField(
+    string Key,
+    string Label,
+    SettingKind Kind,
+    string? Description,
+    IReadOnlyList<string> Choices,
+    JsonElement? Default);
+
+/// <summary>Reads the settings class of an action into fields, so the editor needs no per-action code.</summary>
+public static class SettingsSchema
+{
+    public static Type? SettingsType(Type actionType)
+    {
+        for (var t = actionType; t is not null; t = t.BaseType)
+        {
+            if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(DeckAction<>))
+                return t.GetGenericArguments()[0];
+        }
+        return null;
+    }
+
+    public static IReadOnlyList<SettingField> For(Type actionType)
+    {
+        var settingsType = SettingsType(actionType);
+        if (settingsType is null)
+            return [];
+        var defaults = Activator.CreateInstance(settingsType);
+        var defaultJson = JsonSerializer.SerializeToElement(defaults, settingsType, ProfileJson.Options);
+
+        // Base-class properties (label, colour, icon) first, then the action's own.
+        var chain = new List<Type>();
+        for (var t = settingsType; t is not null && t != typeof(object); t = t.BaseType)
+            chain.Insert(0, t);
+
+        var fields = new List<SettingField>();
+        foreach (var type in chain)
+        {
+            foreach (var p in type.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+            {
+                if (!p.CanRead || !p.CanWrite)
+                    continue;
+                var key = ProfileJson.Options.PropertyNamingPolicy?.ConvertName(p.Name) ?? p.Name;
+                JsonElement? def = defaultJson.TryGetProperty(key, out var d) && d.ValueKind != JsonValueKind.Null ? d.Clone() : null;
+                fields.Add(new SettingField(
+                    key,
+                    Humanize(p.Name),
+                    KindOf(p),
+                    p.GetCustomAttribute<DescriptionAttribute>()?.Description,
+                    p.GetCustomAttribute<ChoicesAttribute>()?.Values ?? [],
+                    def));
+            }
+        }
+        return fields;
+    }
+
+    private static SettingKind KindOf(PropertyInfo p)
+    {
+        var type = Nullable.GetUnderlyingType(p.PropertyType) ?? p.PropertyType;
+        if (p.GetCustomAttribute<ChoicesAttribute>() is not null)
+            return SettingKind.Choice;
+        if (type == typeof(string))
+        {
+            if (p.GetCustomAttribute<ColorAttribute>() is not null)
+                return SettingKind.Color;
+            return p.GetCustomAttribute<MultilineAttribute>() is not null ? SettingKind.Multiline : SettingKind.Text;
+        }
+        if (type == typeof(bool))
+            return SettingKind.Toggle;
+        if (type == typeof(int) || type == typeof(long))
+            return SettingKind.Integer;
+        if (type == typeof(double) || type == typeof(float) || type == typeof(decimal))
+            return SettingKind.Number;
+        if (type == typeof(List<string>) || type == typeof(string[]))
+            return SettingKind.List;
+        return SettingKind.Json;
+    }
+
+    internal static string Humanize(string name)
+    {
+        var words = System.Text.RegularExpressions.Regex.Split(name, "(?<=[a-z0-9])(?=[A-Z])");
+        return string.Join(' ', words.Select((w, i) => i == 0 || w.All(char.IsUpper) ? w : w.ToLowerInvariant()));
+    }
+}

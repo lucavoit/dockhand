@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Text.Json;
 using Dockhand.Actions.Desktop;
 using Dockhand.Core.Actions;
@@ -8,6 +9,8 @@ namespace Dockhand.Actions.Deck;
 public sealed class PageSettings : LabelSettings
 {
     /// <summary>A page name, or "next", "previous", "back".</summary>
+    [Description("A page name, or \"next\", \"previous\", \"back\".")]
+    [Choices(ChoicesAttribute.Pages, "next", "previous", "back")]
     public string Page { get; set; } = "next";
 }
 
@@ -37,6 +40,7 @@ public sealed class PageAction : LabelledAction<PageSettings>
 
 public sealed class BrightnessSettings
 {
+    [Description("Brightness change per knob tick, in percent.")]
     public int Step { get; set; } = 5;
 }
 

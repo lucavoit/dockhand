@@ -1,0 +1,234 @@
+using System.Text.Json;
+using Dockhand.Core.Actions;
+using Dockhand.Core.Configuration;
+using Dockhand.Core.Remote;
+using Dockhand.Core.Runtime;
+using Dockhand.Device;
+
+namespace Dockhand.Editor;
+
+/// <summary>
+/// Everything the editor window shows, without any UI code: the profile being edited, the
+/// selected page and control, and key images (live from the running deck, or drawn locally).
+/// </summary>
+public sealed class EditorSession : IDisposable
+{
+    private readonly DeckClient _client;
+    private DeckSnapshot? _live;
+    private string? _lastLivePage;
+    private bool _polling;
+    private bool _disposed;
+
+    public EditorSession(DeckPaths paths, ActionCatalogView? catalog = null, DeckClient? client = null)
+    {
+        _client = client ?? new DeckClient();
+        Paths = paths;
+        Document = new ProfileDocument(paths.ProfilePath);
+        Catalog = catalog ?? new ActionCatalogView();
+        Page = Document.Profile.FirstPage;
+    }
+
+    public DeckPaths Paths { get; }
+    public ProfileDocument Document { get; }
+    public ActionCatalogView Catalog { get; }
+    public string Page { get; private set; }
+    public Control Selected { get; private set; } = Control.Key(0);
+
+    /// <summary>True while the running deck answers on the control pipe.</summary>
+    public bool Live => _live is not null;
+    public string? Device => _live?.Device;
+    public int Keys => _live?.Keys ?? 6;
+    public int Buttons => _live?.Buttons ?? 3;
+    public int Knobs => _live?.Knobs ?? 3;
+
+    /// <summary>Raised after anything the window shows changed.</summary>
+    public event Action? Changed;
+
+    /// <summary>Raised after the profile was written.</summary>
+    public event Action? Saved;
+
+    public Slot? SelectedSlot => Document.Get(Page, Selected);
+
+    public Slot? SlotOf(Control control) => Document.Get(Page, control);
+
+    public DeckActionRegistration? RegistrationOf(Control control) =>
+        SlotOf(control) is { } slot ? Catalog.Registry.Get(slot.Action) : null;
+
+    /// <summary>The image for a key: the running deck's frame when it shows this page, else a local preview.</summary>
+    public byte[] KeyImage(int index)
+    {
+        if (_live is { Frames: { } frames } live && string.Equals(live.Page, Page, StringComparison.OrdinalIgnoreCase)
+            && frames.TryGetValue(index, out var png) && png is not null && !Document.Dirty)
+            return png;
+        return Catalog.Preview(SlotOf(Control.Key(index)));
+    }
+
+    public void Select(Control control)
+    {
+        Selected = control;
+        Changed?.Invoke();
+    }
+
+    public void SelectPage(string page)
+    {
+        if (!Document.Profile.Pages.ContainsKey(page))
+            return;
+        Page = page;
+        if (Live)
+            _ = _client.SendAsync(new DeckRequest("page", Name: page));
+        Changed?.Invoke();
+    }
+
+    public void SetAction(Control control, string? actionId)
+    {
+        var current = SlotOf(control);
+        if (actionId is null)
+            Document.Set(Page, control, null);
+        else if (current?.Action != actionId)
+            Document.Set(Page, control, new Slot { Action = actionId, Title = current?.Title });
+        Changed?.Invoke();
+    }
+
+    public void SetTitle(Control control, string? title)
+    {
+        if (SlotOf(control) is not { } slot)
+            return;
+        var value = string.IsNullOrWhiteSpace(title) ? null : title;
+        if (value == slot.Title)
+            return; // controls echo their initial value; that is not an edit
+        slot.Title = value;
+        Document.Set(Page, control, slot);
+        Changed?.Invoke();
+    }
+
+    public void SetSettings(Control control, JsonElement? settings)
+    {
+        if (SlotOf(control) is not { } slot)
+            return;
+        if (Same(slot.Settings, settings))
+            return;
+        slot.Settings = settings;
+        Document.Set(Page, control, slot);
+        Changed?.Invoke();
+    }
+
+    private static bool Same(JsonElement? a, JsonElement? b)
+    {
+        static bool Empty(JsonElement? e) => e is null || e.Value.ValueKind == JsonValueKind.Null
+            || (e.Value.ValueKind == JsonValueKind.Object && !e.Value.EnumerateObject().Any());
+        if (Empty(a) || Empty(b))
+            return Empty(a) && Empty(b);
+        return System.Text.Json.Nodes.JsonNode.DeepEquals(
+            System.Text.Json.Nodes.JsonNode.Parse(a!.Value.GetRawText()), System.Text.Json.Nodes.JsonNode.Parse(b!.Value.GetRawText()));
+    }
+
+    public string AddPage()
+    {
+        var name = Document.AddPage();
+        SelectPage(name);
+        return name;
+    }
+
+    public void RenamePage(string to)
+    {
+        Document.RenamePage(Page, to);
+        Page = Document.Pages.First(p => string.Equals(p, to.Trim(), StringComparison.OrdinalIgnoreCase));
+        Changed?.Invoke();
+    }
+
+    public void DeletePage()
+    {
+        Document.DeletePage(Page);
+        Page = Document.Profile.FirstPage;
+        Changed?.Invoke();
+    }
+
+    public void SetBrightness(int value)
+    {
+        Document.SetBrightness(value);
+        if (Live)
+            _ = _client.SendAsync(new DeckRequest("brightness", Value: value));
+    }
+
+    /// <summary>Writes pending edits; the running deck reloads the file by itself.</summary>
+    public void SaveIfDirty()
+    {
+        if (!Document.Dirty)
+            return;
+        Document.Save();
+        Saved?.Invoke();
+    }
+
+    /// <summary>Picks up edits made in a text editor while nothing is pending here.</summary>
+    public void ReloadIfChangedOnDisk()
+    {
+        if (Document.Dirty || !Document.ChangedOnDisk)
+            return;
+        try
+        {
+            Document.Reload();
+        }
+        catch (JsonException)
+        {
+            return; // half-written or broken by hand; try again later
+        }
+        if (!Document.Profile.Pages.ContainsKey(Page))
+            Page = Document.Profile.FirstPage;
+        Changed?.Invoke();
+    }
+
+    /// <summary>Asks the running deck for its state. Cheap when nothing changed.</summary>
+    public async Task PollAsync()
+    {
+        if (_polling || _disposed)
+            return;
+        _polling = true;
+        try
+        {
+            var wasLive = Live;
+            var reply = await _client.SendAsync(new DeckRequest("snapshot", Since: _live?.Version ?? -1));
+            if (reply?.Snapshot is not { } snapshot)
+            {
+                _live = null;
+                if (wasLive)
+                    Changed?.Invoke();
+                return;
+            }
+            var changed = snapshot.Frames is not null || !wasLive;
+            _live = snapshot with { Frames = snapshot.Frames ?? _live?.Frames };
+            if (_lastLivePage is not null && !string.Equals(_lastLivePage, snapshot.Page, StringComparison.OrdinalIgnoreCase)
+                && Document.Profile.Pages.ContainsKey(snapshot.Page))
+            {
+                Page = snapshot.Page; // a page key was pressed on the deck: follow it
+                changed = true;
+            }
+            _lastLivePage = snapshot.Page;
+            if (changed)
+                Changed?.Invoke();
+        }
+        finally
+        {
+            _polling = false;
+        }
+    }
+
+    public Task PressAsync(Control control) =>
+        _client.SendAsync(new DeckRequest("input", Control: Name(control.Type), Index: control.Index, Kind: "press"));
+
+    public Task TurnAsync(Control knob, int delta) =>
+        _client.SendAsync(new DeckRequest("input", Control: "knob", Index: knob.Index, Kind: "turn", Delta: delta));
+
+    private static string Name(ControlType type) => type switch
+    {
+        ControlType.Key => "key",
+        ControlType.Button => "button",
+        _ => "knob",
+    };
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _client.Dispose();
+        Catalog.Dispose();
+    }
+}

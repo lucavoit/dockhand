@@ -4,6 +4,7 @@ using Dockhand.Actions.Info;
 using Dockhand.Actions.Desktop;
 using Dockhand.Actions.Toggl;
 using Dockhand.Core;
+using Dockhand.Core.Actions;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Dockhand.Actions;
@@ -17,33 +18,33 @@ public static class DeckActionsRegistration
     public static IServiceCollection AddBuiltInActions(this IServiceCollection services)
     {
         // System
-        services.AddDeckAction<HotkeyAction>("system.hotkey");
-        services.AddDeckAction<TypeTextAction>("system.text");
-        services.AddDeckAction<LaunchAction>("system.launch");
-        services.AddDeckAction<LaunchAction>("system.url");
-        services.AddDeckAction<MediaKeyAction>("media.key");
-        services.AddDeckAction<VolumeKnobAction>("media.volume");
-        services.AddDeckAction<KnobKeysAction>("knob.keys");
+        services.AddDeckAction<HotkeyAction>("system.hotkey", "Hotkey", "System", "Sends one or more key chords to the focused window.");
+        services.AddDeckAction<TypeTextAction>("system.text", "Type text", "System", "Types a snippet, independent of keyboard layout.");
+        services.AddDeckAction<LaunchAction>("system.launch", "Open app or file", "System", "Opens a program, document or folder.");
+        services.AddDeckAction<LaunchAction>("system.url", "Open website", "System", "Opens a URL in your default browser.");
+        services.AddDeckAction<MediaKeyAction>("media.key", "Media key", "Media", "Play/pause, next, previous, mute, volume.");
+        services.AddDeckAction<VolumeKnobAction>("media.volume", "Volume", "Media", "Turn for volume, press to mute.", ActionPlacement.Knob);
+        services.AddDeckAction<KnobKeysAction>("knob.keys", "Knob hotkeys", "System", "A hotkey per turn direction and on press.", ActionPlacement.Knob);
 
         // Deck
-        services.AddDeckAction<PageAction>("deck.page");
-        services.AddDeckAction<BrightnessKnobAction>("deck.brightness");
-        services.AddDeckAction<MultiAction>("deck.multi");
-        services.AddDeckAction<ToggleAction>("deck.toggle");
+        services.AddDeckAction<PageAction>("deck.page", "Go to page", "Deck", "Switch page, or go back from a folder.");
+        services.AddDeckAction<BrightnessKnobAction>("deck.brightness", "Brightness", "Deck", "Turn to change brightness, press to turn the screen off.", ActionPlacement.Knob);
+        services.AddDeckAction<MultiAction>("deck.multi", "Multi action", "Deck", "Runs several actions in order.");
+        services.AddDeckAction<ToggleAction>("deck.toggle", "Toggle", "Deck", "Alternates between two actions.");
 
         // Info
-        services.AddDeckAction<ClockAction>("info.clock");
+        services.AddDeckAction<ClockAction>("info.clock", "Clock", "Info", "Time and date.");
 
         // AI usage (replaces plugins/ai-usage and its Node helper)
         services.AddSingleton(_ => new ClaudeUsageReader());
         services.AddDeckHttpClient<CopilotQuotaClient>(CopilotQuotaClient.Hosts);
         services.AddDeckService<AiUsageService>();
-        services.AddDeckAction<AiUsageAction>("ai.usage");
+        services.AddDeckAction<AiUsageAction>("ai.usage", "AI usage", "Info", "Copilot requests or Claude Code tokens as a gauge.");
 
         // Toggl (replaces plugins/toggl)
         services.AddDeckHttpClient<TogglApi>(TogglApi.Host);
         services.AddDeckService<TogglService>();
-        services.AddDeckAction<TogglSwitchAction>("toggl.switch");
+        services.AddDeckAction<TogglSwitchAction>("toggl.switch", "Toggl project", "Toggl", "Stop the running entry and start this project.");
 
         return services;
     }

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Dockhand.Core.Actions;
 using Dockhand.Core.Rendering;
 using Microsoft.Extensions.Logging;
@@ -8,20 +9,25 @@ namespace Dockhand.Actions.Toggl;
 public sealed class TogglSettings
 {
     /// <summary>Project to switch to; leave empty for a plain stop key. List ids with: Dockhand toggl projects</summary>
+    [Description("Project to switch to; leave empty for a plain stop key. List ids with: Dockhand toggl projects")]
     public long? ProjectId { get; set; }
 
     public long? WorkspaceId { get; set; }
     public string? ProjectName { get; set; }
 
     /// <summary>#rrggbb, as listed by "Dockhand toggl projects".</summary>
+    [Description("#rrggbb, as listed by \"Dockhand toggl projects\".")]
+    [Color]
     public string? ProjectColor { get; set; }
 
     public string? Description { get; set; }
 
     /// <summary>Replaces the project name on the key.</summary>
+    [Description("Replaces the project name on the key.")]
     public string? Label { get; set; }
 
     /// <summary>Optional PNG icon; only its shape is used, recoloured to the project colour.</summary>
+    [Description("Optional PNG icon; only its shape is used, recoloured to the project colour.")]
     public string? Icon { get; set; }
 }
 

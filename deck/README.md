@@ -9,6 +9,8 @@ reasoning: [docs/DESIGN.md](docs/DESIGN.md).
 > The exact AKP03 variant (and so image size/rotation and key-up support) still has to be
 > confirmed: see [First run on the hardware](#first-run-on-the-hardware).
 
+![The Dockhand editor](docs/images/editor.png)
+
 ## What it does
 
 - **Keys light up immediately.** The last image of every key is cached on disk and sent the moment
@@ -19,6 +21,11 @@ reasoning: [docs/DESIGN.md](docs/DESIGN.md).
   and the key shows a placeholder with a status dot until they are ready.
 - **Built-in actions** instead of third-party plugins (table below), plus your two plugins ported:
   `ai.usage` (with the Node helper folded in as a service) and `toggl.switch`.
+- **Tray icon and editor.** The tray icon shows the connected deck and page; right-click for pages,
+  screen off, logs and quit, left-click to open the editor. The editor shows a virtual deck with
+  the live key images: click a control, pick an action, fill in its settings. Changes are saved to
+  `profile.json` and appear on the deck within a second. *Test mode* presses keys and turns knobs
+  on the running deck, so you can try a page without the hardware plugged in.
 - **Only your code runs.** Tokens live in Windows Credential Manager, every HTTP client has a host
   allowlist, and the only control endpoint is a named pipe that only your user can open.
 
@@ -29,7 +36,8 @@ deck/
   src/Dockhand.Device/    USB HID protocol, device table, connection threads, frame cache
   src/Dockhand.Core/      the extension API (DeckAction, DeckService, KeyCanvas) and the runtime
   src/Dockhand.Actions/   built-in actions, AI usage, Toggl
-  src/Dockhand.Host/      Dockhand.exe: host, CLI verbs, autostart, control pipe
+  src/Dockhand.Editor/    the settings editor (Avalonia); loaded only by "Dockhand edit"
+  src/Dockhand.Host/      Dockhand.exe: host, tray icon, CLI verbs, autostart, control pipe
   installer/               MSI via InstallKit
   tests/                   unit + end-to-end tests with a fake deck
   profile.example.json     copied to %APPDATA%\Dockhand\profile.json on first run
@@ -71,7 +79,9 @@ PR, and attaches the MSI as a build artifact. To publish a release, push a tag s
 
 ## Profile
 
-`%APPDATA%\Dockhand\profile.json` (comments allowed). Saving it applies the change at once.
+`%APPDATA%\Dockhand\profile.json` (comments allowed). Saving it applies the change at once. The
+editor writes the same file; the first time it rewrites a hand-written file with comments, it
+keeps a copy as `profile.json.bak`.
 
 ```jsonc
 {
@@ -106,8 +116,9 @@ PR, and attaches the MSI as a build artifact. To publish a release, push a tag s
 ## CLI
 
 ```
-Dockhand                          run (what the logon task starts)
+Dockhand [--no-tray]              run (what the logon task starts)
 Dockhand start                    run in the background and return
+Dockhand edit                     open the editor (same as left-clicking the tray icon)
 Dockhand detect | test            hardware check
 Dockhand ctl status               page, brightness, every key's action, every service's state
 Dockhand ctl page <name> | next | prev | brightness <n> | sleep | wake | reload | quit
@@ -143,7 +154,10 @@ public sealed class PingAction : DeckAction<PingSettings>
 }
 ```
 
-Then one line in `DeckActionsRegistration.cs`: `services.AddDeckAction<PingAction>("net.ping");`.
+Then one line in `DeckActionsRegistration.cs`:
+`services.AddDeckAction<PingAction>("net.ping", "Ping", "Network", "Round-trip time to a host.");`.
+The editor builds the settings form from the settings class: `[Description]` adds help text,
+`[Choices(...)]` makes a drop-down, `[Color]` a colour picker, `[Multiline]` a text area.
 Draw on a 144×144 canvas; it is scaled and rotated for the device. `Redraw()` is cheap: a frame is
 only uploaded when its pixels changed.
 
@@ -160,7 +174,7 @@ For a separate program (script, local server), derive from `ProcessService` and 
 
 - Verified on real hardware (tomorrow): image size, rotation, key-up, keep-alive interval.
 - Mic mute with state, audio device switching, OBS/Home Assistant integrations.
-- A settings UI; for now the profile is edited as JSON (stage two can add one over the control pipe).
-- Stage two: a tray icon with virtual buttons for when the deck is unplugged. The runtime already
-  runs without a device (actions, services and pages are live; only uploads are skipped), so a
-  tray host can drive `DeckRuntime` the same way the USB input does.
+- Key icons/images picked in the editor (the `icon` setting takes a file path for now).
+- Stage two: virtual buttons in the tray for when the deck is unplugged. The pieces exist: the
+  runtime runs and renders without a device, and the control pipe already serves key images and
+  takes presses (that is how the editor's test mode works).
