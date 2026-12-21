@@ -30,22 +30,35 @@ public abstract class LabelledAction<TSettings> : DeckAction<TSettings> where TS
 
     protected virtual string DefaultLabel => "";
 
+    /// <summary>Line icon drawn above the label when no icon file is set (see <see cref="KeyCanvas.Glyph"/>).</summary>
+    protected virtual string? Glyph => null;
+
+    /// <summary>Colour of the glow, pill and glyph when the profile sets no <c>color</c>.</summary>
+    protected virtual SKColor DefaultAccent => Theme.Accent;
+
     public override void RenderPlaceholder(KeyCanvas canvas) => Render(canvas);
 
     public override void Render(KeyCanvas canvas)
     {
-        var accent = Settings.Color is { } c ? KeyCanvas.Color(c) : Theme.Dim;
-        canvas.Clear(Theme.Background);
-        canvas.Rect(0, 0, KeyCanvas.Size, 10, accent);
+        var accent = Settings.Color is { } c ? KeyCanvas.Color(c) : DefaultAccent;
+        canvas.Surface(accent, glow: 0.24f);
+        canvas.AccentPill(accent);
         var label = Settings.Label ?? Title ?? DefaultLabel;
         if (LoadIcon() is { } icon)
         {
-            canvas.Image(icon, 40, 22, 64, accent);
+            canvas.Image(icon, 44, 26, 56, accent);
             canvas.TextBlock(label, 112, 18, Theme.Text, 2, 20, FontWeight.SemiBold);
+        }
+        else if (Glyph is { } glyph)
+        {
+            var lines = canvas.Wrap(label, KeyCanvas.Size - 20, 19, 2, FontWeight.SemiBold).Count;
+            canvas.Glyph(glyph, KeyCanvas.Center, lines > 1 ? 50 : 58, 40, accent);
+            canvas.TextBlock(label, lines > 1 ? 97 : 110, 19, Theme.Text, 2, 21, FontWeight.SemiBold);
         }
         else
         {
-            canvas.TextBlock(label, 62, 24, Theme.Text, 3, 27, FontWeight.Bold);
+            var lines = canvas.Wrap(label, KeyCanvas.Size - 20, 25, 3, FontWeight.Bold).Count;
+            canvas.TextBlock(label, 86 - (lines - 1) * 13, 25, Theme.Text, 3, 27, FontWeight.Bold);
         }
     }
 
@@ -73,6 +86,8 @@ public sealed class HotkeySettings : LabelSettings
 /// <summary>system.hotkey: sends one or more key chords to the focused window.</summary>
 public sealed class HotkeyAction : LabelledAction<HotkeySettings>
 {
+    protected override string? Glyph => "keyboard";
+
     protected override string DefaultLabel => string.Join(" ", Settings.Keys);
 
     public override async Task OnKeyDownAsync()
@@ -96,6 +111,8 @@ public sealed class TypeTextSettings : LabelSettings
 public sealed class TypeTextAction : LabelledAction<TypeTextSettings>
 {
     protected override string DefaultLabel => "Type";
+    protected override string? Glyph => "text";
+    protected override SKColor DefaultAccent => KeyCanvas.Color("#f472b6");
     public override Task OnKeyDownAsync()
     {
         WindowsInput.Type(Settings.Text);
@@ -122,6 +139,8 @@ public sealed class LaunchSettings : LabelSettings
 public sealed class LaunchAction : LabelledAction<LaunchSettings>
 {
     protected override string DefaultLabel => Path.GetFileNameWithoutExtension(Settings.Path);
+    protected override string? Glyph => Settings.Path.Contains("://", StringComparison.Ordinal) ? "link" : "launch";
+    protected override SKColor DefaultAccent => KeyCanvas.Color("#34d399");
 
     public override Task OnKeyDownAsync()
     {
@@ -158,6 +177,9 @@ public sealed class MediaKeyAction : LabelledAction<MediaSettings>
         "volumeDown" => "Vol −",
         _ => "Play / Pause",
     };
+
+    protected override string? Glyph => Settings.Key is "next" or "previous" or "stop" or "mute" or "volumeUp" or "volumeDown" ? Settings.Key : "playPause";
+    protected override SKColor DefaultAccent => KeyCanvas.Color("#38bdf8");
 
     public override Task OnKeyDownAsync()
     {

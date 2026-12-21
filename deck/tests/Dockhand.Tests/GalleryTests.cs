@@ -1,0 +1,52 @@
+using System.Text.Json;
+using Dockhand.Core.Configuration;
+using Dockhand.Editor;
+using SkiaSharp;
+
+namespace Dockhand.Tests;
+
+/// <summary>Renders the built-in keys' default looks into one image (only with DOCKHAND_SCREENSHOTS set).</summary>
+public sealed class GalleryTests
+{
+    [Fact]
+    public void Key_gallery()
+    {
+        var output = Environment.GetEnvironmentVariable("DOCKHAND_SCREENSHOTS");
+        if (string.IsNullOrEmpty(output))
+            return;
+        Slot S(string action, object? settings = null, string? title = null) =>
+            new() { Action = action, Title = title, Settings = settings is null ? null : JsonSerializer.SerializeToElement(settings) };
+        var slots = new[]
+        {
+            S("system.hotkey", new { keys = new[] { "Ctrl+Shift+M" } }, "Mute Teams"),
+            S("media.key", new { key = "playPause" }),
+            S("media.key", new { key = "next" }),
+            S("media.key", new { key = "mute" }),
+            S("deck.page", new { page = "apps" }),
+            S("deck.page", new { page = "back" }),
+            S("system.launch", new { path = @"C:\Program Files\Code\Code.exe", label = "VS Code" }),
+            S("system.url", new { path = "https://github.com", label = "GitHub" }),
+            S("system.text", new { text = "Kind regards", label = "Sign-off" }),
+            S("deck.multi", new { label = "Stream setup" }),
+            S("deck.toggle", new { label = "Focus" }),
+            S("info.clock", new { dateFormat = "ddd d MMM" }),
+        };
+        using var catalog = new ActionCatalogView();
+        const int cell = 144, gap = 16, cols = 6;
+        var rows = (slots.Length + cols - 1) / cols;
+        using var surface = SKSurface.Create(new SKImageInfo(cols * (cell + gap) + gap, rows * (cell + gap) + gap));
+        surface.Canvas.Clear(new SKColor(0x0A, 0x0D, 0x14));
+        for (var i = 0; i < slots.Length; i++)
+        {
+            using var key = SKImage.FromEncodedData(catalog.Preview(slots[i]));
+            var x = gap + i % cols * (cell + gap);
+            var y = gap + i / cols * (cell + gap);
+            surface.Canvas.Save();
+            surface.Canvas.ClipRoundRect(new SKRoundRect(new SKRect(x, y, x + cell, y + cell), 14), antialias: true);
+            surface.Canvas.DrawImage(key, x, y);
+            surface.Canvas.Restore();
+        }
+        using var png = surface.Snapshot().Encode(SKEncodedImageFormat.Png, 100);
+        File.WriteAllBytes(Path.Combine(output, "key-gallery.png"), png.ToArray());
+    }
+}

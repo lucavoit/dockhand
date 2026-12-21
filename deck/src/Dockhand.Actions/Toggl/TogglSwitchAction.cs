@@ -90,9 +90,9 @@ public sealed class TogglSwitchAction(TogglService toggl) : DeckAction<TogglSett
         var name = Settings.Label ?? (IsStopKey ? "Stop" : Settings.ProjectName ?? "Pick a project");
         var running = live && IsRunning;
 
-        g.Clear(running ? accent.WithAlpha(70) : Theme.Background);
+        g.Surface(IsStopKey ? Theme.Error : accent, glow: running ? 0.55f : 0.2f);
         if (!IsStopKey)
-            g.Rect(0, 0, KeyCanvas.Size, running ? 18 : 12, accent);
+            g.AccentPill(accent, running ? 60 : 34);
 
         if (_icon is not null)
         {

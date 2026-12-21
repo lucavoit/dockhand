@@ -19,11 +19,14 @@ public sealed class PageAction : LabelledAction<PageSettings>
 {
     protected override string DefaultLabel => Settings.Page switch
     {
-        "next" => "Next ›",
-        "previous" => "‹ Prev",
-        "back" => "‹ Back",
+        "next" => "Next page",
+        "previous" => "Prev page",
+        "back" => "Back",
         var page => page,
     };
+
+    protected override string? Glyph => Settings.Page is "back" or "previous" ? "back" : "page";
+    protected override SkiaSharp.SKColor DefaultAccent => KeyCanvas.Color("#a78bfa");
 
     public override Task OnKeyDownAsync()
     {
@@ -81,6 +84,8 @@ public sealed class MultiStep
 public sealed class MultiAction : LabelledAction<MultiSettings>
 {
     protected override string DefaultLabel => "Multi";
+    protected override string? Glyph => "layers";
+    protected override SkiaSharp.SKColor DefaultAccent => KeyCanvas.Color("#fb7185");
 
     public override async Task OnKeyDownAsync()
     {
@@ -118,10 +123,13 @@ public sealed class ToggleAction : DeckAction<ToggleSettings>
     public override void Render(KeyCanvas canvas)
     {
         var accent = Settings.Color is { } c ? KeyCanvas.Color(c) : Theme.Ok;
-        canvas.Clear(_on ? accent.WithAlpha(60) : Theme.Background);
-        canvas.Rect(0, 0, KeyCanvas.Size, 10, _on ? accent : Theme.Track);
-        canvas.TextBlock(Settings.Label ?? Title ?? "Toggle", 60, 22, Theme.Text, 2, 25, FontWeight.Bold);
-        canvas.Text(_on ? Settings.OnLabel : Settings.OffLabel, KeyCanvas.Center, 124, 20, _on ? accent : Theme.Dim, FontWeight.SemiBold);
+        canvas.Surface(_on ? accent : null, glow: 0.5f);
+        canvas.AccentPill(_on ? accent : Theme.Track);
+        canvas.TextBlock(Settings.Label ?? Title ?? "Toggle", 58, 22, Theme.Text, 2, 25, FontWeight.Bold);
+        var state = _on ? Settings.OnLabel : Settings.OffLabel;
+        var w = Math.Max(52, canvas.Measure(state, 15, FontWeight.Bold) + 24);
+        canvas.RoundRect(KeyCanvas.Center - w / 2, 108, w, 24, 12, _on ? accent : Theme.Track);
+        canvas.Text(state, KeyCanvas.Center, 125, 15, _on ? KeyCanvas.Color("#111318") : Theme.Dim, FontWeight.Bold);
     }
 
     public override void RenderPlaceholder(KeyCanvas canvas) => Render(canvas);

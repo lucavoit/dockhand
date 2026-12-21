@@ -74,7 +74,7 @@ public sealed class AiUsageAction(AiUsageService usage) : DeckAction<AiUsageSett
     public override void RenderPlaceholder(KeyCanvas canvas)
     {
         var t = Themes.GetValueOrDefault(Settings.Theme) ?? Themes["traffic"];
-        canvas.Clear(t.Bg);
+        canvas.Surface(null, t.Bg);
         canvas.Text(IsClaude ? "Claude" : "Copilot", KeyCanvas.Center, 30, 20, t.Dim, FontWeight.SemiBold);
         canvas.Text("…", KeyCanvas.Center, 82, 42, t.Text, FontWeight.Bold);
     }
@@ -84,7 +84,7 @@ public sealed class AiUsageAction(AiUsageService usage) : DeckAction<AiUsageSett
         var t = Themes.GetValueOrDefault(Settings.Theme) ?? Themes["traffic"];
         var snapshot = usage.Current;
         var (used, limit, label, resets, error) = IsClaude ? Claude(snapshot) : Copilot(snapshot);
-        canvas.Clear(t.Bg);
+        canvas.Surface(null, t.Bg);
         if (error is not null)
         {
             DrawError(canvas, t, error);

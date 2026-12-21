@@ -57,7 +57,7 @@ public abstract class DeckAction
     /// </summary>
     public virtual void RenderPlaceholder(KeyCanvas canvas)
     {
-        canvas.Clear(Theme.Background);
+        canvas.Surface();
         canvas.TextBlock(Title ?? GetType().Name.Replace("Action", ""), 66, 22, Theme.Text, 3, 25, FontWeight.Bold);
     }
 
@@ -90,10 +90,12 @@ public abstract class DeckAction<TSettings> : DeckAction where TSettings : class
 /// <summary>Shared colours so built-in keys look consistent.</summary>
 public static class Theme
 {
-    public static readonly SKColor Background = KeyCanvas.Color("#14161c");
-    public static readonly SKColor Track = KeyCanvas.Color("#2a2e38");
-    public static readonly SKColor Text = KeyCanvas.Color("#e5e7eb");
-    public static readonly SKColor Dim = KeyCanvas.Color("#9ca3af");
+    public static readonly SKColor Background = KeyCanvas.DefaultSurface;
+    public static readonly SKColor Track = KeyCanvas.Color("#262e3f");
+    public static readonly SKColor Text = KeyCanvas.Color("#eef1f6");
+    public static readonly SKColor Dim = KeyCanvas.Color("#8c97ab");
+    /// <summary>Dockhand amber, the brand colour.</summary>
+    public static readonly SKColor Accent = KeyCanvas.Color("#f59e0b");
     public static readonly SKColor Ok = KeyCanvas.Color("#34d399");
     public static readonly SKColor Warn = KeyCanvas.Color("#f59e0b");
     public static readonly SKColor Error = KeyCanvas.Color("#ef4444");

@@ -561,7 +561,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
 
     private static void ErrorFrame(KeyCanvas canvas, string message)
     {
-        canvas.Clear(Theme.Background);
+        canvas.Surface(Theme.Error, glow: 0.3f);
         canvas.Text("ERROR", KeyCanvas.Center, 50, 26, Theme.Error, FontWeight.Bold);
         canvas.TextBlock(message, 80, 15, Theme.Text, 3, 17);
     }

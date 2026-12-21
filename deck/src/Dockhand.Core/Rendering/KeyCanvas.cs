@@ -58,6 +58,129 @@ public sealed class KeyCanvas
 
     public void Clear(string hex) => Clear(Color(hex));
 
+    /// <summary>
+    /// The standard key surface: a soft vertical gradient around <paramref name="baseColor"/> (or the
+    /// style's background), with an optional glow of <paramref name="accent"/> from the top edge.
+    /// </summary>
+    public void Surface(SKColor? accent = null, SKColor? baseColor = null, float glow = 0.28f)
+    {
+        var b = Style?.ParsedBackground ?? baseColor ?? DefaultSurface;
+        using (var paint = new SKPaint { IsAntialias = true })
+        {
+            paint.Shader = SKShader.CreateLinearGradient(new SKPoint(0, 0), new SKPoint(0, Size),
+                [Mix(b, SKColors.White, 0.05f), Mix(b, SKColors.Black, 0.25f)], SKShaderTileMode.Clamp);
+            Canvas.DrawRect(0, 0, Size, Size, paint);
+        }
+        if (accent is { } a && glow > 0)
+        {
+            using var paint = new SKPaint { IsAntialias = true };
+            paint.Shader = SKShader.CreateRadialGradient(new SKPoint(Center, -18), Size * 0.85f,
+                [a.WithAlpha((byte)(255 * glow)), a.WithAlpha(0)], SKShaderTileMode.Clamp);
+            Canvas.DrawRect(0, 0, Size, Size, paint);
+        }
+        // Hairline highlight along the top, like light on a key's edge.
+        using var line = new SKPaint { IsAntialias = true, Color = SKColors.White.WithAlpha(18) };
+        Canvas.DrawRect(0, 0, Size, 1.5f, line);
+    }
+
+    /// <summary>A short rounded accent bar at the top centre, the built-in keys' colour marker.</summary>
+    public void AccentPill(SKColor accent, float width = 34)
+    {
+        RoundRect(Center - width / 2, 9, width, 5, 2.5f, accent);
+    }
+
+    public static readonly SKColor DefaultSurface = new(0x15, 0x1A, 0x26);
+
+    public static SKColor Mix(SKColor a, SKColor b, float t) => new(
+        (byte)(a.Red + (b.Red - a.Red) * t), (byte)(a.Green + (b.Green - a.Green) * t),
+        (byte)(a.Blue + (b.Blue - a.Blue) * t), a.Alpha);
+
+    /// <summary>
+    /// A simple line icon centred on (<paramref name="cx"/>, <paramref name="cy"/>), <paramref name="size"/> wide.
+    /// Names: next, previous, back, page, playPause, play, stop, mute, volumeUp, volumeDown, keyboard, launch,
+    /// link, text, layers, toggle, clock.
+    /// </summary>
+    public bool Glyph(string name, float cx, float cy, float size, SKColor color)
+    {
+        var u = size / 24f; // icons are designed on a 24-unit grid
+        float X(float v) => cx + (v - 12) * u;
+        float Y(float v) => cy + (v - 12) * u;
+        using var stroke = Stroke(color, 2.2f * u);
+        stroke.StrokeCap = SKStrokeCap.Round;
+        stroke.StrokeJoin = SKStrokeJoin.Round;
+        using var fill = Fill(color);
+        using var path = new SKPath();
+        void Line(float x1, float y1, float x2, float y2) => Canvas.DrawLine(X(x1), Y(y1), X(x2), Y(y2), stroke);
+        void Tri(float x1, float y1, float x2, float y2, float x3, float y3, bool filled = true)
+        {
+            using var t = new SKPath();
+            t.MoveTo(X(x1), Y(y1)); t.LineTo(X(x2), Y(y2)); t.LineTo(X(x3), Y(y3)); t.Close();
+            Canvas.DrawPath(t, filled ? fill : stroke);
+        }
+        void Speaker()
+        {
+            using var t = new SKPath();
+            t.MoveTo(X(3), Y(9)); t.LineTo(X(7), Y(9)); t.LineTo(X(12), Y(4.5f)); t.LineTo(X(12), Y(19.5f)); t.LineTo(X(7), Y(15)); t.LineTo(X(3), Y(15)); t.Close();
+            Canvas.DrawPath(t, fill);
+        }
+        switch (name)
+        {
+            case "next":
+                Tri(4, 6, 12, 12, 4, 18); Tri(12, 6, 20, 12, 12, 18); break;
+            case "previous":
+                Tri(20, 6, 12, 12, 20, 18); Tri(12, 6, 4, 12, 12, 18); break;
+            case "play":
+                Tri(7, 4.5f, 19, 12, 7, 19.5f); break;
+            case "playPause":
+                Tri(3, 5, 12, 12, 3, 19); Line(15.5f, 6, 15.5f, 18); Line(20, 6, 20, 18); break;
+            case "stop":
+                RoundRect(X(5.5f), Y(5.5f), 13 * u, 13 * u, 2.5f * u, color); break;
+            case "mute":
+                Speaker(); Line(15.5f, 9, 21, 15); Line(21, 9, 15.5f, 15); break;
+            case "volumeUp":
+                Speaker(); Line(15, 12, 21, 12); Line(18, 9, 18, 15); break;
+            case "volumeDown":
+                Speaker(); Line(15, 12, 21, 12); break;
+            case "page":
+                Line(4, 12, 19, 12); Line(13.5f, 6.5f, 19, 12); Line(13.5f, 17.5f, 19, 12); break;
+            case "back":
+                Line(20, 12, 5, 12); Line(10.5f, 6.5f, 5, 12); Line(10.5f, 17.5f, 5, 12); break;
+            case "keyboard":
+                Canvas.DrawRoundRect(X(2.5f), Y(5.5f), 19 * u, 13 * u, 3 * u, 3 * u, stroke);
+                foreach (var x in new[] { 7f, 10.3f, 13.7f, 17f })
+                    Circle(X(x), Y(9.8f), 1.1f * u, color);
+                Line(8, 14.5f, 16, 14.5f);
+                break;
+            case "launch":
+                Canvas.DrawRoundRect(X(3.5f), Y(5), 15 * u, 15 * u, 3 * u, 3 * u, stroke);
+                Line(11, 13, 20.5f, 3.5f); Line(14, 3.5f, 20.5f, 3.5f); Line(20.5f, 3.5f, 20.5f, 10);
+                break;
+            case "link":
+                Canvas.DrawCircle(X(12), Y(12), 9 * u, stroke);
+                Line(3, 12, 21, 12);
+                Canvas.DrawOval(X(12), Y(12), 4 * u, 9 * u, stroke);
+                break;
+            case "text":
+                Line(5, 6, 19, 6); Line(12, 6, 12, 19); break;
+            case "layers":
+                path.MoveTo(X(12), Y(3.5f)); path.LineTo(X(21), Y(8)); path.LineTo(X(12), Y(12.5f)); path.LineTo(X(3), Y(8)); path.Close();
+                Canvas.DrawPath(path, stroke);
+                Line(3, 12.5f, 12, 17); Line(12, 17, 21, 12.5f); Line(3, 16.5f, 12, 21); Line(12, 21, 21, 16.5f);
+                break;
+            case "toggle":
+                Canvas.DrawRoundRect(X(2), Y(7), 20 * u, 10 * u, 5 * u, 5 * u, stroke);
+                Circle(X(17), Y(12), 3 * u, color);
+                break;
+            case "clock":
+                Canvas.DrawCircle(X(12), Y(12), 9 * u, stroke);
+                Line(12, 7, 12, 12); Line(12, 12, 15.5f, 14);
+                break;
+            default:
+                return false;
+        }
+        return true;
+    }
+
     public void Rect(float x, float y, float w, float h, SKColor color)
     {
         using var paint = Fill(color);
