@@ -151,7 +151,11 @@ public sealed class ControlPipe(DeckRuntime runtime, ProfileStore profiles, IHos
             case "sleep":
                 runtime.Sleep();
                 return "Asleep\n";
+            case "screensaver":
+                runtime.StartScreensaver();
+                return "Screensaver on\n";
             case "wake":
+                runtime.StopScreensaver();
                 runtime.Wake();
                 return "Awake\n";
             case "quit":
@@ -161,7 +165,7 @@ public sealed class ControlPipe(DeckRuntime runtime, ProfileStore profiles, IHos
                 profiles.Reload();
                 return "Profile reloaded\n";
             default:
-                return "Commands: status | page <name> | next | prev | brightness <0-100> | sleep | wake | reload | quit\n";
+                return "Commands: status | page <name> | next | prev | brightness <0-100> | sleep | screensaver | wake | reload | quit\n";
         }
     }
 

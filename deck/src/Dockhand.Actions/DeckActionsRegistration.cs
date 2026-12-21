@@ -22,6 +22,11 @@ public static class DeckActionsRegistration
         services.AddDeckAction<TypeTextAction>("system.text", "Type text", "System", "Types a snippet, independent of keyboard layout.");
         services.AddDeckAction<LaunchAction>("system.launch", "Open app or file", "System", "Opens a program, document or folder.");
         services.AddDeckAction<LaunchAction>("system.url", "Open website", "System", "Opens a URL in your default browser.");
+        services.AddDeckAction<CloseAction>("system.close", "Close app", "System", "Closes the front window, or a program by name.");
+        services.AddDeckAction<ScreenshotAction>("system.screenshot", "Screenshot", "System", "Snip an area, or capture the screen or window.");
+        services.AddDeckAction<PasswordAction>("system.password", "Password", "System", "Types a password saved in Windows Credential Manager.");
+        services.AddDeckAction<ScriptAction>("system.script", "PowerShell script", "System", "Runs a .ps1 file or an inline script and shows whether it worked.");
+        services.AddDeckAction<MouseAction>("mouse.event", "Mouse", "System", "Clicks, scrolls or moves the pointer.");
         services.AddDeckAction<MediaKeyAction>("media.key", "Media key", "Media", "Play/pause, next, previous, mute, volume.");
         services.AddDeckAction<AudioMuteAction>("audio.mute", "Mute toggle", "Media", "Mutes speakers or microphone and shows whether they are muted.");
         services.AddDeckAction<VolumeKnobAction>("media.volume", "Volume", "Media", "Turn for volume, press to mute.", ActionPlacement.Knob);
@@ -35,6 +40,8 @@ public static class DeckActionsRegistration
 
         // Info
         services.AddDeckAction<ClockAction>("info.clock", "Clock", "Info", "Time and date.");
+        services.AddDeckAction<StatsAction>("info.stats", "PC stats", "Info", "CPU, RAM, GPU, temperature, disk or network, as a gauge or a graph.");
+        services.AddDeckAction<TimerAction>("info.timer", "Timer", "Info", "Stopwatch or countdown. Press to start or pause, double press or hold to reset.");
 
         // AI usage (replaces plugins/ai-usage and its Node helper)
         services.AddSingleton(_ => new ClaudeUsageReader());

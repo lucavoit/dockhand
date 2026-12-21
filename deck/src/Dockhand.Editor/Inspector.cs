@@ -141,6 +141,11 @@ internal sealed class Inspector : UserControl
         var style = new SettingsEditor(_session.Catalog.StyleFields, EditorSession.StyleValues(_session.Document.Profile.Style));
         foreach (var field in _session.Catalog.StyleFields)
             card.Children.Add(FieldEditor(style, field, v => _session.SetDeckStyle(v)));
+
+        var screenCard = Section("Screensaver and sleep", "When nobody touches the deck. Any press ends the screensaver and does nothing else.");
+        var screen = new SettingsEditor(_session.Catalog.ScreenFields, _session.ScreenValues());
+        foreach (var field in _session.Catalog.ScreenFields)
+            screenCard.Children.Add(FieldEditor(screen, field, v => _session.SetScreen(v)));
     }
 
     private void AddHeading(string title, string kind)
@@ -347,7 +352,7 @@ internal sealed class Inspector : UserControl
             {
                 Title = "Key image",
                 AllowMultiple = false,
-                FileTypeFilter = [new Avalonia.Platform.Storage.FilePickerFileType("Images") { Patterns = ["*.png", "*.jpg", "*.jpeg"] }],
+                FileTypeFilter = [new Avalonia.Platform.Storage.FilePickerFileType("Images") { Patterns = ["*.png", "*.jpg", "*.jpeg", "*.gif"] }],
             });
             if (picked.Count > 0 && picked[0].TryGetLocalPath() is { } path)
             {

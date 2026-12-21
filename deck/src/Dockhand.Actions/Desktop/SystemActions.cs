@@ -18,33 +18,51 @@ public class LabelSettings
     [Color]
     public string? Color { get; set; }
 
-    /// <summary>A built-in icon name ("mic") or a PNG/JPEG file. Files keep their colours unless Color is set.</summary>
-    [Description("A built-in icon, or your own PNG/JPEG. Images keep their colours unless Color is set.")]
+    /// <summary>A built-in icon name ("mic") or a PNG/JPEG/GIF file. Files keep their colours unless Color is set.</summary>
+    [Description("A built-in icon, or your own PNG, JPEG or animated GIF. Images keep their colours unless Color is set.")]
     [Icon]
     public string? Icon { get; set; }
 }
 
 public abstract class LabelledAction<TSettings> : DeckAction<TSettings> where TSettings : LabelSettings, new()
 {
-    private SKImage? _icon;
-    private string? _iconPath;
+    private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
+    private bool _animating;
 
     protected virtual string DefaultLabel => "";
 
     /// <summary>Line icon drawn above the label when no icon file is set (see <see cref="KeyCanvas.Glyph"/>).</summary>
     protected virtual string? Glyph => null;
 
+    /// <summary>Built-in icon (<see cref="IconLibrary"/>) used when the profile sets none; wins over <see cref="Glyph"/>.</summary>
+    protected virtual string? DefaultIcon => null;
+
     /// <summary>Colour of the glow, pill and glyph when the profile sets no <c>color</c>.</summary>
     protected virtual SKColor DefaultAccent => Theme.Accent;
 
     public override void RenderPlaceholder(KeyCanvas canvas) => Render(canvas);
+
+    public override bool IsAnimated => _animating;
+
+    /// <summary>Starts the GIF animation, if the icon is one. Overrides must call the base.</summary>
+    public override Task OnAppearAsync()
+    {
+        if (!IconLibrary.Contains(Settings.Icon) && AnimatedImage.Load(Settings.Icon) is { IsAnimated: true } gif)
+        {
+            _animating = true;
+            _clock.Restart();
+            RedrawEvery(gif.FrameInterval);
+        }
+        return Task.CompletedTask;
+    }
 
     public override void Render(KeyCanvas canvas)
     {
         var accent = Settings.Color is { } c ? KeyCanvas.Color(c) : IconLibrary.KeyColor(Settings.Icon) ?? DefaultAccent;
         canvas.Surface(accent);
         var label = Settings.Label ?? Title ?? DefaultLabel;
-        var builtIn = IconLibrary.Contains(Settings.Icon) ? Settings.Icon : null;
+        var builtIn = IconLibrary.Contains(Settings.Icon) ? Settings.Icon
+            : string.IsNullOrEmpty(Settings.Icon) && IconLibrary.Contains(DefaultIcon) ? DefaultIcon : null;
         var image = builtIn is null ? LoadIcon() : null;
         if (label.Length == 0 && (builtIn is not null || image is not null))
         {
@@ -76,16 +94,7 @@ public abstract class LabelledAction<TSettings> : DeckAction<TSettings> where TS
         }
     }
 
-    private SKImage? LoadIcon()
-    {
-        if (Settings.Icon is not { Length: > 0 } path)
-            return null;
-        if (_iconPath == path)
-            return _icon;
-        _iconPath = path;
-        _icon = File.Exists(path) ? SKImage.FromEncodedData(path) : null;
-        return _icon;
-    }
+    private SKImage? LoadIcon() => AnimatedImage.Load(Settings.Icon)?.FrameAt(_clock.Elapsed);
 }
 
 public sealed class HotkeySettings : LabelSettings
@@ -95,6 +104,9 @@ public sealed class HotkeySettings : LabelSettings
     public List<string> Keys { get; set; } = [];
 
     public int DelayMs { get; set; } = 30;
+
+    [Description("Send as hardware key presses (scan codes), for games that ignore normal shortcuts.")]
+    public bool Hardware { get; set; }
 }
 
 /// <summary>system.hotkey: sends one or more key chords to the focused window.</summary>
@@ -110,7 +122,7 @@ public sealed class HotkeyAction : LabelledAction<HotkeySettings>
         {
             if (i > 0)
                 await Task.Delay(Settings.DelayMs);
-            WindowsInput.SendChord(WindowsInput.ParseChord(Settings.Keys[i]));
+            WindowsInput.SendChord(WindowsInput.ParseChord(Settings.Keys[i]), Settings.Hardware);
         }
     }
 }
@@ -147,6 +159,11 @@ public sealed class LaunchSettings : LabelSettings
     /// <summary>Run without a window (scripts). Only applies to programs.</summary>
     [Description("Run without a window (scripts). Only applies to programs.")]
     public bool Hidden { get; set; }
+
+    /// <summary>Websites only: open in this browser instead of the default one.</summary>
+    [Description("Websites only: open in this browser instead of the default one, or the path of its .exe.")]
+    [Choices("chrome", "msedge", "firefox", "brave", "opera")]
+    public string? Browser { get; set; }
 }
 
 /// <summary>system.launch / system.url: opens a program, file, folder or URL.</summary>
@@ -158,16 +175,24 @@ public sealed class LaunchAction : LabelledAction<LaunchSettings>
 
     public override Task OnKeyDownAsync()
     {
-        var info = new ProcessStartInfo(Settings.Path)
-        {
-            UseShellExecute = !Settings.Hidden,
-            CreateNoWindow = Settings.Hidden,
-            WorkingDirectory = Settings.WorkingDirectory ?? "",
-        };
-        foreach (var arg in Settings.Arguments)
-            info.ArgumentList.Add(arg);
-        using var _ = Process.Start(info);
+        using var _ = Process.Start(StartInfo(Settings));
         return Task.CompletedTask;
+    }
+
+    /// <summary>What <see cref="OnKeyDownAsync"/> starts; a website with a browser set opens in that browser.</summary>
+    public static ProcessStartInfo StartInfo(LaunchSettings settings)
+    {
+        if (settings.Path.Contains("://", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(settings.Browser))
+            return new ProcessStartInfo(settings.Browser) { UseShellExecute = true, ArgumentList = { settings.Path } };
+        var info = new ProcessStartInfo(settings.Path)
+        {
+            UseShellExecute = !settings.Hidden,
+            CreateNoWindow = settings.Hidden,
+            WorkingDirectory = settings.WorkingDirectory ?? "",
+        };
+        foreach (var arg in settings.Arguments)
+            info.ArgumentList.Add(arg);
+        return info;
     }
 }
 

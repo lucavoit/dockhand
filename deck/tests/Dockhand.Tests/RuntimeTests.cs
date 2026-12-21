@@ -218,4 +218,24 @@ public sealed class RuntimeTests : IAsyncDisposable
             .Replace("{ \"action\": \"test.counter\" }, null", "{ \"action\": \"test.counter\", \"style\": { \"background\": \"#00ff00\" } }, null"));
         await Wait.Until(() => LastFrame(0) is { } f && IsColor(f, SKColors.Lime), because: "key's own background wins");
     }
+
+    [Fact]
+    public async Task Screensaver_covers_keys_and_the_next_press_only_ends_it()
+    {
+        var host = await StartAsync();
+        var runtime = host.Services.GetRequiredService<DeckRuntime>();
+        host.Services.GetRequiredService<GateService>().Open();
+        await Wait.Until(() => LastFrame(0) is { } f && IsColor(f, SKColors.Red), because: "live render");
+
+        runtime.StartScreensaver();
+        Assert.True(runtime.IsScreensaverOn);
+        await Wait.Until(() => LastFrame(0) is { } f && IsColor(f, SKColors.Black), because: "screensaver frame");
+
+        var downs = CounterAction.Downs;
+        runtime.Simulate(new InputEvent(Control.Key(0), InputKind.Down));
+        Assert.False(runtime.IsScreensaverOn);
+        await Wait.Until(() => LastFrame(0) is { } f && IsColor(f, SKColors.Red), because: "keys drawn again");
+        await Task.Delay(50);
+        Assert.Equal(downs, CounterAction.Downs);
+    }
 }

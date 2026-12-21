@@ -95,7 +95,7 @@ keeps a copy as `profile.json.bak`.
 ```jsonc
 {
   "brightness": 70,
-  "sleepAfterMinutes": 0,
+  "screen": { "screensaverAfterMinutes": 5, "screensaverImage": "C:\\Pictures\\waves.gif", "screensaverClock": true, "sleepAfterMinutes": 30 },
   "style": { "preset": "glass", "font": "Segoe UI", "textColor": "#e5e7eb", "background": "#111827" },
   "pages": {
     "main": {
@@ -120,7 +120,7 @@ keeps a copy as `profile.json.bak`.
 
 Keys with a `label`, `color` and `icon` (hotkey, text, launch, media, page, multi, Toggl) take
 `"icon": "mic"`: any of the ~2,500 built-in [Lucide](https://lucide.dev/icons) icons by name, or
-`"icon": "brand:spotify"`: any of the ~3,400 [Simple Icons](https://simpleicons.org) brand logos,
+Icons can be animated GIFs too. `"icon": "brand:spotify"`: any of the ~3,400 [Simple Icons](https://simpleicons.org) brand logos,
 drawn in the brand's own colour unless `color` is set; or the path of your own PNG/JPEG. Images
 keep their colours unless `color` is set. The editor's icon picker has an Icons and a Brands tab
 and searches by name and keyword. Brand logos are trademarks of their owners; some brands (Slack,
@@ -128,9 +128,14 @@ Microsoft Teams) asked Simple Icons to remove theirs, so use your own PNG for th
 
 | Action | Where | Settings |
 |---|---|---|
-| `system.hotkey` | key/button | `keys: ["Ctrl+Shift+M", …]`, `delayMs`, `label`, `color`, `icon` |
+| `system.hotkey` | key/button | `keys: ["Ctrl+Shift+M", …]`, `delayMs`, `hardware` (scan codes, for games), `label`, `color`, `icon` |
 | `system.text` | key/button | `text` |
-| `system.launch`, `system.url` | key/button | `path`, `arguments`, `workingDirectory`, `hidden` |
+| `system.close` | key/button | `process` (e.g. spotify; empty = front window, Alt+F4), `force` |
+| `system.screenshot` | key/button | `mode`: snip (pick an area), screen (save to Pictures\Screenshots), window, clipboard |
+| `system.password` | key/button | `secret` (saved with `Dockhand secret set <name>`), `pressEnter` |
+| `system.script` | key/button | `file` (.ps1) or `script` (inline PowerShell), `shell` (powershell, pwsh), `hidden`, `showOutput`, `timeoutSeconds`. Flashes green or red by exit code. |
+| `mouse.event` | key/button | `action`: click, rightClick, middleClick, doubleClick, scrollUp/Down/Left/Right, moveTo, moveBy; `x`, `y`, `amount` |
+| `system.launch`, `system.url` | key/button | `path`, `arguments`, `workingDirectory`, `hidden`, `browser` (websites: chrome, msedge, firefox, … or an .exe) |
 | `media.key` | key/button | `key`: playPause, next, previous, stop, mute, volumeUp, volumeDown |
 | `audio.mute` | key/button | `device` (speakers, microphone), `onIcon`, `mutedIcon`, `label`, `color`. Reads Windows' mute state and shows it. |
 | `media.volume` | knob | `step`; press mutes |
@@ -140,6 +145,8 @@ Microsoft Teams) asked Simple Icons to remove theirs, so use your own PNG for th
 | `deck.multi` | key/button | `steps: [{ action, settings, delayMs }]` |
 | `deck.toggle` | key/button | `on`, `off` (each `{ action, settings }`), `onLabel`, `offLabel`, `onIcon`, `offIcon` |
 | `info.clock` | key | `format`, `dateFormat` |
+| `info.stats` | key | `metric` (cpu, ram, gpu, temperature, disk, download, upload), `display` (ring, graph), `drive`, `interval`, `label`, `color` |
+| `info.timer` | key/knob | `mode` (stopwatch, countdown), `minutes`, `seconds`, `label`, `sound`. Press starts/pauses, double press or hold resets; turning a knob sets the countdown. |
 | `ai.usage` | key | `provider` (claude, copilot), `claudeMetric`, `claudeLimit`, `style`, `theme`: same as the old plugin |
 | `toggl.switch` | key | `projectId` (empty = stop key), `workspaceId`, `projectName`, `projectColor`, `description`, `label`, `icon` |
 
@@ -151,7 +158,7 @@ Dockhand start                    run in the background and return
 Dockhand edit                     open the editor (same as left-clicking the tray icon)
 Dockhand detect | test            hardware check
 Dockhand ctl status               page, brightness, every key's action, every service's state
-Dockhand ctl page <name> | next | prev | brightness <n> | sleep | wake | reload | quit
+Dockhand ctl page <name> | next | prev | brightness <n> | sleep | screensaver | wake | reload | quit
 Dockhand secret set toggl         API token -> Windows Credential Manager
 Dockhand copilot-login            one-time GitHub device login for the Copilot quota
 Dockhand toggl projects           project ids and colours to paste into the profile
@@ -216,6 +223,12 @@ Decisions that shape the code, and why. New ones get added here.
 | **Built-in icons: Lucide, bundled and drawn as vectors** | ~2,500 consistent line icons (ISC licence) in one 170 KB compressed file inside the app, converted at build time to one SVG path per icon and drawn with Skia, so they match the look of the built-in glyphs and stay sharp at 60 px. Nothing is downloaded at run time. | Icon fonts, PNG packs, or fetching icons online. |
 | **Brand logos: Simple Icons, bundled** (`brand:` names) | ~3,400 single-colour brand logos (CC0) with each brand's colour, in one compressed file next to Lucide, so app keys need no third-party plugin or download. Dark brand colours are lightened so they show on dark keys. | Asking for PNGs for every app. |
 | **Mute toggle reads Windows' state** (`audio.mute`, Core Audio COM, polled every 0.7 s while visible) | The key shows the real state even when you mute elsewhere (Teams, the taskbar). A small COM interop file, no NuGet package. Polling is cheaper and simpler than registering audio callbacks. | Sending the mute media key and guessing the state. |
+| **Animated GIFs decoded once, frame picked by time** (`AnimatedImage`) | Frames are decoded into memory once per file; a key redraws at the GIF's frame rate (at most ~15 fps) and only changed images are uploaded. Animated frames skip the disk frame cache. | Re-decoding per frame, or caching every frame on disk. |
+| **Screensaver drawn by the runtime** (`screen` in profile.json) | One picture or GIF spread across all keys like a wallpaper, with an optional clock; while it shows, keys don't upload and the next press only ends it. Sleep after idle still turns the screen off later. | A screensaver action per key. |
+| **Screenshots via Windows' own shortcuts** | Snipping Tool (Win+Shift+S) and Win+PrintScreen already save and copy; no capture code or extra install. | Own GDI capture. |
+| **PC stats from Windows' own counters** (`SystemStats`) | CPU from kernel times, RAM from memory status, GPU and temperature from performance counters, network from adapter byte counts: no driver, no admin rights, no package such as LibreHardwareMonitor. The catch: temperature is the ACPI thermal zone (a board sensor), not the exact CPU core. | LibreHardwareMonitor (needs admin and a kernel driver). |
+| **Scripts run as `-EncodedCommand`** | Inline PowerShell is passed base64-encoded, so quotes and newlines never break. Scripts run off the input queue, so the key shows "running" and other keys stay responsive. | Writing temp .ps1 files, or quoting on the command line. |
+| **Passwords from Credential Manager** | `system.password` types a secret saved with `Dockhand secret set`; nothing in the profile. | Passwords in profile.json. |
 | **Editor look: Fluent dark + brand amber**, styles in one file (`Ui.cs`) | Amber `#F59E0B` from the logo is the only accent (selection, toggles, primary buttons) on deep slate surfaces; pages are tabs, settings sit in cards. One palette file keeps it consistent and easy to change. | Per-control colours scattered through the code. |
 | **Editor is a separate process** (`Dockhand.exe edit`) | The always-running deck process never loads the UI framework, so it stays small (about 90 MB, no Avalonia). Closing or crashing the editor can't stop the deck. | Editor inside the background process. |
 | **Forms built from the settings classes** | `[Description]`, `[Choices]`, `[Color]`, `[Multiline]` on a settings property give it a form field; adding an action needs no UI code. | A hand-made form per action. |
@@ -240,7 +253,7 @@ tray shows) and the full mark from 32 px up.
 ## Not done yet
 
 - Verified on real hardware (tomorrow): image size, rotation, key-up, keep-alive interval.
-- Audio device switching (mute toggle with state is done, untested on Windows), OBS/Home Assistant integrations.
+- Audio device switching, OBS/Home Assistant integrations.
 - Stage two: virtual buttons in the tray for when the deck is unplugged. The pieces exist: the
   runtime runs and renders without a device, and the control pipe already serves key images and
   takes presses (that is how the editor's test mode works).

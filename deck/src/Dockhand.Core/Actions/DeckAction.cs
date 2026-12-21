@@ -40,6 +40,9 @@ public abstract class DeckAction
 
     public virtual PressPolicy WhenNotReady => PressPolicy.Wait;
 
+    /// <summary>True while the key plays an animation; its frames are then not written to the frame cache.</summary>
+    public virtual bool IsAnimated => false;
+
     public virtual Task OnAppearAsync() => Task.CompletedTask;
     public virtual Task OnDisappearAsync() => Task.CompletedTask;
     public virtual Task OnKeyDownAsync() => Task.CompletedTask;

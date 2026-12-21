@@ -146,6 +146,21 @@ public sealed class EditorSession : IDisposable
         Changed?.Invoke();
     }
 
+    /// <summary>Sets the screensaver and sleep settings.</summary>
+    public void SetScreen(JsonElement? values)
+    {
+        var screen = values is { ValueKind: JsonValueKind.Object } v ? v.Deserialize<ScreenSettings>(ProfileJson.Options) : null;
+        Document.SetScreen(screen is null || screen.IsDefault ? null : screen);
+        Changed?.Invoke();
+    }
+
+    public JsonElement ScreenValues()
+    {
+        var profile = Document.Profile;
+        var screen = profile.Screen ?? new ScreenSettings { SleepAfterMinutes = profile.SleepAfterMinutes };
+        return JsonSerializer.SerializeToElement(screen, ProfileJson.Options);
+    }
+
     public static JsonElement? StyleValues(KeyStyle? style) =>
         style is null || style.IsEmpty ? null : JsonSerializer.SerializeToElement(style, ProfileJson.Options);
 

@@ -382,6 +382,19 @@ public sealed class KeyCanvas
         return y;
     }
 
+    /// <summary>
+    /// Draws this key's part of a picture spread over a grid of keys (screensaver). The picture
+    /// covers the whole grid, cropped to fit, like a desktop wallpaper.
+    /// </summary>
+    public void Tile(SKImage image, int column, int row, int columns, int rows)
+    {
+        var scale = Math.Max(columns * Size / image.Width, rows * Size / image.Height);
+        var offsetX = (columns * Size - image.Width * scale) / 2;
+        var offsetY = (rows * Size - image.Height * scale) / 2;
+        var dest = SKRect.Create(offsetX - column * Size, offsetY - row * Size, image.Width * scale, image.Height * scale);
+        Canvas.DrawImage(image, dest, new SKSamplingOptions(SKCubicResampler.Mitchell));
+    }
+
     /// <summary>Draws an image fitted into the square at (x, y), optionally recoloured by its alpha.</summary>
     public void Image(SKImage image, float x, float y, float size, SKColor? tint = null)
     {
