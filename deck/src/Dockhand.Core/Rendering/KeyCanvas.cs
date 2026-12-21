@@ -184,6 +184,26 @@ public sealed class KeyCanvas
         (byte)(a.Blue + (b.Blue - a.Blue) * t), a.Alpha);
 
     /// <summary>
+    /// Draws a built-in icon (<see cref="IconLibrary"/>, e.g. "mic") centred on (cx, cy),
+    /// <paramref name="size"/> wide, in the current look's icon colour. False if the name is unknown.
+    /// </summary>
+    public bool Icon(string name, float cx, float cy, float size, SKColor color)
+    {
+        if (IconLibrary.Path(name) is not { } path)
+            return false;
+        var u = size / 24f;
+        using var paint = Stroke(IconColor(color), Preset == KeyStyle.Cartoon ? 2.6f : 2f);
+        paint.StrokeCap = SKStrokeCap.Round;
+        paint.StrokeJoin = SKStrokeJoin.Round;
+        Canvas.Save();
+        Canvas.Translate(cx - 12 * u, cy - 12 * u);
+        Canvas.Scale(u);
+        Canvas.DrawPath(path, paint);
+        Canvas.Restore();
+        return true;
+    }
+
+    /// <summary>
     /// A simple line icon centred on (<paramref name="cx"/>, <paramref name="cy"/>), <paramref name="size"/> wide.
     /// Names: next, previous, back, page, playPause, play, stop, mute, volumeUp, volumeDown, keyboard, launch,
     /// link, text, layers, toggle, clock.

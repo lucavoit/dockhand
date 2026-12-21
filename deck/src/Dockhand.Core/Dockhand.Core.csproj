@@ -12,6 +12,7 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Rendering\Fonts\*.ttf" LogicalName="Fonts.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Rendering\Icons\lucide.txt.gz" LogicalName="Icons.lucide.txt.gz" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Dockhand.Tests" />

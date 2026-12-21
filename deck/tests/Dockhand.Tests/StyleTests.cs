@@ -102,6 +102,22 @@ public sealed class StyleTests : IDisposable
         Assert.DoesNotContain("style", File.ReadAllText(path));
     }
 
+    [Fact]
+    public void Built_in_icons_load_search_and_draw()
+    {
+        Assert.True(IconLibrary.Entries.Count > 1500);
+        Assert.Equal("mic", IconLibrary.Search("mic")[0].Name);
+        Assert.Contains(IconLibrary.Search("microphone"), e => e.Name == "mic");
+        Assert.Empty(IconLibrary.Search("zzzz-nothing"));
+        using var bitmap = Draw(null, c =>
+        {
+            c.Clear(SKColors.Black);
+            Assert.True(c.Icon("mic", KeyCanvas.Center, KeyCanvas.Center, 96, SKColors.White));
+            Assert.False(c.Icon("not-an-icon", 0, 0, 10, SKColors.White));
+        });
+        Assert.Contains(Pixels(bitmap, 0, 144), p => p.Red > 200);
+    }
+
     private static SKBitmap Draw(KeyStyle? style, Action<KeyCanvas> draw) =>
         SKBitmap.Decode(KeyRenderer.RenderPreviewPng(draw, style: style));
 

@@ -39,11 +39,15 @@ public sealed class ChoicesAttribute(params string[] values) : Attribute
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class ColorAttribute : Attribute;
 
+/// <summary>The editor shows an icon picker: a built-in icon name or an image file.</summary>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class IconAttribute : Attribute;
+
 /// <summary>Marks a string setting as multi-line text.</summary>
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class MultilineAttribute : Attribute;
 
-public enum SettingKind { Text, Multiline, Number, Integer, Toggle, Color, Choice, List, Json }
+public enum SettingKind { Text, Multiline, Number, Integer, Toggle, Color, Choice, List, Json, Icon }
 
 /// <summary>One field of an action's settings, as the editor shows it.</summary>
 public sealed record SettingField(
@@ -111,6 +115,8 @@ public static class SettingsSchema
         {
             if (p.GetCustomAttribute<ColorAttribute>() is not null)
                 return SettingKind.Color;
+            if (p.GetCustomAttribute<IconAttribute>() is not null)
+                return SettingKind.Icon;
             return p.GetCustomAttribute<MultilineAttribute>() is not null ? SettingKind.Multiline : SettingKind.Text;
         }
         if (type == typeof(bool))

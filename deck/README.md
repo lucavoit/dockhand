@@ -118,6 +118,11 @@ keeps a copy as `profile.json.bak`.
 | `textSize` | Percent of normal, 50–200. |
 | `background` | `#rrggbb`. Replaces the action's background colour. |
 
+Keys with a `label`, `color` and `icon` (hotkey, text, launch, media, page, multi, Toggl) take
+`"icon": "mic"`: any of the ~2,500 built-in [Lucide](https://lucide.dev/icons) icons by name, or
+the path of your own PNG/JPEG. Images keep their colours unless `color` is set. The editor's icon
+picker searches the built-in set by name and keyword.
+
 | Action | Where | Settings |
 |---|---|---|
 | `system.hotkey` | key/button | `keys: ["Ctrl+Shift+M", …]`, `delayMs`, `label`, `color`, `icon` |
@@ -204,6 +209,7 @@ Decisions that shape the code, and why. New ones get added here.
 | **Styles applied by the canvas**, not by each action | Font, text colour/size and background work for every action, including new ones, with no extra code. Only white/grey text is recoloured, so status colours keep their meaning. | A style setting on every action. |
 | **Editor in Avalonia 12, written in C# code (no XAML)** | Native, cross-platform .NET UI with a dark Fluent theme; plain code is compile-checked and short for a handful of screens; renders headless, so tests take the screenshots. | WPF/WinForms (Windows-only, can't be tested headless here), a web UI (needs a browser engine). |
 | **Key looks as presets drawn by the canvas** (`KeyCanvas.Surface`, `Glyph`, `Badge`; modern, glass, cartoon) | Actions say *what* to show (accent colour, icon, label); the canvas decides *how* for the chosen preset, so every action, including future ones, gets all three looks. Icons are vector line drawings: sharp at 60 px, nothing to ship. Cartoon maps the whole canvas onto its sticker face, so actions never need to know about the outline. Each kind of action has its own default colour (hotkeys amber, media blue, pages violet, apps green). | Flat colour bars and text only. |
+| **Built-in icons: Lucide, bundled and drawn as vectors** | ~2,500 consistent line icons (ISC licence) in one 170 KB compressed file inside the app, converted at build time to one SVG path per icon and drawn with Skia, so they match the look of the built-in glyphs and stay sharp at 60 px. Nothing is downloaded at run time. | Icon fonts, PNG packs, or fetching icons online. |
 | **Editor look: Fluent dark + brand amber**, styles in one file (`Ui.cs`) | Amber `#F59E0B` from the logo is the only accent (selection, toggles, primary buttons) on deep slate surfaces; pages are tabs, settings sit in cards. One palette file keeps it consistent and easy to change. | Per-control colours scattered through the code. |
 | **Editor is a separate process** (`Dockhand.exe edit`) | The always-running deck process never loads the UI framework, so it stays small (about 90 MB, no Avalonia). Closing or crashing the editor can't stop the deck. | Editor inside the background process. |
 | **Forms built from the settings classes** | `[Description]`, `[Choices]`, `[Color]`, `[Multiline]` on a settings property give it a form field; adding an action needs no UI code. | A hand-made form per action. |
@@ -218,7 +224,8 @@ Decisions that shape the code, and why. New ones get added here.
 
 The logo is a **D that is also a knob**, turned to the right, in amber `#F59E0B`. Files in
 [docs/brand](docs/brand): the mark (`dockhand-mark.svg`, plus `dockhand-mark-small.svg` with a
-simpler pointer for 16–24 px), logo lockups and wordmarks for dark and light backgrounds. The cartoon key preset uses Fredoka
+simpler pointer for 16–24 px), logo lockups and wordmarks for dark and light backgrounds. Built-in key icons are [Lucide](https://lucide.dev) (ISC licence,
+`src/Dockhand.Core/Rendering/Icons`). The cartoon key preset uses Fredoka
 (SIL Open Font License, `src/Dockhand.Core/Rendering/Fonts`), embedded in the app. The
 wordmark is Sora Bold (SIL Open Font License), converted to outlines so no font is needed. The app
 icon `src/Dockhand.Host/Assets/dockhand.ico` uses the small mark at 16 and 24 px (that is what the

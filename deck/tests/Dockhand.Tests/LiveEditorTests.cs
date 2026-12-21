@@ -132,6 +132,12 @@ public sealed class LiveEditorTests : IAsyncDisposable
             Save("editor-knob.png");
 
             session.Select(Control.Key(3));
+            var hotkey = new SettingsEditor(session.Catalog.Fields("system.hotkey"), session.SlotOf(Control.Key(3))!.Settings);
+            hotkey.SetText(session.Catalog.Fields("system.hotkey").First(f => f.Key == "icon"), "mic-off");
+            session.SetSettings(Control.Key(3), hotkey.ToElement());
+            session.EditDeckStyle();
+            session.Select(Control.Key(3));
+            await Settle();
             await Settle();
             Save("editor-hotkey.png");
 

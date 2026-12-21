@@ -5,6 +5,9 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Dockhand.Core.Actions;
 using KeyCanvas = Dockhand.Core.Rendering.KeyCanvas;
+using IconLibrary = Dockhand.Core.Rendering.IconLibrary;
+using Avalonia.Controls.Primitives;
+using Avalonia.Platform.Storage;
 using Dockhand.Device;
 using DeckControl = Dockhand.Device.Control;
 
@@ -246,6 +249,9 @@ internal sealed class Inspector : UserControl
                 }
                 input = row;
                 break;
+            case SettingKind.Icon:
+                input = IconPicker(editor.GetText(field), Apply);
+                break;
             case SettingKind.Multiline:
             case SettingKind.List:
             case SettingKind.Json:
@@ -275,6 +281,116 @@ internal sealed class Inspector : UserControl
         var stack = (StackPanel)Field(field.Label, input, field.Description);
         stack.Children.Add(error);
         return stack;
+    }
+
+    /// <summary>
+    /// The icon field: a preview, the current name or file, and a flyout to search the built-in
+    /// icons or pick an image file.
+    /// </summary>
+    private Avalonia.Controls.Control IconPicker(string current, Action<string?> apply)
+    {
+        var preview = new Border
+        {
+            Width = 44, Height = 44, CornerRadius = new CornerRadius(10), Background = Ui.Raised,
+            BorderBrush = Ui.Line, BorderThickness = new Thickness(1),
+        };
+        var caption = new TextBlock { Foreground = Ui.Dim, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 150 };
+        void Show(string value)
+        {
+            preview.Child = IconView(value, 26);
+            caption.Text = value.Length == 0 ? "No icon" : IconLibrary.Contains(value) ? value : System.IO.Path.GetFileName(value);
+            ToolTip.SetTip(caption, value.Length == 0 ? null : value);
+        }
+        Show(current);
+
+        var choose = Ui.Button("Choose…", "ghost");
+        var flyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedRight };
+        choose.Flyout = flyout;
+
+        var search = new TextBox { PlaceholderText = "Search 2,500 icons: mic, play, folder…", Width = 340 };
+        var grid = new WrapPanel { Width = 340 };
+        var count = new TextBlock { Foreground = Ui.Faint, FontSize = 11.5 };
+        void Fill()
+        {
+            grid.Children.Clear();
+            var results = IconLibrary.Search(search.Text, 80);
+            count.Text = results.Count == 0 ? "No icons match." : results.Count == 80 ? "Showing the first 80 matches." : $"{results.Count} icons";
+            foreach (var entry in results)
+            {
+                var b = new Button { Content = IconView(entry.Name, 22), Width = 42, Height = 42, Padding = new Thickness(0), Margin = new Thickness(0, 0, 4, 4) };
+                b.Classes.Add("ghost");
+                ToolTip.SetTip(b, entry.Name);
+                var name = entry.Name;
+                b.Click += (_, _) => { Show(name); apply(name); flyout.Hide(); };
+                grid.Children.Add(b);
+            }
+        }
+        search.TextChanged += (_, _) => Fill();
+
+        var file = Ui.Button("Image file…", "ghost", "A PNG or JPEG from your PC");
+        file.Click += async (_, _) =>
+        {
+            if (TopLevel.GetTopLevel(this)?.StorageProvider is not { } storage)
+                return;
+            var picked = await storage.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions
+            {
+                Title = "Key image",
+                AllowMultiple = false,
+                FileTypeFilter = [new Avalonia.Platform.Storage.FilePickerFileType("Images") { Patterns = ["*.png", "*.jpg", "*.jpeg"] }],
+            });
+            if (picked.Count > 0 && picked[0].TryGetLocalPath() is { } path)
+            {
+                Show(path);
+                apply(path);
+                flyout.Hide();
+            }
+        };
+        var none = Ui.Button("No icon", "ghost");
+        none.Click += (_, _) => { Show(""); apply(""); flyout.Hide(); };
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        actions.Children.Add(file);
+        actions.Children.Add(none);
+
+        var body = new StackPanel { Spacing = 10, Margin = new Thickness(2) };
+        body.Children.Add(search);
+        body.Children.Add(new ScrollViewer { Content = grid, MaxHeight = 300 });
+        body.Children.Add(count);
+        body.Children.Add(actions);
+        flyout.Content = body;
+        flyout.Opened += (_, _) => { if (grid.Children.Count == 0) Fill(); search.Focus(); };
+
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+        row.Children.Add(preview);
+        row.Children.Add(caption);
+        row.Children.Add(choose);
+        return row;
+    }
+
+    /// <summary>A built-in icon as crisp vector strokes, or a small image for a file, or nothing.</summary>
+    private static Avalonia.Controls.Control? IconView(string value, double size)
+    {
+        if (IconLibrary.Find(value) is { } entry)
+        {
+            var path = new Avalonia.Controls.Shapes.Path
+            {
+                Data = Geometry.Parse(entry.PathData), Stroke = Ui.Text, StrokeThickness = 2,
+                StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round, Width = 24, Height = 24,
+            };
+            return new Viewbox { Child = new Canvas { Width = 24, Height = 24, Children = { path } }, Width = size, Height = size };
+        }
+        if (value.Length > 0 && File.Exists(value))
+        {
+            try
+            {
+                using var stream = File.OpenRead(value);
+                return new Image { Source = new Avalonia.Media.Imaging.Bitmap(stream), Width = size, Height = size };
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+        return null;
     }
 
     private static Avalonia.Controls.Control Field(string label, Avalonia.Controls.Control input, string? help)
