@@ -87,8 +87,11 @@ dotnet build installer/Dockhand.Installer -c Release -p:Version=0.1.0 -p:Install
 The MSI installs `Dockhand.exe` (self-contained, single file) to Program Files, registers the logon
 task for all users, starts the deck for you, and removes the task on uninstall. 
 CI (`.github/workflows/ci.yml`) builds and tests on Windows and Linux for every push to main and every
-PR, and attaches the MSI as a build artifact. To publish a release, push a tag such as `v0.2.0`:
-`release.yml` tests, builds `Dockhand-0.2.0-x64.msi` and creates a GitHub release with it.
+PR, and attaches the MSI as a build artifact. To publish a release, open Actions > Release > Run workflow,
+keep `main` and enter a version such as `0.2.0` (or push the tag `v0.2.0`): `release.yml` tests,
+builds `Dockhand-0.2.0-x64.msi` and creates the tag and a GitHub release with it. Give each release
+a new middle number, and set the same one in `ci.yml`: Windows won't install an older version over
+a newer one, and test builds are numbered `0.2.<run>`.
 
 ## First run on the hardware
 

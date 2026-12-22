@@ -59,7 +59,9 @@ jobs:
         with:
           global-json-file: deck/global.json
       - name: Build MSI
-        run: dotnet build installer/Dockhand.Installer -c Release -p:Version=0.1.${{ github.run_number }} -p:InstallKitBuildOnBuild=true
+        # Newer than the last release (0.2.0) and older than the next, so installs upgrade in order.
+        # Raise the middle number with every release.
+        run: dotnet build installer/Dockhand.Installer -c Release -p:Version=0.2.${{ github.run_number }} -p:InstallKitBuildOnBuild=true
       - uses: actions/upload-artifact@v7
         with:
           name: Dockhand-msi
