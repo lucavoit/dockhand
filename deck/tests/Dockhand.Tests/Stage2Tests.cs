@@ -200,6 +200,14 @@ public sealed class Stage2Tests : IDisposable
     public void Remote_answers_only_the_local_network(string address, bool expected) =>
         Assert.Equal(expected, RemoteServer.IsLocalNetwork(IPAddress.Parse(address)));
 
+    /// <summary>Its own counter: RuntimeTests runs in parallel and expects exact counts from its action.</summary>
+    public sealed class RemotePressAction : Dockhand.Core.Actions.DeckAction
+    {
+        public static int Downs;
+        public override Task OnKeyDownAsync() { Interlocked.Increment(ref Downs); return Task.CompletedTask; }
+        public override void Render(Dockhand.Core.Rendering.KeyCanvas c) => c.Clear(SkiaSharp.SKColors.Red);
+    }
+
     [Fact]
     public async Task Remote_needs_the_token_and_presses_keys()
     {
@@ -212,14 +220,12 @@ public sealed class Stage2Tests : IDisposable
         builder.Logging.ClearProviders();
         var device = new FakeDeviceSource(DeviceModels.Find(0x0300, 0x1003)!);
         builder.Services.AddDeckRuntime(new DeckPaths(profilePath, Path.Combine(_root, "data")), device);
-        builder.Services.AddDeckService<RuntimeTests.GateService>();
-        builder.Services.AddDeckAction<RuntimeTests.CounterAction>("test.counter");
+        builder.Services.AddDeckAction<RemotePressAction>("test.counter");
         using var host = builder.Build();
         await host.StartAsync();
         try
         {
             var sp = host.Services;
-            sp.GetRequiredService<RuntimeTests.GateService>().Open();
             var server = new RemoteServer(sp.GetRequiredService<DeckRuntime>(), sp.GetRequiredService<ProfileStore>(),
                 sp.GetRequiredService<DeckPaths>(), NullLogger<RemoteServer>.Instance);
             var token = server.Token;
@@ -240,9 +246,9 @@ public sealed class Stage2Tests : IDisposable
             using (var doc = JsonDocument.Parse(snap.Body))
                 Assert.Equal("main", doc.RootElement.GetProperty("page").GetString());
 
-            var before = RuntimeTests.CounterAction.Downs;
+            var before = RemotePressAction.Downs;
             Assert.StartsWith("200", server.Handle(Req("POST", "/api/input", """{"control":"key","index":0,"kind":"press"}""", token)).Status);
-            await WaitFor(() => RuntimeTests.CounterAction.Downs > before);
+            await WaitFor(() => RemotePressAction.Downs > before);
 
             Assert.StartsWith("400", server.Handle(Req("POST", "/api/input", "{oops", token)).Status);
             Assert.StartsWith("200", server.Handle(Req("POST", "/api/page", """{"name":"two"}""", token)).Status);
