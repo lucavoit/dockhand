@@ -1,9 +1,10 @@
+using System.Diagnostics;
 using Dockhand.Core.Services;
 using Microsoft.Extensions.Logging;
 
 namespace Dockhand.Actions.AiUsage;
 
-public sealed record UsageSnapshot(ClaudeUsage? Claude, string? ClaudeError, CopilotQuota? Copilot, string? CopilotError)
+public sealed record UsageSnapshot(ClaudeUsage? Claude, string? ClaudeError, CopilotQuota? Copilot, string? CopilotError, bool CopilotNeedsSignIn = false)
 {
     public static readonly UsageSnapshot Empty = new(null, "Loading", null, "Loading");
 }
@@ -39,6 +40,38 @@ public sealed class AiUsageService(ClaudeUsageReader claude, CopilotQuotaClient 
         await RefreshCopilotAsync(force: false, ct);
     }
 
+    /// <summary>Opens the sign-in window and waits until it is closed. Replaced in tests.</summary>
+    internal Func<CancellationToken, Task> OpenSignIn { get; set; } = async ct =>
+    {
+        // Dockhand itself has no console, so the command opens its own (--window).
+        var exe = Environment.ProcessPath ?? throw new InvalidOperationException("Unknown executable path.");
+        using var process = Process.Start(new ProcessStartInfo(exe, "copilot-login --window") { UseShellExecute = true })
+            ?? throw new InvalidOperationException("Could not start the sign-in.");
+        await process.WaitForExitAsync(ct);
+    };
+
+    private int _signingIn;
+
+    /// <summary>Lets the user sign in to Copilot, then reads the quota. Does nothing while a sign-in is open.</summary>
+    public async Task SignInAsync(CancellationToken ct = default)
+    {
+        if (Interlocked.Exchange(ref _signingIn, 1) == 1)
+            return;
+        try
+        {
+            await OpenSignIn(ct);
+            await RefreshCopilotAsync(force: true, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Log.LogWarning(ex, "Copilot sign-in failed");
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _signingIn, 0);
+        }
+    }
+
     private void ReadClaude()
     {
         lock (claude)
@@ -62,13 +95,13 @@ public sealed class AiUsageService(ClaudeUsageReader claude, CopilotQuotaClient 
         await _refresh.WaitAsync(ct);
         try
         {
-            Current = Current with { Copilot = await copilot.GetQuotaAsync(ct), CopilotError = null };
+            Current = Current with { Copilot = await copilot.GetQuotaAsync(ct), CopilotError = null, CopilotNeedsSignIn = false };
             _copilotFetched = DateTimeOffset.Now;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Log.LogInformation("Copilot quota unavailable: {Message}", ex.Message);
-            Current = Current with { Copilot = null, CopilotError = ex.Message };
+            Current = Current with { Copilot = null, CopilotError = ex.Message, CopilotNeedsSignIn = ex is CopilotSignInException };
         }
         finally
         {
