@@ -63,6 +63,21 @@ public sealed class StyleTests : IDisposable
         Assert.True(Lit(big) > Lit(normal) * 2.5, $"{Lit(big)} vs {Lit(normal)}");
     }
 
+    [Theory]
+    [InlineData(KeyStyle.Modern)]
+    [InlineData(KeyStyle.Glass)]
+    [InlineData(KeyStyle.Cartoon)]
+    public void Frames_leave_almost_the_whole_key_to_the_content(string preset)
+    {
+        var area = default(SKRect);
+        using var _ = Draw(new KeyStyle { Preset = preset }, c =>
+        {
+            c.Surface(SKColors.Orange);
+            area = c.Canvas.TotalMatrix.MapRect(new SKRect(0, 0, KeyCanvas.Size, KeyCanvas.Size));
+        });
+        Assert.True(area.Width >= 0.95f * KeyCanvas.Size - 0.01f, $"{preset}: {area.Width}");
+    }
+
     [Fact]
     public void Icon_size_scales_icons_but_never_into_the_label()
     {
@@ -72,15 +87,15 @@ public sealed class StyleTests : IDisposable
             using var _ = Draw(style, c => c.IconAndLabel((x, y, size) => result = (y, size), label, SKColors.White));
             return result;
         }
-        Assert.Equal(60, Layout(null, "Mute").Size);
-        Assert.Equal(30, Layout(new KeyStyle { IconSize = 50 }, "Mute").Size);
-        Assert.Equal(90, Layout(new KeyStyle { IconSize = 150 }, "Mute").Size);
+        Assert.Equal(74, Layout(null, "Mute").Size);
+        Assert.Equal(37, Layout(new KeyStyle { IconSize = 50 }, "Mute").Size);
+        Assert.Equal(92.5f, Layout(new KeyStyle { IconSize = 125 }, "Mute").Size);
         Assert.True(Layout(new KeyStyle { IconSize = 120 }, "").Size > Layout(null, "").Size);
         foreach (var textSize in new[] { 50, 100, 200 })
         {
             var (y, size) = Layout(new KeyStyle { IconSize = 200, TextSize = textSize }, "Two words");
-            Assert.True(y - size / 2 >= 10);
-            Assert.True(y + size / 2 <= 134 - 22 * textSize / 100f, $"text {textSize}%: icon ends at {y + size / 2}");
+            Assert.True(y - size / 2 >= 8);
+            Assert.True(y + size / 2 <= 138 - 23 * textSize / 100f, $"text {textSize}%: icon ends at {y + size / 2}");
         }
         Assert.Equal(130, KeyStyle.Merge(new KeyStyle { IconSize = 130 }, new KeyStyle { TextSize = 90 })!.IconSize);
         Assert.NotEqual(Slot.StyleKey(new KeyStyle { IconSize = 130 }), Slot.StyleKey(new KeyStyle { IconSize = 140 })); // redraws on change
