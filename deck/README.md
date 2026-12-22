@@ -271,6 +271,7 @@ Decisions that shape the code, and why. New ones get added here.
 | **Backups are the same `.dockhand` files**, 10 s after a change | A synced folder (OneDrive, Dropbox) then gives an off-PC copy with no sync code in Dockhand. Unchanged saves are skipped by hash; the oldest are pruned. | Our own cloud sync. |
 | **Press counts per page and control**, reset when the action changes | A key that got a new action starts at zero, so "never pressed" means the current action. Saved about once a minute, not on every press. | Counting per action type. |
 | **Vulnerable packages fail CI** (`security.yml`: NuGet audit on every PR and weekly) | Covers direct and indirect packages of the app, editor, tests and installer at every severity, with the tool that ships in the .NET SDK. | A third-party scanning service. |
+| **Dependabot proposes minor and patch updates only** (NuGet) | Major versions change APIs (SkiaSharp 4 breaks our build), so they are done by hand when there is a reason. The vulnerability check still covers the versions in use. | Weekly PRs that can't be merged. |
 | **MSI via InstallKit, per-user, autostart from Task Scheduler** | No admin rights; Task Scheduler starts at logon without the Startup-folder delay. | Startup folder shortcut. |
 
 ## Brand
