@@ -47,6 +47,8 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     private readonly object _saverGate = new();
     private readonly Stopwatch _saverClock = new();
     private Timer? _saverTimer;
+    private volatile bool _locked;
+    private bool _sleptWhileLocked;
 
     public DeckRuntime(DeviceWatcher watcher, ProfileStore profiles, ActionRegistry registry, ServiceSupervisor supervisor,
         FrameCache cache, IServiceProvider provider, ILoggerFactory loggers, PressStats? stats = null)
@@ -145,6 +147,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         if (session.Connection.Model is { } model && Brightness != _profile.Brightness)
             session.Connection.SetBrightness(Brightness);
         ShowPage(_page, pushCached: false); // cached frames were pushed by the watcher already
+        CoverWhileLocked();
         Changed();
     }
 
@@ -174,6 +177,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         foreach (var binding in SnapshotBindings())
             binding.RequestRedraw();
         RenderEmptyKeys();
+        RenderScreensaver(); // does nothing unless it is on
     }
 
     /// <summary>Asks every action to draw again; only images that changed are uploaded.</summary>
@@ -200,6 +204,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         ShowPage(page, pushCached: false, onlyChanged: page == CurrentPage);
         if (styleChanged)
             RedrawAll();
+        CoverWhileLocked();
     }
 
     public void GoToPage(string page)
@@ -372,6 +377,13 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     private void OnInput(InputEvent input)
     {
         Interlocked.Exchange(ref _lastInputTicks, Environment.TickCount64);
+        if (LockCovers)
+        {
+            // Nobody has unlocked the PC: keys must not type, launch or show anything.
+            if (IsAsleep && input.Kind == InputKind.Down)
+                Wake();
+            return;
+        }
         if (IsAsleep)
         {
             if (input.Kind == InputKind.Down)
@@ -433,6 +445,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     {
         StopScreensaver(resync: false);
         IsAsleep = true;
+        _sleptWhileLocked = _locked;
         _session?.Connection.Sleep();
         Changed();
     }
@@ -442,8 +455,45 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         if (!IsAsleep)
             return;
         IsAsleep = false;
+        CoverWhileLocked(); // first, so the keys never show in between
         Resync("wake");
         Changed();
+    }
+
+    // ---- locked PC ----
+
+    /// <summary>True while Windows is locked and the profile wants the screensaver for that.</summary>
+    private bool LockCovers => _locked && (_profile.Screen ?? new ScreenSettings()).ScreensaverWhenLocked;
+
+    /// <summary>
+    /// Called when Windows locks or unlocks: the screensaver covers the keys until the unlock, which
+    /// brings them back at once. A screen turned off before the lock stays off.
+    /// </summary>
+    public void SetLocked(bool locked)
+    {
+        if (_locked == locked)
+            return;
+        var covered = LockCovers;
+        _locked = locked;
+        if (locked)
+        {
+            _sleptWhileLocked = false;
+            CoverWhileLocked();
+            return;
+        }
+        Interlocked.Exchange(ref _lastInputTicks, Environment.TickCount64); // someone is here: idle time starts over
+        if (!covered)
+            return;
+        if (IsAsleep && _sleptWhileLocked)
+            Wake();
+        else
+            StopScreensaver(resync: true);
+    }
+
+    private void CoverWhileLocked()
+    {
+        if (LockCovers)
+            StartScreensaver();
     }
 
     private int _idleTicks;
@@ -480,8 +530,15 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             : settings.ScreensaverClock ? TimeSpan.FromSeconds(1) : Timeout.InfiniteTimeSpan;
         _saverClock.Restart();
         RenderScreensaver();
-        if (interval != Timeout.InfiniteTimeSpan)
-            _saverTimer = new Timer(_ => RenderScreensaver(), null, interval, interval);
+        lock (_saverGate)
+        {
+            if (!IsScreensaverOn)
+                return; // ended while the first picture was drawn
+            _saverTimer?.Dispose();
+            _saverTimer = null;
+            if (interval != Timeout.InfiniteTimeSpan)
+                _saverTimer = new Timer(_ => RenderScreensaver(), null, interval, interval);
+        }
         _log.LogInformation("Screensaver on");
         Changed();
     }
@@ -495,8 +552,12 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
                 return;
             IsScreensaverOn = false;
         }
-        _saverTimer?.Dispose();
-        _saverTimer = null;
+        // Waits for a picture being drawn right now, so it can't land on top of the keys.
+        lock (_saverGate)
+        {
+            _saverTimer?.Dispose();
+            _saverTimer = null;
+        }
         if (resync)
         {
             if (_session is not null)
@@ -530,7 +591,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             string page;
             lock (_gate)
                 page = _page;
-            for (var key = 0; key < keys; key++)
+            for (var key = 0; key < keys && IsScreensaverOn; key++)
             {
                 var (column, row) = (key % columns, key / columns);
                 void Draw(KeyCanvas c) => DrawScreensaver(c, settings, frame, icon, column, row, columns, rows, now);
@@ -633,7 +694,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
                 SetPreview(control.Index, KeyRenderer.RenderPreviewPng(c => ErrorFrame(c, message)));
             live = false;
         }
-        if (session is not null && jpeg is not null && !KeepCachedFrame(session, binding, control.Index, live))
+        if (session is not null && jpeg is not null && !IsScreensaverOn && !KeepCachedFrame(session, binding, control.Index, live))
             Upload(session, CurrentPage, control.Index, jpeg, cache: live && binding.Flash is null && !binding.Action.IsAnimated);
     }
 

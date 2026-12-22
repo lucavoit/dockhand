@@ -112,7 +112,7 @@ keeps a copy as `profile.json.bak`.
 ```jsonc
 {
   "brightness": 70,
-  "screen": { "screensaverAfterMinutes": 5, "screensaverImage": "C:\\Pictures\\waves.gif", "screensaverClock": true, "sleepAfterMinutes": 30 },
+  "screen": { "screensaverAfterMinutes": 5, "screensaverWhenLocked": true, "screensaverImage": "C:\\Pictures\\waves.gif", "screensaverClock": true, "sleepAfterMinutes": 30 },
   "popup": { "hotkey": "Ctrl+Alt+D", "closeAfterPress": false },
   "remote": { "enabled": false, "port": 8765 },
   "backup": { "folder": "C:\\Users\\you\\OneDrive\\Dockhand", "keep": 30 },
@@ -257,7 +257,7 @@ Decisions that shape the code, and why. New ones get added here.
 | **Brand logos: Simple Icons, bundled** (`brand:` names) | ~3,400 single-colour brand logos (CC0) with each brand's colour, in one compressed file next to Lucide, so app keys need no third-party plugin or download. Dark brand colours are lightened so they show on dark keys. | Asking for PNGs for every app. |
 | **Mute toggle reads Windows' state** (`audio.mute`, Core Audio COM, polled every 0.7 s while visible) | The key shows the real state even when you mute elsewhere (Teams, the taskbar). A small COM interop file, no NuGet package. Polling is cheaper and simpler than registering audio callbacks. | Sending the mute media key and guessing the state. |
 | **Animated GIFs decoded once, frame picked by time** (`AnimatedImage`) | Frames are decoded into memory once per file; a key redraws at the GIF's frame rate (at most ~15 fps) and only changed images are uploaded. Animated frames skip the disk frame cache. | Re-decoding per frame, or caching every frame on disk. |
-| **Screensaver drawn by the runtime** (`screen` in profile.json) | One picture or GIF spread across all keys like a wallpaper, with an optional clock; while it shows, keys don't upload and the next press only ends it. Sleep after idle still turns the screen off later. | A screensaver action per key. |
+| **Screensaver drawn by the runtime** (`screen` in profile.json) | One picture or GIF spread across all keys like a wallpaper, with an optional clock; while it shows, keys don't upload and the next press only ends it. Sleep after idle still turns the screen off later. It also shows while Windows is locked (`screensaverWhenLocked`, on by default): the deck then ignores presses, and unlocking brings the keys back at once. Windows reports both to the tray's window, so nothing polls. | A screensaver action per key. |
 | **Screenshots via Windows' own shortcuts** | Snipping Tool (Win+Shift+S) and Win+PrintScreen already save and copy; no capture code or extra install. | Own GDI capture. |
 | **Toggl synced every 5 minutes, ticking locally** | The free plan allows about 30 requests an hour. One request (today's entries) gives the running timer, its start and today's total; the seconds are counted on the PC. Timers started in the Toggl app or website show up within `syncMinutes` (default 5, a setting on the timer key); presses update at once. | Polling every few seconds like the desktop app. |
 | **PC stats from Windows' own counters** (`SystemStats`) | CPU from kernel times, RAM from memory status, GPU and temperature from performance counters, network from adapter byte counts: no driver, no admin rights, no package such as LibreHardwareMonitor. The catch: temperature is the ACPI thermal zone (a board sensor), not the exact CPU core. | LibreHardwareMonitor (needs admin and a kernel driver). |
