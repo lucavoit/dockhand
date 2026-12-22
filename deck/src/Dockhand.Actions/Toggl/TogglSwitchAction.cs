@@ -8,22 +8,28 @@ namespace Dockhand.Actions.Toggl;
 
 public sealed class TogglSettings
 {
-    /// <summary>Project to switch to; leave empty for a plain stop key. List ids with: Dockhand toggl projects</summary>
-    [Description("Project to switch to; leave empty for a plain stop key. List ids with: Dockhand toggl projects")]
+    /// <summary>Project to switch to; empty for a plain stop key. The editor's dropdown fills in the next three as well.</summary>
+    [Description("A press starts this project, or stops it if it is already running.")]
+    [OptionsFrom(typeof(TogglProjectOptions))]
+    [DisplayName("Project")]
     public long? ProjectId { get; set; }
 
+    [HiddenSetting]
     public long? WorkspaceId { get; set; }
+
+    [HiddenSetting]
     public string? ProjectName { get; set; }
 
-    /// <summary>#rrggbb, as listed by "Dockhand toggl projects".</summary>
-    [Description("#rrggbb, as listed by \"Dockhand toggl projects\".")]
+    /// <summary>#rrggbb.</summary>
+    [Description("Set when you pick a project; change it if you like.")]
     [Color]
     public string? ProjectColor { get; set; }
 
+    [Description("Optional text for the new time entry.")]
     public string? Description { get; set; }
 
     /// <summary>Replaces the project name on the key.</summary>
-    [Description("Replaces the project name on the key.")]
+    [Description("A shorter name for the key, instead of the project name.")]
     public string? Label { get; set; }
 
     /// <summary>A built-in icon name or a PNG file; drawn in the project colour.</summary>

@@ -33,6 +33,8 @@ internal sealed class Inspector : FormPanel
             Rebuild();
     }
 
+    protected override void Reload() => Rebuild();
+
     public void Rebuild()
     {
         _building = true;

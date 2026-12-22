@@ -33,6 +33,11 @@ internal abstract class FormPanel : UserControl
         Content = new ScrollViewer { Content = _panel };
     }
 
+    /// <summary>Fills the form again after a control changed several settings at once.</summary>
+    protected virtual void Reload()
+    {
+    }
+
     protected void AddHeading(string title, string kind)
     {
         var head = new StackPanel { Spacing = 2, Margin = new Thickness(2, 0, 0, 4) };
@@ -139,6 +144,9 @@ internal abstract class FormPanel : UserControl
                 }
                 input = row;
                 break;
+            case SettingKind.Options when _session.Catalog.Options(field) is { } source:
+                input = OptionsPicker(editor, field, source, commit);
+                break;
             case SettingKind.Icon:
                 input = IconPicker(editor.GetText(field), Apply);
                 break;
@@ -171,6 +179,145 @@ internal abstract class FormPanel : UserControl
         var stack = (StackPanel)Field(field.Label, input, field.Description);
         stack.Children.Add(error);
         return stack;
+    }
+
+    /// <summary>
+    /// A dropdown with choices from an account, e.g. Toggl projects. Shows the saved choice at
+    /// once and the rest when loaded; without a token it asks for one here.
+    /// </summary>
+    private StackPanel OptionsPicker(SettingsEditor editor, SettingField field, ISettingOptions source, Action<System.Text.Json.JsonElement?> commit)
+    {
+        var none = new SettingOption(source.NoneLabel, null, new Dictionary<string, System.Text.Json.Nodes.JsonNode?>());
+        var id = editor.Get(field.Key)?.ToJsonString();
+        var saved = id is null ? none : new SettingOption(
+            editor.Get(source.NameKey)?.ToString() is { Length: > 0 } name ? name : id,
+            source.ColorKey is { } colorKey ? editor.Get(colorKey)?.ToString() : null,
+            source.Keys.ToDictionary(k => k, editor.Get));
+
+        var combo = new ComboBox
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            ItemTemplate = new FuncDataTemplate<SettingOption>((option, _) => OptionView(option)),
+        };
+        var status = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, IsVisible = false };
+        var filling = false;
+
+        void Say(string? text, bool problem = false)
+        {
+            status.Text = text;
+            status.IsVisible = text is not null;
+            status.Foreground = problem ? MainWindow.Warn : MainWindow.Faint;
+        }
+        void Fill(IReadOnlyList<SettingOption> options)
+        {
+            var match = options.FirstOrDefault(o => id is not null && o.Values.GetValueOrDefault(field.Key)?.ToJsonString() == id);
+            // An archived project, or a list that couldn't be loaded: keep what the key has.
+            List<SettingOption> items = match is null && id is not null ? [none, saved, .. options] : [none, .. options];
+            filling = true;
+            combo.ItemsSource = items;
+            combo.SelectedItem = match ?? saved;
+            filling = false;
+        }
+
+        var token = new TextBox { PasswordChar = '\u2022', PlaceholderText = source.TokenLabel, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var connect = Ui.Button("Connect", "primary");
+        var tokenRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,Auto") };
+        Grid.SetColumn(connect, 2);
+        tokenRow.Children.Add(token);
+        tokenRow.Children.Add(connect);
+        var tokenForm = new StackPanel { Spacing = 5 };
+        tokenForm.Children.Add(tokenRow);
+        tokenForm.Children.Add(new TextBlock { Text = source.TokenHelp, Foreground = MainWindow.Faint, FontSize = 12, TextWrapping = TextWrapping.Wrap });
+
+        var reload = Ui.Button("Reload list", "ghost");
+        var change = Ui.Button("Change token", "ghost");
+        var links = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        links.Children.Add(reload);
+        links.Children.Add(change);
+
+        async Task Load(bool refresh)
+        {
+            tokenForm.IsVisible = !source.Connected;
+            links.IsVisible = source.Connected;
+            if (!source.Connected)
+                return;
+            Say("Loading\u2026");
+            reload.IsEnabled = false;
+            try
+            {
+                var options = await source.LoadAsync(refresh);
+                Fill(options);
+                Say(options.Count == 0 ? "Nothing to choose from in this account." : null);
+            }
+            catch (Exception ex)
+            {
+                Say($"Couldn't load the list: {ex.Message}", problem: true);
+            }
+            finally
+            {
+                reload.IsEnabled = true;
+            }
+        }
+        async Task Connect()
+        {
+            if (string.IsNullOrWhiteSpace(token.Text))
+                return;
+            connect.IsEnabled = false;
+            Say("Connecting\u2026");
+            try
+            {
+                await source.ConnectAsync(token.Text);
+                token.Text = "";
+                await Load(refresh: false);
+            }
+            catch (Exception ex)
+            {
+                Say(ex.Message, problem: true);
+            }
+            finally
+            {
+                connect.IsEnabled = true;
+            }
+        }
+
+        combo.SelectionChanged += (_, _) =>
+        {
+            if (_building || filling || combo.SelectedItem is not SettingOption option || ReferenceEquals(option, saved))
+                return;
+            editor.SetOption(source, option == none ? null : option);
+            commit(editor.ToElement());
+            // The colour field shows the new project's colour; not from inside the selection event.
+            Avalonia.Threading.Dispatcher.UIThread.Post(Reload);
+        };
+        connect.Click += async (_, _) => await Connect();
+        token.KeyDown += async (_, e) =>
+        {
+            if (e.Key == Avalonia.Input.Key.Enter)
+                await Connect();
+        };
+        reload.Click += async (_, _) => await Load(refresh: true);
+        change.Click += (_, _) => tokenForm.IsVisible = !tokenForm.IsVisible;
+
+        Fill([]);
+        _ = Load(refresh: false);
+
+        var stack = new StackPanel { Spacing = 8 };
+        stack.Children.Add(combo);
+        stack.Children.Add(status);
+        stack.Children.Add(tokenForm);
+        stack.Children.Add(links);
+        return stack;
+    }
+
+    private static Avalonia.Controls.Control OptionView(SettingOption? option)
+    {
+        if (option is null)
+            return new TextBlock();
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 9 };
+        if (Color.TryParse(option.Color, out var color))
+            row.Children.Add(new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(5), Background = new SolidColorBrush(color), VerticalAlignment = VerticalAlignment.Center });
+        row.Children.Add(new TextBlock { Text = option.Name, Foreground = option.Values.Count == 0 ? Ui.Dim : Ui.Text });
+        return row;
     }
 
     /// <summary>

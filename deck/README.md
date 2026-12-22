@@ -168,12 +168,12 @@ Microsoft Teams) asked Simple Icons to remove theirs, so use your own PNG for th
 | `deck.multi` | key/button | `steps: [{ action, settings, delayMs }]` |
 | `deck.toggle` | key/button | `on`, `off` (each `{ action, settings }`), `onLabel`, `offLabel`, `onIcon`, `offIcon` |
 | `info.clock` | key | `format`, `dateFormat` |
-| `info.stats` | key | `metric` (cpu, ram, gpu, temperature, disk, download, upload), `display` (ring, graph), `drive`, `interval`, `label`, `color` |
+| `info.stats` | key | `metric` (cpu, ram, gpu, temperature, disk, download, upload), `display` (ring, graph), `drive`, `interval`, `label`, `color`. Press opens Task Manager. |
 | `info.timer` | key/knob | `mode` (stopwatch, countdown), `minutes`, `seconds`, `label`, `sound`. Press starts/pauses, double press or hold resets; turning a knob sets the countdown. |
 | `ai.usage` | key | `provider` (claude, copilot), `claudeMetric`, `claudeLimit`, `style`, `theme`: same as the old plugin. Copilot uses `Dockhand copilot-login`, else the old plugin's sign-in (copied to Credential Manager the first time it works), else other Copilot clients or `gh`. If none works, the key says *Sign in*: press it and a window shows the code and opens GitHub. |
 | `toggl.timer` | key | `showToday`, `showDescription`, `syncMinutes` (default 5, 0 = only at start and on presses). The running timer, ticking every second: project, description, today's total. Press stops it, or resumes the last entry. Replaces Toggl's mini timer window. |
 | `toggl.knob` | knob | Turn to pick a project (shown on the Toggl timer key for 5 s), press to start it; press without a pick stops or resumes. |
-| `toggl.switch` | key | `projectId` (empty = stop key), `workspaceId`, `projectName`, `projectColor`, `description`, `label`, `icon` |
+| `toggl.switch` | key | `projectId` (empty = stop key), `workspaceId`, `projectName`, `projectColor`, `description`, `label`, `icon`. In the editor, pick the project from a dropdown; it fills in the first four. |
 
 ## CLI
 
@@ -188,7 +188,7 @@ Dockhand profile export <file>    profile + its pictures -> one .dockhand file
 Dockhand profile import <file>    the reverse; the current profile is kept as a .bak first
 Dockhand stats                    presses per key, and keys never pressed
 Dockhand ctl page <name> | next | prev | brightness <n> | sleep | screensaver | wake | reload | quit
-Dockhand secret set toggl         API token -> Windows Credential Manager
+Dockhand secret set toggl         API token -> Windows Credential Manager (or: Connect, in a Toggl project key's settings)
 Dockhand copilot-login            one-time GitHub device login for the Copilot quota
 Dockhand toggl projects           project ids and colours to paste into the profile
 Dockhand autostart enable|disable [--all-users]
@@ -260,6 +260,7 @@ Decisions that shape the code, and why. New ones get added here.
 | **PC stats from Windows' own counters** (`SystemStats`) | CPU from kernel times, RAM from memory status, GPU and temperature from performance counters, network from adapter byte counts: no driver, no admin rights, no package such as LibreHardwareMonitor. The catch: temperature is the ACPI thermal zone (a board sensor), not the exact CPU core. | LibreHardwareMonitor (needs admin and a kernel driver). |
 | **Scripts run as `-EncodedCommand`** | Inline PowerShell is passed base64-encoded, so quotes and newlines never break. Scripts run off the input queue, so the key shows "running" and other keys stay responsive. | Writing temp .ps1 files, or quoting on the command line. |
 | **Passwords from Credential Manager** | `system.password` types a secret saved with `Dockhand secret set`; nothing in the profile. | Passwords in profile.json. |
+| **Dropdowns filled from an account** (`[OptionsFrom]` + `ISettingOptions`) | The editor asks Toggl for your projects itself, so it works without the deck running, and any action can offer such a list without editor code. One request per editor session, because of Toggl's quota. The token is checked, then kept in Credential Manager. | Typing ids by hand; routing the list through the control pipe. |
 | **Editor look: Fluent dark + brand amber**, styles in one file (`Ui.cs`) | Amber `#F59E0B` from the logo is the only accent (selection, toggles, primary buttons) on deep slate surfaces; pages are tabs, settings sit in cards. One palette file keeps it consistent and easy to change. | Per-control colours scattered through the code. |
 | **Knob presses are filtered** (`KnobFilter`): a second press within 100 ms, or within 40 ms of the release, and turns during and just after a press are ignored | A bouncing contact would mute and unmute, and so would a slip of the knob, because Windows unmutes on a volume step. Ignored input is written to the log. | Filtering in the volume action only, which leaves the other knob actions with the problem. |
 | **Copied keys stay inside the editor**, drag and drop uses plain pointer events | Copying a key never overwrites the text on your clipboard, and key settings never end up in another program. | The Windows clipboard and system drag and drop. |

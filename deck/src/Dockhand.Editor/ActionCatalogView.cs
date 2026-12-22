@@ -21,12 +21,12 @@ public sealed class ActionCatalogView : IDisposable
 {
     private readonly ServiceProvider _provider;
 
-    public ActionCatalogView(Action<IServiceCollection>? extra = null)
+    public ActionCatalogView(Action<IServiceCollection>? extra = null, ISecretStore? secrets = null)
     {
         var services = new ServiceCollection();
         services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
-        services.AddSingleton<ISecretStore>(new MemorySecretStore());
+        services.AddSingleton(secrets ?? new MemorySecretStore());
         services.AddBuiltInActions();
         extra?.Invoke(services);
         _provider = services.BuildServiceProvider();
@@ -49,6 +49,10 @@ public sealed class ActionCatalogView : IDisposable
 
     public IReadOnlyList<SettingField> Fields(string actionId) =>
         Registry.Find(actionId) is { } type ? SettingsSchema.For(type) : [];
+
+    /// <summary>The source of a dropdown's choices, or null if the field has none.</summary>
+    public ISettingOptions? Options(SettingField field) =>
+        field.OptionsSource is { } source ? (ISettingOptions?)_provider.GetService(source) : null;
 
     /// <summary>A 144×144 PNG of the slot as the deck would show it before live data arrives.</summary>
     public byte[] Preview(Slot? slot, KeyStyle? deckStyle = null)
@@ -149,6 +153,18 @@ public sealed class SettingsEditor(IReadOnlyList<SettingField> fields, JsonEleme
         }
         Put(field, node);
         return null;
+    }
+
+    /// <summary>Writes what a dropdown option stands for; null (nothing picked) clears all of its settings.</summary>
+    public void SetOption(ISettingOptions source, SettingOption? option)
+    {
+        foreach (var key in source.Keys)
+        {
+            if (option?.Values.GetValueOrDefault(key) is { } value)
+                _values[key] = value.DeepClone();
+            else
+                _values.Remove(key);
+        }
     }
 
     public void SetBool(SettingField field, bool value) => Put(field, JsonValue.Create(value));

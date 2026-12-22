@@ -138,4 +138,14 @@ public sealed class ScriptAndStatsTests
         Assert.Null(Dockhand.Actions.Desktop.SystemStats.DiskUsed("Q:\\does-not-exist"));
         _ = Dockhand.Actions.Desktop.SystemStats.Read(); // never throws, off Windows too
     }
+
+    [Fact]
+    public void Stats_press_opens_task_manager()
+    {
+        var start = Dockhand.Actions.Info.StatsAction.TaskManager;
+        Assert.True(start.UseShellExecute); // without the shell, Windows refuses to start it with normal rights
+        Assert.EndsWith("Taskmgr.exe", start.FileName);
+        if (OperatingSystem.IsWindows())
+            Assert.True(File.Exists(start.FileName), start.FileName);
+    }
 }
