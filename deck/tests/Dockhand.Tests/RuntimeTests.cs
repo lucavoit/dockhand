@@ -238,4 +238,93 @@ public sealed class RuntimeTests : IAsyncDisposable
         await Task.Delay(50);
         Assert.Equal(downs, CounterAction.Downs);
     }
+
+    [Fact]
+    public async Task Locked_pc_shows_the_screensaver_until_unlock()
+    {
+        var host = await StartAsync();
+        var runtime = host.Services.GetRequiredService<DeckRuntime>();
+        host.Services.GetRequiredService<GateService>().Open();
+        await Wait.Until(() => LastFrame(0) is { } f && IsColor(f, SKColors.Red), because: "live render");
+
+        runtime.SetLocked(true);
+        Assert.True(runtime.IsScreensaverOn);
+        await Wait.Until(() => LastFrame(0) is { } f && IsColor(f, SKColors.Black), because: "screensaver frame");
+
+        // Presses do nothing while locked, not even end the screensaver.
+        var downs = CounterAction.Downs;
+        runtime.Simulate(new InputEvent(Control.Key(0), InputKind.Down));
+        await Task.Delay(50);
+        Assert.True(runtime.IsScreensaverOn);
+        Assert.Equal(downs, CounterAction.Downs);
+
+        runtime.SetLocked(false);
+        Assert.False(runtime.IsScreensaverOn);
+        await Wait.Until(() => LastFrame(0) is { } f && IsColor(f, SKColors.Red), because: "keys are back");
+        runtime.Simulate(new InputEvent(Control.Key(0), InputKind.Down));
+        await Wait.Until(() => CounterAction.Downs > downs, because: "keys work again");
+    }
+
+    [Fact]
+    public async Task Unlock_wakes_a_deck_that_fell_asleep_while_locked_only()
+    {
+        var host = await StartAsync();
+        var runtime = host.Services.GetRequiredService<DeckRuntime>();
+
+        runtime.SetLocked(true);
+        runtime.Sleep();
+        runtime.Simulate(new InputEvent(Control.Key(0), InputKind.Down));
+        Assert.False(runtime.IsAsleep);
+        Assert.True(runtime.IsScreensaverOn, "a press while locked lights the screensaver, not the keys");
+        runtime.Sleep();
+        runtime.SetLocked(false);
+        Assert.False(runtime.IsAsleep);
+        Assert.False(runtime.IsScreensaverOn);
+
+        runtime.Sleep(); // turned off by hand, then locked
+        runtime.SetLocked(true);
+        runtime.SetLocked(false);
+        Assert.True(runtime.IsAsleep);
+    }
+
+    [Fact]
+    public async Task Screensaver_while_locked_can_be_turned_off()
+    {
+        Directory.CreateDirectory(_root);
+        File.WriteAllText(Path.Combine(_root, "profile.json"),
+            ProfileJson.Replace("\"brightness\": 33,", "\"brightness\": 33, \"screen\": { \"screensaverWhenLocked\": false },"));
+        var host = await StartAsync();
+        var runtime = host.Services.GetRequiredService<DeckRuntime>();
+        runtime.SetLocked(true);
+        Assert.False(runtime.IsScreensaverOn);
+    }
+
+    /// <summary>Windows only: the real tray window signs up for lock messages and passes them on.</summary>
+    [Fact]
+    public async Task Tray_window_reports_lock_and_unlock()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        var host = await StartAsync();
+        var runtime = host.Services.GetRequiredService<DeckRuntime>();
+        var tray = ActivatorUtilities.CreateInstance<Dockhand.Host.Tray.TrayIcon>(host.Services,
+            ActivatorUtilities.CreateInstance<Dockhand.Core.Remote.RemoteServer>(host.Services));
+        await tray.StartAsync(CancellationToken.None);
+        try
+        {
+            Assert.NotEqual(IntPtr.Zero, tray.Window);
+            Assert.True(tray.WatchesLock);
+            PostMessageW(tray.Window, 0x02B1, 7, 0);
+            await Wait.Until(() => runtime.IsScreensaverOn, because: "locked");
+            PostMessageW(tray.Window, 0x02B1, 8, 0);
+            await Wait.Until(() => !runtime.IsScreensaverOn, because: "unlocked");
+        }
+        finally
+        {
+            await tray.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool PostMessageW(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
 }

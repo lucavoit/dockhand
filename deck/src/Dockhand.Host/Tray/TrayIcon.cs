@@ -11,6 +11,7 @@ namespace Dockhand.Host.Tray;
 /// <summary>
 /// The notification-area icon, written against plain Win32 so the always-running process loads
 /// no UI framework. Left click opens the editor; right click shows status, pages and quit.
+/// Its window also tells the deck when Windows is locked or unlocked.
 /// Runs its own message loop on a background thread.
 /// </summary>
 [SupportedOSPlatform("windows")]
@@ -26,6 +27,13 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore 
 
     private Thread? _thread;
     private IntPtr _hwnd;
+    private volatile bool _stopping;
+
+    /// <summary>For tests.</summary>
+    internal IntPtr Window => _hwnd;
+
+    /// <summary>True once Windows reports locking and unlocking to this window.</summary>
+    internal bool WatchesLock { get; private set; }
     private IntPtr _icon;
     private int _taskbarCreated;
     private WndProc? _proc; // keeps the delegate alive for the native callback
@@ -97,6 +105,7 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore 
 
     public Task StopAsync(CancellationToken cancellationToken)
     {
+        _stopping = true;
         runtime.StateChanged -= OnStateChanged;
         profiles.Changed -= OnProfileChanged;
         if (_hwnd != IntPtr.Zero)
@@ -126,10 +135,14 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore 
             };
             RegisterClassExW(ref wc);
             _taskbarCreated = RegisterWindowMessageW("TaskbarCreated");
-            _hwnd = CreateWindowExW(0, wc.lpszClassName, "Dockhand", 0, 0, 0, 0, 0, HwndMessage, IntPtr.Zero, instance, IntPtr.Zero);
+            // A normal window that is never shown. A message-only one misses broadcasts such as TaskbarCreated.
+            _hwnd = CreateWindowExW(WsExToolWindow, wc.lpszClassName, "Dockhand", WsPopup, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, instance, IntPtr.Zero);
             _icon = LoadAppIcon();
             AddIcon();
             UpdateHotkey();
+            WatchesLock = WTSRegisterSessionNotification(_hwnd, 0);
+            if (!WatchesLock)
+                log.LogWarning("Windows won't report locking (error {Error}); no screensaver while locked", Marshal.GetLastWin32Error());
         }
         catch (Exception ex)
         {
@@ -197,8 +210,27 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore 
                 AddIcon(); // Explorer restarted
                 return IntPtr.Zero;
             }
+            if (msg == WmSessionChange)
+            {
+                switch (wParam.ToInt32())
+                {
+                    case SessionLock:
+                        runtime.SetLocked(true);
+                        break;
+                    case SessionUnlock:
+                        runtime.SetLocked(false);
+                        break;
+                }
+                return IntPtr.Zero;
+            }
+            if (msg == WmClose && !_stopping)
+            {
+                lifetime.StopApplication(); // e.g. the installer asks: quit properly, not just the icon
+                return IntPtr.Zero;
+            }
             if (msg == WmDestroy)
             {
+                WTSUnRegisterSessionNotification(_hwnd);
                 UnregisterHotKey(_hwnd, PopupHotkeyId);
                 Notify(NimDelete);
                 PostQuitMessage(0);
@@ -341,7 +373,8 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore 
     private const int NifMessage = 0x1, NifIcon = 0x2, NifTip = 0x4, NifShowTip = 0x80;
     private const int MfString = 0x0, MfGrayed = 0x1, MfChecked = 0x8, MfPopup = 0x10, MfSeparator = 0x800;
     private const int TpmReturnCmd = 0x100, TpmRightButton = 0x2;
-    private static readonly IntPtr HwndMessage = new(-3);
+    private const int WmSessionChange = 0x02B1, SessionLock = 7, SessionUnlock = 8;
+    private const int WsPopup = unchecked((int)0x80000000), WsExToolWindow = 0x80;
 
     private delegate IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
 
@@ -417,5 +450,7 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern bool Shell_NotifyIconW(int message, ref NotifyIconData data);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandleW(string? name);
     [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr hwnd, int id, int modifiers, int key);
+    [DllImport("wtsapi32.dll", SetLastError = true)] private static extern bool WTSRegisterSessionNotification(IntPtr hwnd, int flags);
+    [DllImport("wtsapi32.dll")] private static extern bool WTSUnRegisterSessionNotification(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr hwnd, int id);
 }
