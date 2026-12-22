@@ -64,6 +64,12 @@ public abstract class DeckAction
         canvas.TextBlock(Title ?? GetType().Name.Replace("Action", ""), 66, 22, Theme.Text, 3, 25, FontWeight.Bold);
     }
 
+    /// <summary>
+    /// Name, colour and icon in one line of a menu, from settings alone. Null = the label from the
+    /// settings or the action's name.
+    /// </summary>
+    public virtual ActionFace? Face => null;
+
     /// <summary>Asks the runtime to draw this key again (only uploaded if the image changed).</summary>
     protected void Redraw() => Host?.Redraw();
 
@@ -74,10 +80,20 @@ public abstract class DeckAction
 
     protected void ShowAlert() => Host?.Flash(success: false);
 
+    /// <summary>Fills in what the profile says, for drawing without a deck.</summary>
+    public void Setup(string? title, JsonElement? settings)
+    {
+        Title = title;
+        BindSettings(settings);
+    }
+
     internal virtual void BindSettings(JsonElement? settings)
     {
     }
 }
+
+/// <summary>How an action shows in a menu. <paramref name="Icon"/> draws at a centre and size.</summary>
+public sealed record ActionFace(string Label, SKColor Color, Action<KeyCanvas, float, float, float>? Icon = null);
 
 /// <summary>An action with typed settings, read from the <c>"settings"</c> object in profile.json.</summary>
 public abstract class DeckAction<TSettings> : DeckAction where TSettings : class, new()

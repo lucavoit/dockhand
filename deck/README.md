@@ -117,12 +117,17 @@ keeps a copy as `profile.json.bak`.
   "remote": { "enabled": false, "port": 8765 },
   "backup": { "folder": "C:\\Users\\you\\OneDrive\\Dockhand", "keep": 30 },
   "style": { "preset": "glass", "font": "Segoe UI", "textColor": "#e5e7eb", "background": "#111827" },
+  "menus": {
+    "Work": { "look": "list", "knob": 1, "seconds": 4, "icon": "briefcase",
+              "entries": [ { "action": "system.url", "settings": { "path": "https://example.com", "label": "Team board" } }, … ] },
+    "Toggl": { "show": "toggl", "look": "dial" }
+  },
   "pages": {
     "main": {
-      "keys":    [ { "action": "ai.usage", "settings": { "provider": "claude", "style": "ring" } },
+      "keys":    [ { "menu": "Work" }, { "action": "ai.usage", "settings": { "provider": "claude", "style": "ring" } },
                    { "action": "info.clock", "style": { "textColor": "#34d399", "textSize": 130 } }, null, … ],
       "buttons": [ { "action": "media.key", "settings": { "key": "playPause" } }, … ],
-      "knobs":   [ { "action": "media.volume" }, … ]
+      "knobs":   [ { "action": "media.volume", "menu": "Toggl" }, … ]
     }
   }
 }
@@ -137,12 +142,21 @@ A page can belong to programs: `"code": { "apps": ["Code.exe", "devenv"], "keys"
 shows it when one of them comes to the front and goes back when you leave it. In the editor: the ⋯
 menu next to the page tabs, *Show while in front*.
 
-A knob's press can open a small popup on the PC's screen: `{ "action": "media.volume", "popup": { "show": "toggl", "look": "dial", "seconds": 2 } }`.
-Turn to choose, then press again or wait `seconds` after the last turn. Without a turn the popup just
-closes. `show` is `toggl` (projects, `look`: `list` or `dial`) or `media` (turn right for the next
-song, left for the previous one). `items` limits the projects and sets their order:
-`"items": [ { "id": "123", "name": "Website" } ]`; without it all are shown, the ones used today first. Until the popup is open, turning does the action's normal job; the
-popup replaces only its press. In the editor: *When pressed* on a knob.
+**Menus** open on the PC's screen. Any key, button or knob opens one with `"menu": "<name>"`; one knob
+then turns and chooses, and does its normal job again once the menu is closed.
+
+- Press the menu's knob to choose. `seconds` after the last turn the choice is taken as well;
+  without a turn the menu only closes. With `"seconds": 0` only a press chooses, which is safer for
+  menus with scripts. Pressing the same key again closes without choosing.
+- `knob` is the knob that turns: 0 left, 1 big (default), 2 right. `look` is `list` or `dial`.
+- `show` is `own` (default: your `entries`), `toggl` (projects) or `media` (right for the next song,
+  left for the previous one). `items` limits the Toggl projects and sets their order:
+  `"items": [ { "id": "123", "name": "Website" } ]`; without it all are shown, the ones used today first.
+- An entry is an action with its settings, as on a key. If it fails, the screen says so.
+- A key with only a menu shows the menu's `icon`, `color` and name. A key with an action and a menu
+  keeps showing its action, but a press opens the menu. Both get a small sign in the corner.
+
+In the editor: *Menus* below the deck, and *Press opens* on every key, button and knob.
 
 `style` sets how keys look; a key's own `style` wins over the deck-wide one, field by field.
 
@@ -281,8 +295,9 @@ Decisions that shape the code, and why. New ones get added here.
 | **Dropdowns filled from an account** (`[OptionsFrom]` + `ISettingOptions`) | The editor asks Toggl for your projects itself, so it works without the deck running, and any action can offer such a list without editor code. One request per editor session, because of Toggl's quota. The token is checked, then kept in Credential Manager. | Typing ids by hand; routing the list through the control pipe. |
 | **Editor look: Fluent dark + brand amber**, styles in one file (`Ui.cs`) | Amber `#F59E0B` from the logo is the only accent (selection, toggles, primary buttons) on deep slate surfaces; pages are tabs, settings sit in cards. One palette file keeps it consistent and easy to change. | Per-control colours scattered through the code. |
 | **Knob presses are filtered** (`KnobFilter`): a second press within 100 ms, or within 40 ms of the release, and turns during and just after a press are ignored | A bouncing contact would mute and unmute, and so would a slip of the knob, because Windows unmutes on a volume step. Ignored input is written to the log. | Filtering in the volume action only, which leaves the other knob actions with the problem. |
-| **Knob popup: press, turn, press again or wait** (`KnobPopups`, `KnobMenu`) | The AKP03E sends no turns while a knob is held down, so a popup that is only open during the press can't work. A new menu is one class plus one `AddKnobMenu` line. | Holding to open; a key that shows the choice, which has no room for a list. |
-| **The popup is a plain Win32 layered window drawn with SkiaSharp** (`PopupOverlay`) | It opens at once, never takes the keyboard focus, lets clicks through, and the background process still loads no UI framework. It is sharp at any display scaling because only its own thread is DPI-aware. | An Avalonia window (slow to start, large process); a Windows notification (can't follow the knob). |
+| **Menus are the one way to choose on screen**: any control opens one, a set knob turns and chooses (`PopupMenus`, `PopupMenu`) | Menus have names, so several keys and pages share one. The AKP03E sends no turns while a knob is held down, so a menu that is only open during a press can't work. A new kind of menu is one class plus one `AddPopupMenu` line. | A popup tied to the knob that opens it; holding to open. |
+| **Menu entries are ordinary actions** (`OwnMenu`) | Every action a press is enough for works in a menu, with the same settings form. Toggle and timer are left out: they remember their state on their key. | A separate list of things a menu can do. |
+| **Menus are a plain Win32 layered window drawn with SkiaSharp** (`PopupOverlay`) | It opens at once, never takes the keyboard focus, lets clicks through, and the background process still loads no UI framework. It is sharp at any display scaling because only its own thread is DPI-aware. | An Avalonia window (slow to start, large process); a Windows notification (can't follow the knob). |
 | **Copied keys stay inside the editor**, drag and drop uses plain pointer events | Copying a key never overwrites the text on your clipboard, and key settings never end up in another program. | The Windows clipboard and system drag and drop. |
 | **Undo keeps whole-profile snapshots** (last 100 edits, until the editor closes) | A profile is a few KB, and one mechanism covers every edit, including pages, settings and imports. Quick edits to one field count as one step. | An undo command per kind of edit, easy to forget for a new one. |
 | **Each control only offers actions that work on it** (`ActionPlacement`) | Volume needs a knob, a clock needs a screen. On a knob, actions that react to turning are listed first. | One long list for everything. |

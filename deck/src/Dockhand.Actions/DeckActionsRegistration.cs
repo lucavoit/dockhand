@@ -7,6 +7,7 @@ using Dockhand.Actions.Popups;
 using Dockhand.Actions.Toggl;
 using Dockhand.Core;
 using Dockhand.Core.Actions;
+using Dockhand.Core.Configuration;
 using Dockhand.Core.Popups;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -62,11 +63,12 @@ public static class DeckActionsRegistration
         services.AddDeckAction<TogglTimerAction>("toggl.timer", "Toggl timer", "Toggl", "The running timer, live. Press stops it or resumes the last one.");
         services.AddDeckAction<TogglKnobAction>("toggl.knob", "Toggl project picker", "Toggl", "Turn to pick a project (shown on the Toggl timer key), press to start it.", ActionPlacement.Knob);
 
-        // What a knob can open on the screen when pressed
-        services.AddKnobMenu<TogglMenu>("toggl", "Toggl projects", "Turn to a project; press again or wait to start it.",
-            typeof(TogglProjectOptions),
-            new KnobMenuLook(TogglMenu.List, "List"), new KnobMenuLook(TogglMenu.Dial, "Dial"));
-        services.AddKnobMenu<SongMenu>("media", "Songs", "Shows what is playing. Turn right for the next song, left for the previous one.");
+        // Menus: what a key, button or knob can open on the screen
+        PopupMenuLook[] looks = [new(ChoiceMenu.List, "List"), new(ChoiceMenu.Dial, "Dial")];
+        services.AddPopupMenu<OwnMenu>(DeckMenu.Own, "Your own entries", "Anything a key can do: apps, websites, scripts, hotkeys, text, pages.", looks: looks);
+        services.AddPopupMenu<TogglMenu>("toggl", "Toggl projects", "Starts the project you choose.",
+            "clock", "#e57cd8", typeof(TogglProjectOptions), looks);
+        services.AddPopupMenu<SongMenu>("media", "Songs", "Shows what is playing. Turn right for the next song, left for the previous one.", "music", "#4ade80");
 
         return services;
     }

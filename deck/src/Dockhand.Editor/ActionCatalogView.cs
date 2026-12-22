@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Dockhand.Actions;
+using Dockhand.Actions.Popups;
 using Dockhand.Core.Actions;
 using Dockhand.Core.Configuration;
 using Dockhand.Core.Popups;
@@ -29,16 +30,17 @@ public sealed class ActionCatalogView : IDisposable
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
         services.AddSingleton(secrets ?? new MemorySecretStore());
         services.AddBuiltInActions();
+        services.AddSingleton<ActionRegistry>();
         extra?.Invoke(services);
         _provider = services.BuildServiceProvider();
-        Registry = new ActionRegistry(_provider.GetServices<DeckActionRegistration>());
-        KnobMenus = [.. _provider.GetServices<KnobMenuRegistration>()];
+        Registry = _provider.GetRequiredService<ActionRegistry>();
+        MenuKinds = [.. _provider.GetServices<PopupMenuRegistration>()];
     }
 
     public ActionRegistry Registry { get; }
 
-    /// <summary>What a knob can open on the screen when pressed.</summary>
-    public IReadOnlyList<KnobMenuRegistration> KnobMenus { get; }
+    /// <summary>The kinds of menus a press can open on the screen.</summary>
+    public IReadOnlyList<PopupMenuRegistration> MenuKinds { get; }
 
     public IEnumerable<DeckActionRegistration> For(Control control) =>
         Registry.All.Where(r => r.Placement switch
@@ -47,6 +49,44 @@ public sealed class ActionCatalogView : IDisposable
             ActionPlacement.Screen => control.HasDisplay,
             _ => true,
         });
+
+    /// <summary>
+    /// Actions that work as a menu entry: those a press is enough for. A toggle and a timer have to
+    /// stay on a key, because they remember their state there.
+    /// </summary>
+    public IEnumerable<DeckActionRegistration> ForMenus =>
+        Registry.All.Where(r => r.Placement == ActionPlacement.Press && r.Id is not ("deck.toggle" or "info.timer"));
+
+    /// <summary>The icon and colour of keys that only open a menu.</summary>
+    public IReadOnlyList<SettingField> MenuFields { get; } = [.. SettingsSchema.ForSettings(typeof(DeckMenu)).Where(f => f.Kind is SettingKind.Icon or SettingKind.Color)];
+
+    /// <summary>A menu entry's name, colour and icon, and the name of its action.</summary>
+    public (ActionFace Face, string Kind) FaceOf(Slot entry) => OwnMenu.FaceOf(entry, Registry, _provider);
+
+    /// <summary>A small PNG of a menu entry's icon.</summary>
+    public byte[] EntryIcon(ActionFace face) => KeyRenderer.RenderPreviewPng(c =>
+    {
+        c.Canvas.Clear(SkiaSharp.SKColors.Transparent);
+        if (face.Icon is { } icon)
+            icon(c, KeyCanvas.Center, KeyCanvas.Center, 130);
+        else
+            c.Circle(KeyCanvas.Center, KeyCanvas.Center, 40, face.Color);
+    });
+
+    /// <summary>A PNG of a menu as it opens on the screen, at twice its size, or null for menus that need live data.</summary>
+    public byte[]? Preview(string name, DeckMenu menu)
+    {
+        if (menu.Show != DeckMenu.Own || menu.Entries is not { Count: > 0 })
+            return null;
+        var popup = ActivatorUtilities.CreateInstance<OwnMenu>(_provider);
+        popup.Bind(name, menu);
+        var picture = new PopupPicture(popup.Size, popup.Round, 1, menu.Seconds > 0 ? 0.7f : 0, false, popup.Draw);
+        using var surface = SkiaSharp.SKSurface.Create(new SkiaSharp.SKImageInfo((int)picture.Size.Width * 2, (int)picture.Size.Height * 2));
+        picture.Paint(surface.Canvas, 2);
+        using var image = surface.Snapshot();
+        using var data = image.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+        return data.ToArray();
+    }
 
     public IReadOnlyList<SettingField> StyleFields { get; } = SettingsSchema.ForSettings(typeof(KeyStyle));
 
@@ -59,18 +99,24 @@ public sealed class ActionCatalogView : IDisposable
     public ISettingOptions? Options(SettingField field) =>
         field.OptionsSource is { } source ? (ISettingOptions?)_provider.GetService(source) : null;
 
-    /// <summary>What a knob's popup can be limited to, or null if it can't.</summary>
-    public ISettingOptions? Options(KnobMenuRegistration menu) =>
+    /// <summary>What a menu can be limited to, or null if it can't.</summary>
+    public ISettingOptions? Options(PopupMenuRegistration menu) =>
         menu.Options is { } source ? (ISettingOptions?)_provider.GetService(source) : null;
 
     /// <summary>A 144×144 PNG of the slot as the deck would show it before live data arrives.</summary>
-    public byte[] Preview(Slot? slot, KeyStyle? deckStyle = null)
+    public byte[] Preview(Slot? slot, KeyStyle? deckStyle = null, Profile? profile = null)
     {
         var style = KeyStyle.Merge(deckStyle, slot?.Style);
         if (slot is null)
             return KeyRenderer.RenderPreviewPng(c => c.Clear(SkiaSharp.SKColors.Black));
         try
         {
+            if (slot is { Action.Length: 0, Menu: { } name })
+            {
+                var menu = profile?.FindMenu(name);
+                var key = new MenuKeyAction(name, menu, MenuKinds.FirstOrDefault(k => k.Id == menu?.Show)) { Title = slot.Title };
+                return KeyRenderer.RenderPreviewPng(c => { key.Render(c); MenuKeyAction.DrawSign(c); }, style: style);
+            }
             var type = Registry.Find(slot.Action) ?? throw new InvalidOperationException($"Unknown action '{slot.Action}'");
             var action = (DeckAction)ActivatorUtilities.CreateInstance(_provider, type);
             action.Title = slot.Title;
@@ -82,6 +128,8 @@ public sealed class ActionCatalogView : IDisposable
                     action.RenderPlaceholder(c);
                 else
                     action.Render(c);
+                if (slot.Menu is not null)
+                    MenuKeyAction.DrawSign(c);
             }, style: style);
         }
         catch (Exception ex)

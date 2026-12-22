@@ -7,7 +7,7 @@ using SkiaSharp;
 namespace Dockhand.Host.Tray;
 
 /// <summary>
-/// Shows a knob's popup at the bottom of the screen you are working on. A plain Win32 layered
+/// Shows a menu at the bottom of the screen you are working on. A plain Win32 layered
 /// window: it opens at once, never takes the keyboard focus, lets clicks through and loads no UI
 /// framework. Its thread starts with the first popup.
 /// </summary>
@@ -48,7 +48,7 @@ internal sealed class PopupOverlay(ILogger<PopupOverlay> log) : IPopupDisplay, I
             {
                 if (picture is null)
                     return;
-                _thread = new Thread(Loop) { IsBackground = true, Name = "Knob popup" };
+                _thread = new Thread(Loop) { IsBackground = true, Name = "Menu" };
                 _thread.Start();
             }
             if (_hwnd != IntPtr.Zero && !_posted)
@@ -88,7 +88,7 @@ internal sealed class PopupOverlay(ILogger<PopupOverlay> log) : IPopupDisplay, I
         catch (Exception ex)
         {
             _failed = true; // knobs keep their normal press from now on
-            log.LogWarning(ex, "Knob popups are unavailable");
+            log.LogWarning(ex, "Menus are unavailable");
         }
         finally
         {
@@ -109,7 +109,7 @@ internal sealed class PopupOverlay(ILogger<PopupOverlay> log) : IPopupDisplay, I
                 }
                 catch (Exception ex)
                 {
-                    log.LogWarning(ex, "Could not draw the knob popup");
+                    log.LogWarning(ex, "Could not draw the menu");
                 }
                 return IntPtr.Zero;
             case WmDestroy:

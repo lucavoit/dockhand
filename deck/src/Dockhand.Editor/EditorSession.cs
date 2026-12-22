@@ -61,7 +61,7 @@ public sealed class EditorSession : IDisposable
         if (_live is { Frames: { } frames } live && string.Equals(live.Page, Page, StringComparison.OrdinalIgnoreCase)
             && frames.TryGetValue(index, out var png) && png is not null && !Document.Dirty)
             return png;
-        return Catalog.Preview(SlotOf(Control.Key(index)), Document.Profile.Style);
+        return Catalog.Preview(SlotOf(Control.Key(index)), Document.Profile.Style, Document.Profile);
     }
 
     /// <summary>True while the inspector shows the deck-wide style instead of one control.</summary>
@@ -70,12 +70,14 @@ public sealed class EditorSession : IDisposable
     public void EditDeckStyle()
     {
         EditingDeckStyle = true;
+        EditingMenu = null;
         Changed?.Invoke();
     }
 
     public void Select(Control control)
     {
         EditingDeckStyle = false;
+        EditingMenu = null;
         Selected = control;
         Changed?.Invoke();
     }
@@ -93,11 +95,11 @@ public sealed class EditorSession : IDisposable
     public void SetAction(Control control, string? actionId)
     {
         var current = SlotOf(control);
-        // A knob's popup belongs to its press, not to the action, so it survives a new action.
+        // The menu a press opens doesn't belong to the action, so it survives a new one.
         if (actionId is null)
-            Document.Set(Page, control, current?.Popup is { } popup ? new Slot { Popup = popup } : null);
+            Document.Set(Page, control, current?.Menu is { } menu ? new Slot { Menu = menu, Title = current.Title, Style = current.Style } : null);
         else if (current?.Action != actionId)
-            Document.Set(Page, control, new Slot { Action = actionId, Title = current?.Title, Popup = current?.Popup });
+            Document.Set(Page, control, new Slot { Action = actionId, Title = current?.Title, Menu = current?.Menu });
         Changed?.Invoke();
     }
 
@@ -121,6 +123,8 @@ public sealed class EditorSession : IDisposable
         if (Live && Document.Profile.Brightness != brightness)
             _ = _client.SendAsync(new DeckRequest("brightness", Value: Document.Profile.Brightness));
         Revision++;
+        if (EditingMenu is not null && !Document.Profile.Menus.ContainsKey(EditingMenu))
+            EditingMenu = null; // undone, or it has its old name again
         if (page != Page)
             SelectPage(page);
         else
@@ -185,7 +189,7 @@ public sealed class EditorSession : IDisposable
 
     /// <summary>Actions that need turning only fit knobs. Unknown actions may go anywhere.</summary>
     private bool Fits(Slot slot, Control target) =>
-        slot.Action.Length == 0 ? target.Type == ControlType.Knob : Catalog.Registry.Get(slot.Action) is not { } reg || Catalog.For(target).Contains(reg);
+        slot.Action.Length == 0 || Catalog.Registry.Get(slot.Action) is not { } reg || Catalog.For(target).Contains(reg);
 
     private static Slot Clone(Slot slot) =>
         JsonSerializer.Deserialize<Slot>(JsonSerializer.Serialize(slot, ProfileJson.Options), ProfileJson.Options)!;
@@ -226,15 +230,75 @@ public sealed class EditorSession : IDisposable
         Changed?.Invoke();
     }
 
-    /// <summary>Sets what pressing a knob opens on the screen; null = the action's own press.</summary>
-    public void SetPopup(Control control, KnobPopup? popup)
+    /// <summary>Sets the menu a control's press opens; null = the action's own press.</summary>
+    public void SetMenu(Control control, string? menu)
     {
         var slot = SlotOf(control);
-        if (KnobPopup.KeyOf(slot?.Popup) == KnobPopup.KeyOf(popup))
+        if (slot?.Menu == menu)
             return;
         slot = slot is null ? new Slot() : Clone(slot);
-        slot.Popup = popup;
-        Document.Set(Page, control, slot.Action.Length == 0 && popup is null ? null : slot);
+        slot.Menu = menu;
+        Document.Set(Page, control, slot.Action.Length == 0 && menu is null ? null : slot);
+        Changed?.Invoke();
+    }
+
+    // ---- menus ----
+
+    /// <summary>The menu the inspector shows instead of a control, or null.</summary>
+    public string? EditingMenu { get; private set; }
+
+    public IReadOnlyList<string> Menus => [.. Document.Profile.Menus.Keys];
+
+    public DeckMenu? MenuOf(string? name) => Document.Profile.FindMenu(name);
+
+    public void EditMenu(string name)
+    {
+        if (MenuOf(name) is null)
+            return;
+        EditingDeckStyle = false;
+        EditingMenu = Menus.First(m => string.Equals(m, name, StringComparison.OrdinalIgnoreCase));
+        Changed?.Invoke();
+    }
+
+    /// <summary>Makes an empty menu and shows it. With <paramref name="opener"/>, that control opens it.</summary>
+    public string AddMenu(Control? opener = null)
+    {
+        var name = Document.Profile.NewMenuName("Menu");
+        var step = $"menu{++Revision}"; // one undo step
+        Document.SetMenu(name, new DeckMenu(), step);
+        if (opener is { } control)
+        {
+            var slot = SlotOf(control) is { } old ? Clone(old) : new Slot();
+            slot.Menu = name;
+            Document.Set(Page, control, slot, step);
+        }
+        EditMenu(name);
+        return name;
+    }
+
+    /// <summary>Changes a menu. Edits with the same <paramref name="field"/> in quick succession are one undo step.</summary>
+    public void ChangeMenu(string name, Func<DeckMenu, DeckMenu> edit, string? field = null)
+    {
+        if (MenuOf(name) is not { } menu)
+            return;
+        var changed = edit(menu);
+        if (DeckMenu.KeyOf(changed) == DeckMenu.KeyOf(menu))
+            return;
+        Document.SetMenu(name, changed, field is null ? null : $"menu {name} {field}");
+        Changed?.Invoke();
+    }
+
+    public void RenameMenu(string from, string to)
+    {
+        Document.RenameMenu(from, to);
+        EditMenu(to.Trim());
+    }
+
+    public void DeleteMenu(string name)
+    {
+        Document.DeleteMenu(name);
+        EditingMenu = null;
+        Revision++;
         Changed?.Invoke();
     }
 
@@ -283,6 +347,7 @@ public sealed class EditorSession : IDisposable
         File.WriteAllText(Document.Path, json);
         Document.Reload(undoable: true);
         Page = Document.Profile.FirstPage;
+        EditingMenu = null;
         Revision++;
         Changed?.Invoke();
     }
@@ -405,6 +470,8 @@ public sealed class EditorSession : IDisposable
         {
             return; // half-written or broken by hand; try again later
         }
+        if (MenuOf(EditingMenu) is null)
+            EditingMenu = null;
         if (!Document.Profile.Pages.ContainsKey(Page))
             Page = Document.Profile.FirstPage;
         Changed?.Invoke();

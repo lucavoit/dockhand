@@ -84,6 +84,11 @@ public sealed class TogglSwitchAction(TogglService toggl) : DeckAction<TogglSett
     /// <summary>Without a token the service never gets ready; fail fast instead of holding the press.</summary>
     public override PressPolicy WhenNotReady => PressPolicy.Reject;
 
+    public override ActionFace Face => new(
+        Settings.Label ?? Title ?? (IsStopKey ? "Stop timer" : Settings.ProjectName ?? "Toggl project"),
+        Settings.ProjectColor is { } c ? KeyCanvas.Color(c) : IsStopKey ? Theme.Error : Theme.Accent,
+        IconLibrary.Contains(Settings.Icon) ? (canvas, x, y, size) => canvas.Icon(Settings.Icon!, x, y, size, KeyCanvas.Color(Settings.ProjectColor ?? "#f59e0b")) : null);
+
     private bool IsStopKey => Settings.ProjectId is null;
     private bool IsRunning => !IsStopKey && toggl.Running?.ProjectId == Settings.ProjectId;
 

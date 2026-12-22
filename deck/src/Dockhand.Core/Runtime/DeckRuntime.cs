@@ -31,7 +31,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     private readonly FrameCache _cache;
     private readonly IServiceProvider _provider;
     private readonly ILoggerFactory _loggers;
-    private readonly KnobPopups? _popups;
+    private readonly PopupMenus? _popups;
     private readonly ILogger _log;
     private readonly object _gate = new();
     private readonly Dictionary<Control, Binding> _bindings = new();
@@ -56,7 +56,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     private string? _returnPage; // the page before that
 
     public DeckRuntime(DeviceWatcher watcher, ProfileStore profiles, ActionRegistry registry, ServiceSupervisor supervisor,
-        FrameCache cache, IServiceProvider provider, ILoggerFactory loggers, PressStats? stats = null, KnobPopups? popups = null)
+        FrameCache cache, IServiceProvider provider, ILoggerFactory loggers, PressStats? stats = null, PopupMenus? popups = null)
     {
         _popups = popups;
         Stats = stats ?? new PressStats(null);
@@ -165,7 +165,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             if (ReferenceEquals(_session, session))
                 _session = null;
         }
-        _popups?.Cancel(); // nobody can turn the knob any more
+        _popups?.Cancel(); // nobody can turn its knob any more
         Changed();
     }
 
@@ -314,7 +314,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         var model = session?.Model;
         List<Binding> removed = [];
         List<Binding> added = [];
-        _popups?.Cancel(); // it belongs to a knob of the page before
+        _popups?.Cancel(); // it belongs to a control of the page before
 
         lock (_gate)
         {
@@ -341,7 +341,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             {
                 var slot = definition.Get(control);
                 _bindings.TryGetValue(control, out var existing);
-                if (onlyChanged && !switching && existing?.Slot?.Fingerprint == slot?.Fingerprint)
+                if (onlyChanged && !switching && existing?.Fingerprint == FingerprintOf(slot))
                     continue;
                 if (existing is not null)
                 {
@@ -377,8 +377,17 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             yield return Control.Knob(i);
     }
 
+    /// <summary>A key that only opens a menu shows the menu's icon, so it changes with the menu.</summary>
+    private string? FingerprintOf(Slot? slot) => slot is null ? null
+        : slot.Fingerprint + (slot.Action.Length == 0 && _profile.FindMenu(slot.Menu) is { } menu ? $"\u0001{menu.Show}|{menu.Icon}|{menu.Color}" : "");
+
     private Binding CreateBinding(Control control, Slot slot)
     {
+        if (slot is { Action.Length: 0, Menu: { } name })
+        {
+            var menu = _profile.FindMenu(name);
+            return new Binding(this, control, slot, new MenuKeyAction(name, menu, _popups?.Kind(menu?.Show)) { Title = slot.Title }, [], _log) { Fingerprint = FingerprintOf(slot) };
+        }
         var type = _registry.Find(slot.Action);
         DeckAction action;
         try
@@ -399,7 +408,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             .Select(t => _supervisor.Services.FirstOrDefault(s => s.GetType() == t))
             .OfType<DeckService>()
             .ToArray();
-        return new Binding(this, control, slot, action, deps, _loggers.CreateLogger(type ?? typeof(MissingAction)));
+        return new Binding(this, control, slot, action, deps, _loggers.CreateLogger(type ?? typeof(MissingAction))) { Fingerprint = FingerprintOf(slot) };
     }
 
     /// <summary>Keys with nothing on them are drawn black, so stale cached images never linger.</summary>
@@ -456,7 +465,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         lock (_gate)
             _bindings.TryGetValue(input.Control, out binding);
         var wasOpen = _popups?.IsOpen == true;
-        if (_popups?.Handle(input, binding?.Slot.Popup) == true)
+        if (_popups?.Handle(input, binding?.Slot.Menu, _profile.FindMenu(binding?.Slot.Menu)) == true)
         {
             if (!wasOpen && input.Kind == InputKind.Down && binding is not null)
                 Stats.Count(CurrentPage, input.Control, binding.Slot.Action);
@@ -482,12 +491,16 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         }
     }
 
-    public async Task PressAsync(string actionId, JsonElement? settings, CancellationToken cancellationToken = default)
+    public Task PressAsync(string actionId, JsonElement? settings, CancellationToken cancellationToken = default) =>
+        PressAsync(actionId, settings, flash: null, cancellationToken);
+
+    /// <summary><paramref name="flash"/> gets what the key would show: true for green, false for red.</summary>
+    internal async Task PressAsync(string actionId, JsonElement? settings, Action<bool>? flash, CancellationToken cancellationToken = default)
     {
         var type = _registry.Find(actionId) ?? throw new InvalidOperationException($"Unknown action '{actionId}'");
         var action = (DeckAction)ActivatorUtilities.CreateInstance(_provider, type);
         action.BindSettings(settings);
-        action.Host = new DetachedHost(this, _loggers.CreateLogger(type));
+        action.Host = new DetachedHost(this, _loggers.CreateLogger(type), flash);
         var deps = Dependencies.ServiceTypes(type).Select(t => _supervisor.Services.First(s => s.GetType() == t));
         await Task.WhenAll(deps.Select(d => d.EnsureStartedAsync())).WaitAsync(PressWaitLimit, cancellationToken);
         await action.OnKeyDownAsync();
@@ -506,6 +519,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     public void Sleep()
     {
         StopScreensaver(resync: false);
+        _popups?.Cancel();
         IsAsleep = true;
         _sleptWhileLocked = _locked;
         _session?.Connection.Sleep();
@@ -587,6 +601,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
                 return;
             IsScreensaverOn = true;
         }
+        _popups?.Cancel();
         var settings = _profile.Screen ?? new ScreenSettings();
         var image = IconLibrary.Contains(settings.ScreensaverImage) ? null : AnimatedImage.Load(settings.ScreensaverImage);
         var interval = image is { IsAnimated: true } ? image.FrameInterval
@@ -737,6 +752,8 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
                 binding.Action.Render(canvas);
             else
                 binding.Action.RenderPlaceholder(canvas);
+            if (live && binding.Slot.Menu is not null && binding.Flash is null)
+                MenuKeyAction.DrawSign(canvas);
             DrawStatus(canvas, binding, live);
         };
         byte[]? jpeg = null;
@@ -866,7 +883,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         sb.AppendLine(session is null ? "Device: not connected" : $"Device: {session.Model}");
         sb.AppendLine($"Page: {CurrentPage}   Brightness: {Brightness}%   Asleep: {IsAsleep}");
         foreach (var binding in SnapshotBindings().OrderBy(b => b.Control.Type).ThenBy(b => b.Control.Index))
-            sb.AppendLine($"  {binding.Control,-8} {binding.Slot.Action}{(binding.DependenciesReady ? "" : "  (waiting for services)")}");
+            sb.AppendLine($"  {binding.Control,-8} {binding.Slot.Action}{(binding.Slot.Menu is { } menu ? $"  opens '{menu}'" : "")}{(binding.DependenciesReady ? "" : "  (waiting for services)")}");
         sb.AppendLine("Services:");
         foreach (var service in _supervisor.Services)
             sb.AppendLine($"  {service.Name,-24} {service.State}{(service.StatusMessage is { } m ? "  " + m : "")}");
@@ -906,6 +923,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
 
         public Control Control { get; }
         public Slot Slot { get; }
+        public string? Fingerprint { get; init; }
         public DeckAction Action { get; }
         public DeckService[] Dependencies { get; }
         public ILogger Log { get; }
@@ -1024,14 +1042,14 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         }
     }
 
-    private sealed class DetachedHost(DeckRuntime runtime, ILogger log) : IActionHost
+    private sealed class DetachedHost(DeckRuntime runtime, ILogger log, Action<bool>? flash) : IActionHost
     {
         public Control Control => default;
         public IDeckController Deck => runtime;
         public ILogger Log => log;
         public void Redraw() { }
         public void RedrawEvery(TimeSpan interval) { }
-        public void Flash(bool success) { }
+        public void Flash(bool success) => flash?.Invoke(success);
     }
 
     /// <summary>Stands in for an action id that is not registered or failed to construct.</summary>

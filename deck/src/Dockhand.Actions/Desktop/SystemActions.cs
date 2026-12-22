@@ -56,26 +56,34 @@ public abstract class LabelledAction<TSettings> : DeckAction<TSettings> where TS
         return Task.CompletedTask;
     }
 
+    public override ActionFace Face
+    {
+        get
+        {
+            var accent = Settings.Color is { } c ? KeyCanvas.Color(c) : IconLibrary.KeyColor(Settings.Icon) ?? DefaultAccent;
+            var builtIn = IconLibrary.Contains(Settings.Icon) ? Settings.Icon
+                : string.IsNullOrEmpty(Settings.Icon) && IconLibrary.Contains(DefaultIcon) ? DefaultIcon : null;
+            var image = builtIn is null ? LoadIcon() : null;
+            Action<KeyCanvas, float, float, float>? icon =
+                image is not null ? (canvas, x, y, size) => canvas.Image(image, x - size / 2, y - size / 2, size, Settings.Color is null ? null : canvas.IconColor(accent))
+                : builtIn is not null ? (canvas, x, y, size) => canvas.Icon(builtIn, x, y, size, accent)
+                : Glyph is { } glyph ? (canvas, x, y, size) => canvas.Glyph(glyph, x, y, size, accent)
+                : null;
+            return new ActionFace(Settings.Label ?? Title ?? DefaultLabel, accent, icon);
+        }
+    }
+
     public override void Render(KeyCanvas canvas)
     {
-        var accent = Settings.Color is { } c ? KeyCanvas.Color(c) : IconLibrary.KeyColor(Settings.Icon) ?? DefaultAccent;
+        var (label, accent, icon) = Face;
         canvas.Surface(accent);
-        var label = Settings.Label ?? Title ?? DefaultLabel;
-        var builtIn = IconLibrary.Contains(Settings.Icon) ? Settings.Icon
-            : string.IsNullOrEmpty(Settings.Icon) && IconLibrary.Contains(DefaultIcon) ? DefaultIcon : null;
-        var image = builtIn is null ? LoadIcon() : null;
-        var tint = Settings.Color is null ? (SKColor?)null : canvas.IconColor(accent);
-        if (image is not null)
-            canvas.IconAndLabel((x, y, size) => canvas.Image(image, x - size / 2, y - size / 2, size, tint), label, Theme.Text);
-        else if (builtIn is not null)
-            canvas.IconAndLabel((x, y, size) => canvas.Icon(builtIn, x, y, size, accent), label, Theme.Text);
-        else if (Glyph is { } glyph && label.Length > 0)
-            canvas.IconAndLabel((x, y, size) => canvas.Glyph(glyph, x, y, size, accent), label, Theme.Text);
-        else
+        if (icon is not null)
         {
-            var lines = canvas.Wrap(label, KeyCanvas.Size - 20, 25, 3, FontWeight.Bold).Count;
-            canvas.TextBlock(label, 86 - (lines - 1) * 13, 25, Theme.Text, 3, 27, FontWeight.Bold);
+            canvas.IconAndLabel((x, y, size) => icon(canvas, x, y, size), label, Theme.Text);
+            return;
         }
+        var lines = canvas.Wrap(label, KeyCanvas.Size - 20, 25, 3, FontWeight.Bold).Count;
+        canvas.TextBlock(label, 86 - (lines - 1) * 13, 25, Theme.Text, 3, 27, FontWeight.Bold);
     }
 
     private SKImage? LoadIcon() => AnimatedImage.Load(Settings.Icon)?.FrameAt(_clock.Elapsed);
@@ -301,6 +309,17 @@ public sealed class AudioMuteAction : DeckAction<AudioMuteSettings>
 {
     private bool? _muted;
     private Timer? _watch;
+
+    public override ActionFace Face
+    {
+        get
+        {
+            var mic = Device == AudioDevice.Microphone;
+            var accent = Settings.Color is { } c ? KeyCanvas.Color(c) : Theme.Error;
+            var icon = Settings.MutedIcon is { Length: > 0 } m ? m : mic ? "mic-off" : "volume-x";
+            return new ActionFace(Settings.Label ?? Title ?? (mic ? "Mute microphone" : "Mute sound"), accent, (canvas, x, y, size) => canvas.Icon(icon, x, y, size, accent));
+        }
+    }
 
     private AudioDevice Device => string.Equals(Settings.Device, "microphone", StringComparison.OrdinalIgnoreCase) ? AudioDevice.Microphone : AudioDevice.Speakers;
 

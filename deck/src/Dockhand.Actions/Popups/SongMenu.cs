@@ -8,7 +8,7 @@ using SkiaSharp;
 namespace Dockhand.Actions.Popups;
 
 /// <summary>What is playing, with previous and next on the two sides. A turn skips at once.</summary>
-public sealed class SongMenu(NowPlayingService playing) : KnobMenu
+public sealed class SongMenu(NowPlayingService playing) : PopupMenu
 {
     /// <summary>A quick flick of the knob is several ticks, but means one song.</summary>
     internal const long SkipGapMs = 350;

@@ -1,20 +1,39 @@
+using Dockhand.Core.Configuration;
 using Dockhand.Core.Rendering;
 using SkiaSharp;
 
 namespace Dockhand.Core.Popups;
 
 /// <summary>
-/// What a knob's popup shows and does. One is created each time the popup opens. Constructor
-/// parameters come from DI, and a <see cref="Services.DeckService"/> among them is started first,
-/// as for actions. All members are called one at a time, so they need no locks.
+/// What a menu shows and does. One is created each time a menu opens. Constructor parameters come
+/// from DI, and a <see cref="Services.DeckService"/> among them is started first, as for actions.
+/// All members are called one at a time, so they need no locks.
 /// </summary>
-public abstract class KnobMenu
+public abstract class PopupMenu
 {
+    /// <summary>The menu's name in the profile.</summary>
+    public string Title { get; internal set; } = "";
+
     /// <summary>The look picked in the profile, or null for the first one.</summary>
     public string? Look { get; internal set; }
 
     /// <summary>What the profile limits the menu to, in this order; empty = everything.</summary>
-    public IReadOnlyList<Configuration.KnobPopupItem> Only { get; internal set; } = [];
+    public IReadOnlyList<MenuPick> Only { get; internal set; } = [];
+
+    /// <summary>The actions of a menu written in the profile.</summary>
+    public IReadOnlyList<Slot> Entries { get; internal set; } = [];
+
+    /// <summary>Runs an action's press on the deck; the text names it in an error message.</summary>
+    protected internal Func<Slot, string, Task> Press { get; set; } = (_, _) => Task.CompletedTask;
+
+    /// <summary>Takes over what the profile says.</summary>
+    internal void Bind(string name, DeckMenu menu)
+    {
+        Title = name;
+        Look = menu.Look;
+        Only = menu.Items ?? [];
+        Entries = menu.Entries ?? [];
+    }
 
     /// <summary>Size of the panel in logical pixels.</summary>
     public abstract SKSize Size { get; }
@@ -26,7 +45,7 @@ public abstract class KnobMenu
     public abstract void Turn(int delta);
 
     /// <summary>
-    /// The popup is closing. Returns the work to do, or null if there is nothing to do.
+    /// The menu is closing. Returns the work to do, or null if there is nothing to do.
     /// <paramref name="pressed"/> is false when the time ran out.
     /// </summary>
     public virtual Func<Task>? Choose(bool pressed) => null;
@@ -35,20 +54,24 @@ public abstract class KnobMenu
     public abstract void Draw(KeyCanvas canvas);
 }
 
-/// <summary>A menu a knob can open, by the id used in profile.json.</summary>
-public sealed record KnobMenuRegistration(string Id, Type Type, string Name, string Description, IReadOnlyList<KnobMenuLook> Looks)
+/// <summary>A kind of menu, by the id used as "show" in profile.json.</summary>
+public sealed record PopupMenuRegistration(string Id, Type Type, string Name, string Description, IReadOnlyList<PopupMenuLook> Looks)
 {
     /// <summary>An <see cref="Actions.ISettingOptions"/> with everything the menu can offer, if the list can be picked in the editor.</summary>
     public Type? Options { get; init; }
+
+    /// <summary>For keys that only open such a menu, unless the profile sets them.</summary>
+    public string Icon { get; init; } = "list";
+    public SKColor Color { get; init; } = Actions.Theme.Accent;
 }
 
 /// <summary>One way to draw a menu.</summary>
-public sealed record KnobMenuLook(string Id, string Name);
+public sealed record PopupMenuLook(string Id, string Name);
 
 /// <summary>Puts popups on the screen.</summary>
 public interface IPopupDisplay
 {
-    /// <summary>False where nothing can be shown; knobs then keep their normal press.</summary>
+    /// <summary>False where nothing can be shown; controls then keep their normal press.</summary>
     bool IsAvailable { get; }
 
     /// <summary>Shows or updates the popup. Must return quickly: it is called about 30 times a second.</summary>
