@@ -1,7 +1,9 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using Dockhand.Actions.Desktop;
 using Dockhand.Core.Actions;
 using Dockhand.Core.Rendering;
+using Microsoft.Extensions.Logging;
 using SkiaSharp;
 
 namespace Dockhand.Actions.Info;
@@ -29,7 +31,7 @@ public sealed class StatsSettings
     public string? Color { get; set; }
 }
 
-/// <summary>info.stats: CPU, memory, GPU, temperature, disk or network, as a ring or a small graph.</summary>
+/// <summary>info.stats: CPU, memory, GPU, temperature, disk or network, as a ring or a small graph. A press opens Task Manager.</summary>
 public sealed class StatsAction : DeckAction<StatsSettings>
 {
     private const int HistoryLength = 30;
@@ -64,6 +66,24 @@ public sealed class StatsAction : DeckAction<StatsSettings>
     {
         _timer?.Dispose();
         _timer = null;
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Through the shell, because Task Manager asks Windows for higher rights. If it is open already, it comes to the front.</summary>
+    public static ProcessStartInfo TaskManager { get; } =
+        new(Path.Combine(Environment.SystemDirectory, "Taskmgr.exe")) { UseShellExecute = true };
+
+    public override Task OnKeyDownAsync()
+    {
+        try
+        {
+            Process.Start(TaskManager)?.Dispose();
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or FileNotFoundException)
+        {
+            Log.LogWarning("Task Manager didn't start: {Message}", ex.Message);
+            ShowAlert();
+        }
         return Task.CompletedTask;
     }
 

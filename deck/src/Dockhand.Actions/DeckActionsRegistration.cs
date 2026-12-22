@@ -40,7 +40,7 @@ public static class DeckActionsRegistration
 
         // Info
         services.AddDeckAction<ClockAction>("info.clock", "Clock", "Info", "Time and date.", ActionPlacement.Screen);
-        services.AddDeckAction<StatsAction>("info.stats", "PC stats", "Info", "CPU, RAM, GPU, temperature, disk or network, as a gauge or a graph.", ActionPlacement.Screen);
+        services.AddDeckAction<StatsAction>("info.stats", "PC stats", "Info", "CPU, RAM, GPU, temperature, disk or network, as a gauge or a graph. Press opens Task Manager.", ActionPlacement.Screen);
         services.AddDeckAction<TimerAction>("info.timer", "Timer", "Info", "Stopwatch or countdown. Press to start or pause, double press or hold to reset.");
 
         // AI usage (replaces plugins/ai-usage and its Node helper)
