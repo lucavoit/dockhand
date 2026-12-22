@@ -168,7 +168,7 @@ Microsoft Teams) asked Simple Icons to remove theirs, so use your own PNG for th
 | `system.launch`, `system.url` | key/button | `path`, `arguments`, `workingDirectory`, `hidden`, `browser` (websites: chrome, msedge, firefox, … or an .exe) |
 | `media.key` | key/button | `key`: playPause, next, previous, stop, mute, volumeUp, volumeDown |
 | `audio.mute` | key/button | `device` (speakers, microphone), `onIcon`, `mutedIcon`, `label`, `color`. Reads Windows' mute state and shows it. |
-| `media.nowPlaying` | key | `look`: title, cover, progress, ring, vinyl, card, blur, ticker, bars, text. `app` (what a press opens, default `spotify:`), `onlyThisApp`, `press` (open, playPause, next), `showPaused`, `icon`, `label`, `color`. Shows the app's logo while nothing plays. |
+| `media.nowPlaying` | key | `look`: title, cover, progress, ring, vinyl, card, blur, ticker, bars, text. `app` (what a press opens: a program or a link, default `spotify:`; other players such as Spotifast work too), `onlyThisApp`, `press` (open, playPause, next), `showPaused`, `icon`, `label`, `color`. Shows the app's logo while nothing plays. |
 | `media.volume` | knob | `step`; press mutes |
 | `knob.keys` | knob | `clockwise`, `counterClockwise`, `press` (hotkeys) |
 | `deck.page` | key/button | `page`: a name, `next`, `previous`, `home` (the profile's `startPage`; set it with ⋯ next to the pages), `back` |

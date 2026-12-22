@@ -67,12 +67,12 @@ public sealed class NowPlayingService : DeckService
     public IReadOnlyList<MediaTrack> Tracks { get; private set; } = [];
 
     /// <summary>
-    /// The track to show for an app ("spotify"), or for any app when null: a playing one first,
+    /// The track to show for an app (any of its names, e.g. "spotify"), or for any app when null: a playing one first,
     /// then a paused one.
     /// </summary>
-    public MediaTrack? Find(string? app)
+    public MediaTrack? Find(IReadOnlyList<string>? apps)
     {
-        var tracks = Tracks.Where(t => app is null || t.App.Contains(app, StringComparison.OrdinalIgnoreCase)).ToList();
+        var tracks = Tracks.Where(t => apps is null || apps.Any(a => t.App.Contains(a, StringComparison.OrdinalIgnoreCase))).ToList();
         return tracks.Find(t => t.Playing) ?? tracks.FirstOrDefault();
     }
 

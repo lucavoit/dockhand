@@ -110,9 +110,26 @@ public sealed class NowPlayingTests
     [Fact]
     public void Websites_follow_any_player_because_they_play_in_the_browser()
     {
-        Assert.Null(NowPlayingAction.SessionName(new NowPlayingSettings { App = "https://music.youtube.com" }));
-        Assert.Null(NowPlayingAction.SessionName(new NowPlayingSettings { OnlyThisApp = false }));
-        Assert.Equal("spotify", NowPlayingAction.SessionName(new NowPlayingSettings()));
+        Assert.Null(NowPlayingAction.SessionNames(new NowPlayingSettings { App = "https://music.youtube.com" }, _ => null));
+        Assert.Null(NowPlayingAction.SessionNames(new NowPlayingSettings { OnlyThisApp = false }, _ => null));
+    }
+
+    [Fact]
+    public async Task Another_player_behind_a_link_is_recognised()
+    {
+        const string program = @"C:\Users\me\AppData\Local\Programs\Spotifast\spotifast.exe";
+        Assert.Equal(["spotify"], NowPlayingAction.SessionNames(new NowPlayingSettings(), _ => null)!);
+        var viaLink = NowPlayingAction.SessionNames(new NowPlayingSettings(), scheme => scheme == "spotify" ? program : null)!;
+        Assert.Equal(["spotify", "spotifast"], viaLink);
+        var direct = NowPlayingAction.SessionNames(new NowPlayingSettings { App = program }, _ => throw new InvalidOperationException("not a link"))!;
+        Assert.Equal(["spotifast"], direct);
+
+        var service = new NowPlayingService(() => new FakeSource { Tracks = [new("chrome.exe", "Video", "", true), new("spotifast.exe", "Song", "Band", true)] });
+        await service.RefreshAsync(CancellationToken.None);
+        Assert.Equal("Song", service.Find(viaLink)!.Title);
+        Assert.Equal("Song", service.Find(direct)!.Title);
+        // Same logo as Spotify itself while nothing plays.
+        Assert.Equal(Draw(Action(), null), Draw(Action(new { app = program }), null));
     }
 
     [Fact]
@@ -124,9 +141,9 @@ public sealed class NowPlayingTests
         };
         var service = new NowPlayingService(() => source);
         await service.RefreshAsync(CancellationToken.None);
-        Assert.Equal("Song", service.Find("spotify")!.Title);
+        Assert.Equal("Song", service.Find(["spotify"])!.Title);
         Assert.Equal("Video", service.Find(null)!.Title);
-        Assert.Null(service.Find("foobar"));
+        Assert.Null(service.Find(["foobar"]));
     }
 
     [Fact]
@@ -199,6 +216,16 @@ public sealed class NowPlayingTests
             Directory.Delete(dir, recursive: true);
         }
         Assert.True(source.Disposed);
+    }
+
+    /// <summary>Windows only: Windows is asked which program opens a kind of link.</summary>
+    [Fact]
+    public void Windows_names_the_program_behind_a_link()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        Assert.EndsWith(".exe", NowPlayingAction.LinkProgram("http"), StringComparison.OrdinalIgnoreCase);
+        Assert.Null(NowPlayingAction.LinkProgram("dockhand-no-such-link"));
     }
 
     /// <summary>Windows only: Microsoft's interface can be loaded and asked, whatever is playing.</summary>

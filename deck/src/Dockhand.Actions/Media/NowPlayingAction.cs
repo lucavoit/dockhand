@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Dockhand.Actions.Desktop;
 using Dockhand.Core.Actions;
 using Dockhand.Core.Rendering;
@@ -52,6 +53,7 @@ public sealed class NowPlayingAction(NowPlayingService media) : DeckAction<NowPl
     private Timer? _timer;
     private TimeSpan _interval = Timeout.InfiniteTimeSpan;
     private MediaTrack? _track;
+    private IReadOnlyList<string>? _apps;
 
     /// <summary>For tests and previews: a fixed moment of the animation.</summary>
     internal TimeSpan? Moment { get; init; }
@@ -65,6 +67,7 @@ public sealed class NowPlayingAction(NowPlayingService media) : DeckAction<NowPl
     {
         lock (_gate)
             _timer = new Timer(_ => Redraw());
+        _apps = SessionNames(Settings, LinkProgram);
         media.Changed += OnChanged;
         _ = media.EnsureStartedAsync();
         OnChanged();
@@ -82,9 +85,31 @@ public sealed class NowPlayingAction(NowPlayingService media) : DeckAction<NowPl
         return Task.CompletedTask;
     }
 
-    /// <summary>The app as Windows names it in a media session, or null to follow any app.</summary>
-    internal static string? SessionName(NowPlayingSettings settings) =>
-        settings.OnlyThisApp && !settings.App.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? AppName(settings.App) : null;
+    /// <summary>
+    /// Names the app can have in a media session, or null to follow any app. A link such as spotify:
+    /// may open another program (Spotifast registers itself for it), so that one counts too.
+    /// </summary>
+    internal static IReadOnlyList<string>? SessionNames(NowPlayingSettings settings, Func<string, string?> linkProgram)
+    {
+        if (!settings.OnlyThisApp || settings.App.StartsWith("http", StringComparison.OrdinalIgnoreCase) || AppName(settings.App) is not { } name)
+            return null;
+        var isLink = settings.App.IndexOf(':') > 1 && !settings.App.Contains('\\');
+        return isLink && AppName(linkProgram(name) ?? "") is { } program ? [name, program] : [name];
+    }
+
+    /// <summary>The program Windows opens a kind of link with, or null.</summary>
+    internal static string? LinkProgram(string scheme)
+    {
+        if (!OperatingSystem.IsWindows())
+            return null;
+        var path = new char[1024];
+        var length = path.Length;
+        return AssocQueryStringW(0, 2 /* ASSOCSTR_EXECUTABLE */, scheme, "open", path, ref length) == 0 && length > 1
+            ? new string(path, 0, length - 1) : null;
+    }
+
+    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
+    private static extern int AssocQueryStringW(int flags, int what, string assoc, string? extra, [Out] char[] result, ref int length);
 
     /// <summary>"spotify:" and "C:\…\Spotify.exe" → "Spotify"; null if there is no name in it.</summary>
     internal static string? AppName(string app)
@@ -99,7 +124,7 @@ public sealed class NowPlayingAction(NowPlayingService media) : DeckAction<NowPl
 
     private void OnChanged()
     {
-        var track = media.Find(SessionName(Settings));
+        var track = media.Find(_apps);
         _track = track is { Playing: false } && !Settings.ShowPaused ? null : track;
         // Only redraw on a timer while the look moves.
         var interval = _track is not { Playing: true } ? Timeout.InfiniteTimeSpan
@@ -144,7 +169,8 @@ public sealed class NowPlayingAction(NowPlayingService media) : DeckAction<NowPl
         {
             if (!string.IsNullOrEmpty(Settings.Icon))
                 return Settings.Icon;
-            var brand = "brand:" + AppName(Settings.App)?.ToLowerInvariant().Replace(" ", "");
+            var name = AppName(Settings.App)?.ToLowerInvariant().Replace(" ", "");
+            var brand = "brand:" + (name == "spotifast" ? "spotify" : name); // a Spotify client without a logo in the set
             return IconLibrary.Contains(brand) ? brand : null;
         }
     }
