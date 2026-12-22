@@ -316,6 +316,14 @@ public sealed class EditorSession : IDisposable
         Changed?.Invoke();
     }
 
+    public string HomePage => Document.Profile.FirstPage;
+
+    public void SetHomePage()
+    {
+        Document.SetHomePage(Page);
+        Changed?.Invoke();
+    }
+
     public void DeletePage()
     {
         Document.DeletePage(Page);

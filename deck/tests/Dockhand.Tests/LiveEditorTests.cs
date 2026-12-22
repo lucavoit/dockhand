@@ -91,6 +91,23 @@ public sealed class LiveEditorTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Page_buttons_cycle_and_go_home()
+    {
+        var (host, _) = await StartDeckAsync();
+        var runtime = host.Services.GetRequiredService<Dockhand.Core.Runtime.DeckRuntime>();
+        Task Go(string page) => runtime.PressAsync("deck.page", JsonSerializer.SerializeToElement(new { page }));
+        Assert.Equal("main", runtime.HomePage);
+        await Go("next");
+        Assert.Equal("apps", runtime.CurrentPage);
+        await Go("home");
+        Assert.Equal("main", runtime.CurrentPage);
+        await Go("previous");
+        Assert.Equal("apps", runtime.CurrentPage); // wraps around
+        await Go("next");
+        Assert.Equal("main", runtime.CurrentPage);
+    }
+
+    [Fact]
     public async Task Screenshots()
     {
         var output = Environment.GetEnvironmentVariable("DOCKHAND_SCREENSHOTS");

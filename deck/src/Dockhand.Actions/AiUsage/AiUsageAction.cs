@@ -29,7 +29,7 @@ public sealed class AiUsageSettings
     public string Theme { get; set; } = "traffic";
 }
 
-/// <summary>ai.usage: Copilot premium requests or Claude Code tokens as a gauge. Press to refresh.</summary>
+/// <summary>ai.usage: Copilot premium requests or Claude Code tokens as a gauge. Press to refresh, or to sign in if Copilot needs it.</summary>
 public sealed class AiUsageAction(AiUsageService usage) : DeckAction<AiUsageSettings>
 {
     private sealed record Palette(SKColor Bg, SKColor Track, SKColor Text, SKColor Dim, Func<double, SKColor> Color);
@@ -66,8 +66,15 @@ public sealed class AiUsageAction(AiUsageService usage) : DeckAction<AiUsageSett
     public override async Task OnKeyDownAsync()
     {
         await usage.RefreshAsync();
+        if (NeedsSignIn(usage.Current))
+        {
+            _ = usage.SignInAsync(); // takes minutes: don't hold up the key
+            return;
+        }
         ShowOk();
     }
+
+    private bool NeedsSignIn(UsageSnapshot s) => !IsClaude && s.CopilotNeedsSignIn;
 
     private bool IsClaude => string.Equals(Settings.Provider, "claude", StringComparison.OrdinalIgnoreCase);
 
@@ -85,6 +92,13 @@ public sealed class AiUsageAction(AiUsageService usage) : DeckAction<AiUsageSett
         var snapshot = usage.Current;
         var (used, limit, label, resets, error) = IsClaude ? Claude(snapshot) : Copilot(snapshot);
         canvas.Surface(null, t.Bg);
+        if (NeedsSignIn(snapshot))
+        {
+            canvas.Text("Copilot", KeyCanvas.Center, 28, 20, t.Dim, FontWeight.SemiBold);
+            canvas.Text("Sign in", KeyCanvas.Center, 80, 30, C("#f59e0b"), FontWeight.Bold);
+            canvas.Text("press here", KeyCanvas.Center, 114, 16, t.Text);
+            return;
+        }
         if (error is not null)
         {
             DrawError(canvas, t, error);

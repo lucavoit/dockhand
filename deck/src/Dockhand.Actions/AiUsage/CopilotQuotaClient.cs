@@ -8,10 +8,13 @@ namespace Dockhand.Actions.AiUsage;
 
 public sealed record CopilotQuota(bool Unlimited, long Limit, long Used, DateTimeOffset? ResetsAt);
 
+/// <summary>GitHub has no usable sign-in for Copilot; signing in again fixes it.</summary>
+public sealed class CopilotSignInException(string message) : InvalidOperationException(message);
+
 /// <summary>
 /// GitHub Copilot premium-request quota, ported from usage-server.js. Token sources, in order:
-/// the "copilot" secret (set by <c>Dockhand copilot-login</c>), files written by other Copilot
-/// clients, then <c>gh auth token</c>. Uses the undocumented endpoint the editor extensions use.
+/// the "copilot" secret (set by <c>Dockhand copilot-login</c>), the sign-in of the old AI Usage
+/// plugin, files written by other Copilot clients, then <c>gh auth token</c>. Uses the undocumented endpoint the editor extensions use.
 /// </summary>
 public sealed class CopilotQuotaClient(HttpClient http, ISecretStore secrets)
 {
@@ -19,18 +22,29 @@ public sealed class CopilotQuotaClient(HttpClient http, ISecretStore secrets)
     public const string ClientId = "Iv1.b507a08c87ecfe98"; // public OAuth app used by Copilot editor plugins
     public static readonly string[] Hosts = ["api.github.com", "github.com"];
 
+    /// <summary>
+    /// Where the old AI Usage plugin's helper kept its token, as plain text. If it still works it is
+    /// copied to the secret store, so the file isn't needed any more.
+    /// </summary>
+    internal string LegacyTokenFile { get; init; } =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ai-usage-helper.json");
+
     public async Task<CopilotQuota> GetQuotaAsync(CancellationToken ct)
     {
         var candidates = new List<string>();
         if (secrets.Get(SecretName) is { Length: > 0 } own)
             candidates.Add(own);
+        var legacy = LegacyToken();
+        if (legacy is not null)
+            candidates.Add(legacy);
         candidates.AddRange(TokensFromFiles());
         if (await TokenFromGhAsync(ct) is { } gh)
             candidates.Add(gh);
         if (candidates.Count == 0)
-            throw new InvalidOperationException("No Copilot token. Run: Dockhand copilot-login");
+            throw new CopilotSignInException("No Copilot token. Run: Dockhand copilot-login");
 
         string? lastStatus = null;
+        var serverTrouble = false;
         foreach (var token in candidates.Distinct())
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.github.com/copilot_internal/user");
@@ -42,14 +56,46 @@ public sealed class CopilotQuotaClient(HttpClient http, ISecretStore secrets)
             if (!response.IsSuccessStatusCode)
             {
                 lastStatus = ((int)response.StatusCode).ToString();
+                serverTrouble |= (int)response.StatusCode is 429 or >= 500;
                 continue;
             }
             var json = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
             if (ParseQuota(json) is { } quota)
+            {
+                if (token == legacy && token != secrets.Get(SecretName))
+                    Adopt(token);
                 return quota;
+            }
             lastStatus = "no quota data";
         }
-        throw new InvalidOperationException($"Copilot rejected token ({lastStatus}). Run: Dockhand copilot-login");
+        if (serverTrouble)
+            throw new HttpRequestException($"GitHub is not answering ({lastStatus})");
+        throw new CopilotSignInException($"Copilot rejected token ({lastStatus}). Run: Dockhand copilot-login");
+    }
+
+    private string? LegacyToken()
+    {
+        try
+        {
+            using var json = JsonDocument.Parse(File.ReadAllText(LegacyTokenFile));
+            return json.RootElement.TryGetProperty("copilotToken", out var t) && t.GetString() is { Length: > 0 } token ? token : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
+        {
+            return null; // the old plugin was never signed in here
+        }
+    }
+
+    private void Adopt(string token)
+    {
+        try
+        {
+            secrets.Set(SecretName, token);
+        }
+        catch (Exception ex) when (ex is NotSupportedException or System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            // Can't store it: the file keeps working.
+        }
     }
 
     internal static CopilotQuota? ParseQuota(JsonElement json)
@@ -116,12 +162,18 @@ public sealed class CopilotQuotaClient(HttpClient http, ISecretStore secrets)
     }
 
     /// <summary>One-time GitHub device login (same flow as gh auth login); stores the token as the "copilot" secret.</summary>
-    public async Task LoginAsync(Action<string> prompt, CancellationToken ct)
+    /// <param name="open">Called with the page to enter the code on, to open it in the browser.</param>
+    public async Task LoginAsync(Action<string> prompt, CancellationToken ct, Action<string>? open = null)
     {
         var start = await PostFormAsync("https://github.com/login/device/code",
             new() { ["client_id"] = ClientId, ["scope"] = "read:user" }, ct);
-        var deviceCode = start.GetProperty("device_code").GetString()!;
-        prompt($"Open {start.GetProperty("verification_uri").GetString()} and enter the code: {start.GetProperty("user_code").GetString()}");
+        if (!start.TryGetProperty("device_code", out var device))
+            throw new InvalidOperationException("GitHub did not start the sign-in" + (start.TryGetProperty("message", out var why) ? $": {why.GetString()}" : "."));
+        var deviceCode = device.GetString()!;
+        var page = start.GetProperty("verification_uri").GetString()!;
+        prompt($"Open {page} and enter the code: {start.GetProperty("user_code").GetString()}");
+        if (page.StartsWith("https://github.com/", StringComparison.Ordinal))
+            open?.Invoke(page);
 
         var interval = TimeSpan.FromSeconds(start.TryGetProperty("interval", out var i) ? i.GetInt32() : 5);
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(start.GetProperty("expires_in").GetInt32());

@@ -50,7 +50,7 @@ try
         "test" => await TestPatternAsync(),
         "ctl" => await ControlPipe.SendAsync(string.Join(' ', options.Rest)),
         "secret" => Secret(options.Rest),
-        "copilot-login" => await CopilotLoginAsync(paths),
+        "copilot-login" => await CopilotLoginAsync(paths, ownWindow: options.Rest.Contains("--window")),
         "toggl" when options.Rest is ["projects"] => await TogglProjectsAsync(paths),
         "autostart" when OperatingSystem.IsWindows() && options.Rest is ["enable", ..] => Autostart.Enable(options.Rest.Contains("--all-users")),
         "autostart" when OperatingSystem.IsWindows() && options.Rest is ["disable", ..] => Autostart.Disable(),
@@ -264,12 +264,53 @@ static int Secret(string[] rest)
     }
 }
 
-static async Task<int> CopilotLoginAsync(DeckPaths paths)
+static async Task<int> CopilotLoginAsync(DeckPaths paths, bool ownWindow)
 {
-    using var provider = CliServices(paths);
-    await provider.GetRequiredService<CopilotQuotaClient>().LoginAsync(Console.WriteLine, CancellationToken.None);
-    Console.WriteLine("Signed in. Token saved to Windows Credential Manager as Dockhand:copilot.");
-    return 0;
+    if (!ownWindow)
+        return await SignInAsync();
+
+    // Started by the Copilot key: there is no terminal, so open one and keep it until the result was read.
+    if (OperatingSystem.IsWindows())
+    {
+        FreeConsole(); // the terminal Dockhand was started from, if any
+        AllocConsole();
+        Console.Title = "Dockhand: sign in to Copilot";
+    }
+    try
+    {
+        var result = await SignInAsync();
+        Console.WriteLine("You can close this window. It closes by itself in 5 seconds.");
+        await Task.Delay(TimeSpan.FromSeconds(5));
+        return result;
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine();
+        Console.WriteLine($"Sign-in failed: {ex.Message}");
+        Console.WriteLine("Press the key on the deck to try again. This window closes in 30 seconds.");
+        await Task.Delay(TimeSpan.FromSeconds(30));
+        return 1;
+    }
+
+    async Task<int> SignInAsync()
+    {
+        using var provider = CliServices(paths);
+        await provider.GetRequiredService<CopilotQuotaClient>().LoginAsync(Console.WriteLine, CancellationToken.None, OpenBrowser);
+        Console.WriteLine("Signed in. Token saved to Windows Credential Manager as Dockhand:copilot.");
+        return 0;
+    }
+}
+
+static void OpenBrowser(string url)
+{
+    try
+    {
+        Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose();
+    }
+    catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+    {
+        // No browser: the address is on screen.
+    }
 }
 
 static async Task<int> TogglProjectsAsync(DeckPaths paths)
@@ -345,6 +386,12 @@ static void AttachToParentConsole()
 
 [DllImport("kernel32.dll")]
 static extern bool AttachConsole(int processId);
+
+[DllImport("kernel32.dll")]
+static extern bool AllocConsole();
+
+[DllImport("kernel32.dll")]
+static extern bool FreeConsole();
 
 internal sealed record Options(string? Verb, string[] Rest, string? Profile, string? Data, bool NoTray)
 {

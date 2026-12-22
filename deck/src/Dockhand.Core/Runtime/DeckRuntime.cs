@@ -218,6 +218,15 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         ShowPage(page, pushCached: true);
     }
 
+    public string HomePage
+    {
+        get
+        {
+            lock (_gate)
+                return _profile.FirstPage;
+        }
+    }
+
     public void NextPage() => StepPage(+1);
     public void PreviousPage() => StepPage(-1);
 

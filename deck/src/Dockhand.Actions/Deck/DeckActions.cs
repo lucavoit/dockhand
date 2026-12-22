@@ -8,9 +8,9 @@ namespace Dockhand.Actions.Deck;
 
 public sealed class PageSettings : LabelSettings
 {
-    /// <summary>A page name, or "next", "previous", "back".</summary>
-    [Description("A page name, or \"next\", \"previous\", \"back\".")]
-    [Choices(ChoicesAttribute.Pages, "next", "previous", "back")]
+    /// <summary>A page name, or "next", "previous", "home", "back".</summary>
+    [Description("A page name, or \"next\", \"previous\", \"home\" (the home page), \"back\" (the page before this one).")]
+    [Choices(ChoicesAttribute.Pages, "next", "previous", "home", "back")]
     public string Page { get; set; } = "next";
 }
 
@@ -22,6 +22,7 @@ public sealed class PageAction : LabelledAction<PageSettings>
         "next" => "Next page",
         "previous" => "Prev page",
         "back" => "Back",
+        "home" => "Home",
         var page => page,
     };
 
@@ -35,6 +36,7 @@ public sealed class PageAction : LabelledAction<PageSettings>
             case "next": Deck.NextPage(); break;
             case "previous": Deck.PreviousPage(); break;
             case "back": Deck.Back(); break;
+            case "home" when !Deck.Pages.Contains("home", StringComparer.OrdinalIgnoreCase): Deck.GoToPage(Deck.HomePage); break;
             default: Deck.GoToPage(Settings.Page); break;
         }
         return Task.CompletedTask;

@@ -220,6 +220,13 @@ public sealed class ProfileDocument
         Changed();
     }
 
+    /// <summary>The page the "home" button goes to, and the first one shown.</summary>
+    public void SetHomePage(string name)
+    {
+        Profile.StartPage = name;
+        Changed();
+    }
+
     public void SetBrightness(int value)
     {
         Profile.Brightness = Math.Clamp(value, 0, 100);
