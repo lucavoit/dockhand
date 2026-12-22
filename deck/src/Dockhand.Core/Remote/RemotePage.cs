@@ -37,6 +37,9 @@ internal static class RemotePage
   .knob { flex:1; display:flex; align-items:center; justify-content:space-between; background:var(--card); border:1px solid var(--line); border-radius:999px; padding:4px; }
   .knob button { width:44px; height:44px; border-radius:50%; border:0; background:#1d212c; color:var(--text); font-size:18px; }
   .knob button.press { width:auto; flex:1; margin:0 6px; border-radius:999px; font-size:13px; color:var(--dim); }
+  /* Like the deck: knob 2 on top, knobs 1 and 3 side by side under it. */
+  #knobs { display:grid; grid-template-columns:1fr 1fr; }
+  #knobs .knob:nth-child(2) { grid-row:1; grid-column:1 / span 2; }
   .label { width:100%; max-width:520px; font-size:11px; text-transform:uppercase; letter-spacing:1px; color:var(--dim); margin:18px 0 0; }
   #error { display:none; max-width:520px; margin-top:40px; color:var(--dim); text-align:center; }
 </style>

@@ -143,6 +143,94 @@ public sealed class EditorTests : IDisposable
         }, CancellationToken.None);
     }
 
+    private EditorSession OfflineSession(string path) =>
+        new(new DeckPaths(path, Path.Combine(_dir, "data")), client: new Dockhand.Core.Remote.DeckClient("dockhand-test-" + Guid.NewGuid().ToString("N")));
+
+    [Fact]
+    public void Controls_move_swap_copy_and_paste()
+    {
+        using var session = OfflineSession(Profile(Sample));
+        session.SelectPage("apps");
+        Assert.True(session.Move(Control.Key(1), Control.Key(4)));
+        Assert.Null(session.SlotOf(Control.Key(1)));
+        Assert.Equal("Mute", session.SlotOf(Control.Key(4))!.Title);
+        Assert.Equal(Control.Key(4), session.Selected);
+
+        session.SetAction(Control.Key(0), "info.timer");
+        Assert.True(session.Move(Control.Key(4), Control.Key(0)));
+        Assert.Equal("system.hotkey", session.SlotOf(Control.Key(0))!.Action);
+        Assert.Equal("info.timer", session.SlotOf(Control.Key(4))!.Action);
+
+        // A copy is independent of the original and works on another page.
+        session.Copy(Control.Key(0));
+        session.SelectPage("main");
+        Assert.True(session.Paste(Control.Button(1)));
+        session.SetTitle(Control.Button(1), "Other");
+        session.SelectPage("apps");
+        Assert.Equal("Mute", session.SlotOf(Control.Key(0))!.Title);
+        Assert.Equal("Ctrl+M", session.SlotOf(Control.Key(0))!.Settings!.Value.GetProperty("keys")[0].GetString());
+
+        session.Cut(Control.Key(0));
+        Assert.Null(session.SlotOf(Control.Key(0)));
+        Assert.True(session.Paste(Control.Key(0)));
+
+        // A turn-only action doesn't fit a key, neither pasted nor swapped in.
+        session.SetAction(Control.Knob(0), "media.volume");
+        Assert.False(session.Move(Control.Knob(0), Control.Key(2)));
+        Assert.False(session.Move(Control.Key(0), Control.Knob(0)));
+        session.Copy(Control.Knob(0));
+        Assert.False(session.Paste(Control.Key(2)));
+        Assert.True(session.Paste(Control.Knob(2)));
+    }
+
+    [Fact]
+    public async Task Keys_can_be_dragged_and_pasted_and_the_action_picker_survives_an_empty_selection()
+    {
+        var path = Profile(Sample);
+        await HeadlessApp.Session.Dispatch(() =>
+        {
+            using var session = OfflineSession(path);
+            var window = new MainWindow(session) { Width = 920 }; // narrow: the deck is drawn scaled down
+            window.Show();
+            session.SelectPage("apps");
+            Dispatcher.UIThread.RunJobs();
+            Point Center(Control c)
+            {
+                var frame = window.FrameOf(c);
+                return frame.TranslatePoint(new Point(frame.Bounds.Width / 2, frame.Bounds.Height / 2), window)!.Value;
+            }
+
+            window.MouseDown(Center(Control.Key(1)), Avalonia.Input.MouseButton.Left);
+            window.MouseMove(Center(Control.Key(3)));
+            window.MouseMove(Center(Control.Key(5)));
+            window.MouseUp(Center(Control.Key(5)), Avalonia.Input.MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(session.SlotOf(Control.Key(1)));
+            Assert.Equal("Mute", session.SlotOf(Control.Key(5))?.Title);
+
+            void Click(Control c)
+            {
+                window.MouseDown(Center(c), Avalonia.Input.MouseButton.Left);
+                window.MouseUp(Center(c), Avalonia.Input.MouseButton.Left);
+                Dispatcher.UIThread.RunJobs();
+            }
+            Click(Control.Key(5));
+            window.KeyPress(Avalonia.Input.Key.C, Avalonia.Input.RawInputModifiers.Control, Avalonia.Input.PhysicalKey.C, "c");
+            Click(Control.Key(0));
+            Assert.Equal(Control.Key(0), session.Selected);
+            window.KeyPress(Avalonia.Input.Key.V, Avalonia.Input.RawInputModifiers.Control, Avalonia.Input.PhysicalKey.V, "v");
+            Assert.Equal("Mute", session.SlotOf(Control.Key(0))?.Title);
+            window.KeyPress(Avalonia.Input.Key.Delete, Avalonia.Input.RawInputModifiers.None, Avalonia.Input.PhysicalKey.Delete, null);
+            Assert.Null(session.SlotOf(Control.Key(0)));
+
+            // Crash reported on Windows: the picker's template was asked to draw no item.
+            var picker = window.GetLogicalDescendantsOfType<ComboBox>().First(p => p.ItemsSource is System.Collections.IEnumerable items
+                && items.Cast<object>().Any(i => i.ToString() == "Hotkey"));
+            Assert.NotNull(picker.ItemTemplate!.Build(null));
+            window.Close();
+        }, CancellationToken.None);
+    }
+
     public void Dispose()
     {
         try { Directory.Delete(_dir, recursive: true); } catch (IOException) { }

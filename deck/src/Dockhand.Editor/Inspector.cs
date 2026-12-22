@@ -34,7 +34,7 @@ internal sealed class Inspector : UserControl
         Content = new ScrollViewer { Content = _panel };
     }
 
-    private string SelectionKey => $"{_session.EditingDeckStyle}|{_session.Page}|{_session.Selected}|{_session.SelectedSlot?.Action}|{_session.Document.Pages.Count}|{_session.Live}";
+    private string SelectionKey => $"{_session.EditingDeckStyle}|{_session.Page}|{_session.Selected}|{_session.SelectedSlot?.Action}|{_session.Document.Pages.Count}|{_session.Live}|{_session.Revision}";
 
     public void RebuildIfSelectionChanged()
     {
@@ -335,7 +335,7 @@ internal sealed class Inspector : UserControl
                     combo.ItemTemplate = new FuncDataTemplate<string>((name, _) => new TextBlock
                     {
                         Text = name,
-                        FontFamily = name == Default ? FontFamily.Default : new FontFamily(name),
+                        FontFamily = name is null or Default ? FontFamily.Default : new FontFamily(name),
                     });
                 combo.SelectionChanged += (_, _) => Apply(combo.SelectedItem as string is Default ? "" : combo.SelectedItem as string);
                 input = combo;
@@ -536,8 +536,11 @@ internal sealed class Inspector : UserControl
         return stack;
     }
 
-    private static Avalonia.Controls.Control ItemView(ActionItem item)
+    private static Avalonia.Controls.Control ItemView(ActionItem? item)
     {
+        // Avalonia asks for the view of "nothing" while a list is rebuilt or its selection is cleared.
+        if (item is null)
+            return new TextBlock();
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         row.Children.Add(new TextBlock { Text = item.Name });
         if (item.Group is { } g)
@@ -549,7 +552,7 @@ internal sealed class Inspector : UserControl
     {
         ControlType.Key => $"Key {c.Index + 1}",
         ControlType.Button => $"Button {c.Index + 1}",
-        _ => $"Knob {c.Index + 1}",
+        _ => DeckLayout.Knob(c.Index) switch { { Wide: true } => "Big knob", { Column: 0 } => "Left knob", _ => "Right knob" },
     };
 
     private static string Kind(DeckControl c) => c.Type switch

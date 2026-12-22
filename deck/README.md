@@ -32,6 +32,8 @@ reasoning: [docs/DESIGN.md](docs/DESIGN.md).
   the live key images: click a control, pick an action, fill in its settings. Changes are saved to
   `profile.json` and appear on the deck within a second. *Test mode* presses keys and turns knobs
   on the running deck, so you can try a page without the hardware plugged in.
+  Drag a control onto another to move it (two used ones swap). Copy, cut, paste and clear with
+  `Ctrl+C`, `Ctrl+X`, `Ctrl+V` and `Delete` or the right-click menu, also from one page to another.
 - **Your own look.** Font, text colour, text size and background can be set for the whole deck
   and overridden per key, for every action, in the editor or in `profile.json`.
 - **No deck plugged in? Use it on screen.** `Ctrl+Alt+D` (changeable), or a left click on the tray
@@ -257,6 +259,7 @@ Decisions that shape the code, and why. New ones get added here.
 | **Scripts run as `-EncodedCommand`** | Inline PowerShell is passed base64-encoded, so quotes and newlines never break. Scripts run off the input queue, so the key shows "running" and other keys stay responsive. | Writing temp .ps1 files, or quoting on the command line. |
 | **Passwords from Credential Manager** | `system.password` types a secret saved with `Dockhand secret set`; nothing in the profile. | Passwords in profile.json. |
 | **Editor look: Fluent dark + brand amber**, styles in one file (`Ui.cs`) | Amber `#F59E0B` from the logo is the only accent (selection, toggles, primary buttons) on deep slate surfaces; pages are tabs, settings sit in cards. One palette file keeps it consistent and easy to change. | Per-control colours scattered through the code. |
+| **Copied keys stay inside the editor**, drag and drop uses plain pointer events | Copying a key never overwrites the text on your clipboard, and key settings never end up in another program. | The Windows clipboard and system drag and drop. |
 | **Editor is a separate process** (`Dockhand.exe edit`) | The always-running deck process never loads the UI framework, so it stays small (about 90 MB, no Avalonia). Closing or crashing the editor can't stop the deck. | Editor inside the background process. |
 | **Forms built from the settings classes** | `[Description]`, `[Choices]`, `[Color]`, `[Multiline]` on a settings property give it a form field; adding an action needs no UI code. | A hand-made form per action. |
 | **Tray icon in plain Win32** | A few API calls; no UI framework in the background process. | Avalonia or WinForms tray icon. |
@@ -290,4 +293,3 @@ tray shows) and the full mark from 32 px up.
 - Confirming key releases, knob turns and waking from sleep on the real deck.
 - Audio device switching, OBS/Home Assistant integrations.
 - A QR code for the phone remote link (copy it from the editor for now).
-- Drag and drop to rearrange keys in the on-screen deck.

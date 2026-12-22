@@ -100,6 +100,71 @@ public sealed class EditorSession : IDisposable
         Changed?.Invoke();
     }
 
+    /// <summary>Counts changes that replace whole controls, so open forms know to reload.</summary>
+    public int Revision { get; private set; }
+
+    /// <summary>The control last copied or cut. Kept while the editor is open, across pages.</summary>
+    public Slot? Copied { get; private set; }
+
+    public void Copy(Control control)
+    {
+        if (SlotOf(control) is { } slot)
+            Copied = Clone(slot);
+    }
+
+    public void Cut(Control control)
+    {
+        if (SlotOf(control) is null)
+            return;
+        Copy(control);
+        Clear(control);
+    }
+
+    public void Clear(Control control)
+    {
+        if (SlotOf(control) is null)
+            return;
+        Document.Set(Page, control, null);
+        Revision++;
+        Changed?.Invoke();
+    }
+
+    public bool CanPaste(Control target) => Copied is { } slot && Fits(slot, target);
+
+    public bool Paste(Control target)
+    {
+        if (!CanPaste(target))
+            return false;
+        Document.Set(Page, target, Clone(Copied!));
+        Revision++;
+        Changed?.Invoke();
+        return true;
+    }
+
+    /// <summary>True if dragging <paramref name="from"/> onto <paramref name="to"/> works: both actions must fit their new place.</summary>
+    public bool CanMove(Control from, Control to) =>
+        from != to && SlotOf(from) is { } slot && Fits(slot, to) && (SlotOf(to) is not { } other || Fits(other, from));
+
+    /// <summary>Moves a control's action to another control; if that one is taken, the two swap.</summary>
+    public bool Move(Control from, Control to)
+    {
+        if (!CanMove(from, to))
+            return false;
+        var (moved, other) = (SlotOf(from), SlotOf(to));
+        Document.Set(Page, from, other);
+        Document.Set(Page, to, moved);
+        Revision++;
+        Select(to);
+        return true;
+    }
+
+    /// <summary>Actions that need turning only fit knobs. Unknown actions may go anywhere.</summary>
+    private bool Fits(Slot slot, Control target) =>
+        Catalog.Registry.Get(slot.Action) is not { } reg || Catalog.For(target).Contains(reg);
+
+    private static Slot Clone(Slot slot) =>
+        JsonSerializer.Deserialize<Slot>(JsonSerializer.Serialize(slot, ProfileJson.Options), ProfileJson.Options)!;
+
     public void SetTitle(Control control, string? title)
     {
         if (SlotOf(control) is not { } slot)

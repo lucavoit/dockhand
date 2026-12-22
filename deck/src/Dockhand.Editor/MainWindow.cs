@@ -46,6 +46,11 @@ public sealed class MainWindow : Window
     private readonly TextBlock[] _buttonLabels;
     private readonly TextBlock[] _knobLabels;
     private readonly Inspector _inspector;
+    private readonly Canvas _dragLayer = new() { IsHitTestVisible = false };
+    private DeckControl? _pressed;
+    private Point _pressedAt;
+    private DeckControl? _dropTarget;
+    private Control? _ghost;
     private bool _updatingHeader;
     private int _pollCount;
 
@@ -53,7 +58,7 @@ public sealed class MainWindow : Window
     {
         _session = session;
         Title = "Dockhand";
-        Width = 1120;
+        Width = 1180;
         Height = 740;
         MinWidth = 900;
         MinHeight = 620;
@@ -83,7 +88,8 @@ public sealed class MainWindow : Window
         Grid.SetColumn(inspectorHost, 1);
         body.Children.Add(inspectorHost);
         root.Children.Add(body);
-        Content = root;
+        Content = new Panel { Children = { root, _dragLayer } };
+        KeyDown += OnShortcut;
 
         session.Changed += OnSessionChanged;
         session.Saved += () => _saved.Text = $"Saved {DateTime.Now:HH:mm:ss}";
@@ -115,6 +121,8 @@ public sealed class MainWindow : Window
             _session.SaveIfDirty();
         };
     }
+
+    internal Border FrameOf(DeckControl control) => _controls.First(c => c.Control == control).Frame;
 
     internal bool TestMode => _testMode.IsChecked == true;
 
@@ -295,7 +303,7 @@ public sealed class MainWindow : Window
 
     private Control BuildDeck()
     {
-        const double key = 128, gap = 18;
+        const double key = 112, gap = 16;
         var keys = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions(string.Join(',', Enumerable.Repeat("Auto", 3))),
@@ -318,14 +326,14 @@ public sealed class MainWindow : Window
             keys.Children.Add(frame);
         }
 
-        var buttons = new UniformGrid { Columns = 3, Margin = new Thickness(0, 6, 0, 0), HorizontalAlignment = HorizontalAlignment.Center, Width = 3 * (key + gap) };
+        var buttons = new UniformGrid { Columns = 3, Margin = new Thickness(0, 14, 0, 0), VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Center, Width = 3 * (key + gap) };
         for (var i = 0; i < _session.Buttons; i++)
         {
             var label = new TextBlock { FontSize = 12, FontWeight = FontWeight.Medium, Foreground = Ui.Dim, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 100 };
             _buttonLabels[i] = label;
-            var pill = new Border
+            var cap = new Border
             {
-                Width = 108, Height = 38, CornerRadius = new CornerRadius(11), Child = label,
+                Width = 48, Height = 48, CornerRadius = new CornerRadius(24),
                 Background = new LinearGradientBrush
                 {
                     StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
@@ -333,19 +341,22 @@ public sealed class MainWindow : Window
                 },
                 BorderBrush = Brush.Parse("#232B3B"), BorderThickness = new Thickness(1),
             };
-            var buttonFrame = Selectable(DeckControl.Button(i), pill, new CornerRadius(14), new Thickness(gap / 2, 6));
-            buttonFrame.Background = Brushes.Transparent;
-            buttonFrame.Padding = new Thickness(1);
-            buttons.Children.Add(buttonFrame);
+            var buttonFrame = Selectable(DeckControl.Button(i), cap, new CornerRadius(29), new Thickness(0));
+            buttonFrame.HorizontalAlignment = HorizontalAlignment.Center;
+            buttons.Children.Add(new StackPanel { Spacing = 6, Children = { buttonFrame, label } });
         }
 
-        var knobs = new UniformGrid { Columns = 3, Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Center, Width = 3 * (key + gap) };
+        // Like the real AKP03: a big knob beside the keys, two small ones level with the buttons.
+        var smallKnobs = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(14, 14, 0, 0) };
+        var body = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto"), RowDefinitions = new RowDefinitions("Auto,Auto") };
         for (var i = 0; i < _session.Knobs; i++)
         {
             var knob = DeckControl.Knob(i);
+            var place = DeckLayout.Knob(i);
+            var size = place.Wide ? 150 : 60;
             var dial = new Border
             {
-                Width = 78, Height = 78, CornerRadius = new CornerRadius(39),
+                Width = size, Height = size, CornerRadius = new CornerRadius(size / 2.0),
                 Background = new RadialGradientBrush
                 {
                     Center = new RelativePoint(0.5, 0.3, RelativeUnit.Relative),
@@ -361,24 +372,37 @@ public sealed class MainWindow : Window
                     HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 9, 0, 0),
                 },
             };
-            var label = new TextBlock { FontSize = 12, FontWeight = FontWeight.Medium, Foreground = Ui.Dim, HorizontalAlignment = HorizontalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 120 };
+            var label = new TextBlock { FontSize = 12, FontWeight = FontWeight.Medium, Foreground = Ui.Dim, HorizontalAlignment = HorizontalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = place.Wide ? 180 : 88 };
             _knobLabels[i] = label;
             var left = TurnButton("⟲", knob, -1);
             var right = TurnButton("⟳", knob, +1);
             var turns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
             turns.Children.Add(left);
             turns.Children.Add(right);
-            var column = new StackPanel { Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
-            column.Children.Add(Selectable(knob, dial, new CornerRadius(46), new Thickness(0)));
+            var column = new StackPanel { Spacing = 6, Width = place.Wide ? 192 : 96, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            var dialFrame = Selectable(knob, dial, new CornerRadius(size / 2.0 + 5), new Thickness(0));
+            dialFrame.HorizontalAlignment = HorizontalAlignment.Center;
+            column.Children.Add(dialFrame);
             column.Children.Add(label);
             column.Children.Add(turns);
-            knobs.Children.Add(column);
+            if (place.Wide)
+            {
+                column.Margin = new Thickness(14, 0, 0, 0);
+                Grid.SetColumn(column, 1);
+                body.Children.Add(column);
+            }
+            else
+            {
+                smallKnobs.Children.Add(column);
+            }
         }
 
-        var body = new StackPanel { Spacing = 0 };
+        Grid.SetRow(buttons, 1);
+        Grid.SetRow(smallKnobs, 1);
+        Grid.SetColumn(smallKnobs, 1);
         body.Children.Add(keys);
         body.Children.Add(buttons);
-        body.Children.Add(knobs);
+        body.Children.Add(smallKnobs);
 
         var device = new Border
         {
@@ -386,13 +410,14 @@ public sealed class MainWindow : Window
             BorderBrush = Brush.Parse("#262E40"),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(32),
-            Padding = new Thickness(24, 26, 24, 22),
+            Padding = new Thickness(20, 22, 20, 18),
             Child = body,
             HorizontalAlignment = HorizontalAlignment.Center,
             BoxShadow = BoxShadows.Parse("0 30 60 -10 #CC000000"),
         };
-        var column2 = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(24) };
-        column2.Children.Add(device);
+        var column2 = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16) };
+        // Shrinks to fit a narrow window instead of scrolling sideways.
+        column2.Children.Add(new Viewbox { Child = device, StretchDirection = StretchDirection.DownOnly });
         column2.Children.Add(_hint);
         _saved.HorizontalAlignment = HorizontalAlignment.Center;
         _saved.Margin = new Thickness(0, 6, 0, 0);
@@ -434,9 +459,33 @@ public sealed class MainWindow : Window
             Background = Ui.Bezel,
             Margin = margin,
             Cursor = new Cursor(StandardCursorType.Hand),
+            Focusable = true, // takes the focus away from text boxes, so the shortcuts mean this control
+            FocusAdorner = null,
+        };
+        KeyboardNavigation.SetIsTabStop(frame, false);
+        frame.PointerPressed += (_, e) =>
+        {
+            var point = e.GetCurrentPoint(this);
+            frame.Focus();
+            if (TestMode)
+                return;
+            if (point.Properties.IsLeftButtonPressed)
+                (_pressed, _pressedAt) = (control, point.Position);
+            else if (point.Properties.IsRightButtonPressed)
+                _session.Select(control);
+        };
+        frame.PointerMoved += (_, e) => DragTo(e.GetPosition(this));
+        frame.PointerCaptureLost += (_, _) => EndDrag(drop: false);
+        frame.ContextRequested += (_, e) =>
+        {
+            e.Handled = true;
+            if (!TestMode)
+                ControlMenu(control).ShowAt(frame, showAtPointer: true);
         };
         frame.PointerReleased += async (_, e) =>
         {
+            if (EndDrag(drop: true))
+                return;
             if (e.InitialPressMouseButton != MouseButton.Left)
                 return;
             if (TestMode)
@@ -451,6 +500,99 @@ public sealed class MainWindow : Window
         };
         _controls.Add((control, frame));
         return frame;
+    }
+
+    // ---- drag and drop ----
+
+    private void DragTo(Point at)
+    {
+        if (_pressed is not { } from)
+            return;
+        if (_ghost is null)
+        {
+            var moved = at - _pressedAt;
+            if (Math.Abs(moved.X) + Math.Abs(moved.Y) < 8 || _session.SlotOf(from) is null)
+                return;
+            _ghost = Ghost(from);
+            _dragLayer.Children.Add(_ghost);
+        }
+        Canvas.SetLeft(_ghost, at.X - _ghost.Width / 2);
+        Canvas.SetTop(_ghost, at.Y - _ghost.Height / 2);
+        var over = _controls.Where(c => c.Frame.TranslatePoint(default, this) is { } start
+            && c.Frame.TranslatePoint(new Point(c.Frame.Bounds.Width, c.Frame.Bounds.Height), this) is { } end
+            && new Rect(start, end).Contains(at)).Select(c => (DeckControl?)c.Control).FirstOrDefault();
+        _dropTarget = over is { } to && _session.CanMove(from, to) ? to : null;
+        RefreshSelection();
+    }
+
+    /// <summary>Ends a press or drag. Returns true if it was a drag, so it must not also count as a click.</summary>
+    private bool EndDrag(bool drop)
+    {
+        var (from, to, dragged) = (_pressed, _dropTarget, _ghost is not null);
+        (_pressed, _dropTarget, _ghost) = (null, null, null);
+        _dragLayer.Children.Clear();
+        if (!dragged)
+            return false;
+        if (drop && from is { } f && to is { } t)
+            _session.Move(f, t);
+        RefreshSelection();
+        return true;
+    }
+
+    private Control Ghost(DeckControl control) => control.Type == Dockhand.Device.ControlType.Key
+        ? new Border
+        {
+            Width = 92, Height = 92, CornerRadius = new CornerRadius(12), ClipToBounds = true, Opacity = 0.85,
+            Child = new Image { Source = _keyImages[control.Index].Source, Stretch = Stretch.UniformToFill },
+        }
+        : new Border
+        {
+            Width = 120, Height = 32, CornerRadius = new CornerRadius(10), Background = Ui.Amber, Opacity = 0.9,
+            Child = new TextBlock
+            {
+                Text = Describe(control), FontSize = 12, Foreground = Brushes.Black, TextTrimming = TextTrimming.CharacterEllipsis,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            },
+        };
+
+    // ---- copy and paste ----
+
+    private MenuFlyout ControlMenu(DeckControl control)
+    {
+        var used = _session.SlotOf(control) is not null;
+        MenuItem Item(string text, Key key, KeyModifiers modifiers, bool enabled, Action run)
+        {
+            var item = new MenuItem { Header = text, InputGesture = new KeyGesture(key, modifiers), IsEnabled = enabled };
+            item.Click += (_, _) => run();
+            return item;
+        }
+        return new MenuFlyout
+        {
+            Items =
+            {
+                Item("Cut", Key.X, KeyModifiers.Control, used, () => _session.Cut(control)),
+                Item("Copy", Key.C, KeyModifiers.Control, used, () => _session.Copy(control)),
+                Item("Paste", Key.V, KeyModifiers.Control, _session.CanPaste(control), () => _session.Paste(control)),
+                Item("Clear", Key.Delete, KeyModifiers.None, used, () => _session.Clear(control)),
+            },
+        };
+    }
+
+    /// <summary>Ctrl+C, Ctrl+X, Ctrl+V and Delete act on the selected control, but only while the focus is on the deck.</summary>
+    private void OnShortcut(object? sender, KeyEventArgs e)
+    {
+        if (TestMode || _session.EditingDeckStyle || !_controls.Any(c => c.Frame.IsFocused))
+            return;
+        var control = _session.Selected;
+        switch (e.Key, e.KeyModifiers)
+        {
+            case (Key.C, KeyModifiers.Control): _session.Copy(control); break;
+            case (Key.X, KeyModifiers.Control): _session.Cut(control); break;
+            case (Key.V, KeyModifiers.Control): _session.Paste(control); break;
+            case (Key.Delete, KeyModifiers.None): _session.Clear(control); break;
+            default: return;
+        }
+        e.Handled = true;
     }
 
     private static async void Flash(Border frame)
@@ -493,8 +635,8 @@ public sealed class MainWindow : Window
         _hint.Text = TestMode
             ? "Test mode: clicks press the control on the running deck. Knob arrows turn it."
             : _session.Live
-                ? "Click a key, button or knob to edit it. Changes save automatically and show up on the deck right away."
-                : "Click a key, button or knob to edit it. Previews are drawn locally until Dockhand runs.";
+                ? "Click a key, button or knob to edit it, drag to move it, right-click to copy. Changes save automatically and show up on the deck right away."
+                : "Click a key, button or knob to edit it, drag to move it, right-click to copy. Previews are drawn locally until Dockhand runs.";
 
         for (var i = 0; i < _keyImages.Length; i++)
         {
@@ -509,14 +651,25 @@ public sealed class MainWindow : Window
             _buttonLabels[i].Text = Describe(DeckControl.Button(i));
         for (var i = 0; i < _knobLabels.Length; i++)
             _knobLabels[i].Text = Describe(DeckControl.Knob(i));
+        RefreshSelection();
+        foreach (var turn in this.GetLogicalDescendants().OfType<Button>().Where(b => b.Classes.Contains("turn")))
+            turn.IsVisible = TestMode;
+    }
+
+    private void RefreshSelection()
+    {
         foreach (var (control, frame) in _controls)
         {
+            if (control == _dropTarget)
+            {
+                frame.BorderBrush = Ok;
+                frame.BoxShadow = default;
+                continue;
+            }
             var selected = !TestMode && !_session.EditingDeckStyle && control == _session.Selected;
             frame.BorderBrush = selected ? Ui.Amber : Brushes.Transparent;
             frame.BoxShadow = selected ? BoxShadows.Parse("0 0 22 0 #59F59E0B") : default;
         }
-        foreach (var turn in this.GetLogicalDescendants().OfType<Button>().Where(b => b.Classes.Contains("turn")))
-            turn.IsVisible = TestMode;
     }
 
     private static string Shorten(string device) => device.Split(" (")[0].Replace("Ajazz ", "");
