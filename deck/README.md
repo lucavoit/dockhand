@@ -11,10 +11,9 @@ A small Windows background app that replaces the Ajazz Stream Dock software for 
 (6 display keys, 3 buttons, 3 knobs). One process, no plugin runtime, no browser engine. Design and
 reasoning: [docs/DESIGN.md](docs/DESIGN.md).
 
-> **Status: stage one scaffold, not yet run on real hardware.** The USB protocol is ported from
-> the open-source mirajazz / opendeck-akp03 drivers and covered by tests against a fake device.
-> The exact AKP03 variant (and so image size/rotation and key-up support) still has to be
-> confirmed: see [First run on the hardware](#first-run-on-the-hardware).
+> **Status: runs on a real AKP03E rev. 2** (`0300:3002`): icons and buttons confirmed on 2026-12-22.
+> The USB protocol is ported from the open-source mirajazz / opendeck-akp03 drivers. The other
+> models in the table are untested.
 
 ![The Dockhand editor](docs/images/editor.png)
 
@@ -135,6 +134,7 @@ file and keeps the newest `keep`; identical saves are skipped.
 | `font` | Any font family installed on the PC. Default: Segoe UI. |
 | `textColor` | `#rrggbb`. Replaces white and grey text; coloured text (gauges, warnings, accents) keeps its colour so it still means something. |
 | `textSize` | Percent of normal, 50–200. |
+| `iconSize` | Percent of normal, 50–200. Icons stop growing where they would touch the label; without a label they can nearly fill the key. |
 | `background` | `#rrggbb`. Replaces the action's background colour. |
 
 Keys with a `label`, `color` and `icon` (hotkey, text, launch, media, page, multi, Toggl) take
@@ -260,7 +260,7 @@ Decisions that shape the code, and why. New ones get added here.
 | **Editor is a separate process** (`Dockhand.exe edit`) | The always-running deck process never loads the UI framework, so it stays small (about 90 MB, no Avalonia). Closing or crashing the editor can't stop the deck. | Editor inside the background process. |
 | **Forms built from the settings classes** | `[Description]`, `[Choices]`, `[Color]`, `[Multiline]` on a settings property give it a form field; adding an action needs no UI code. | A hand-made form per action. |
 | **Tray icon in plain Win32** | A few API calls; no UI framework in the background process. | Avalonia or WinForms tray icon. |
-| **Named pipe for control**, current user only | The editor, tray and CLI talk to the deck without a network port anyone else can reach. | The old plugin's open `127.0.0.1` HTTP port. |
+| **Named pipe for control**, current user only | The pipe always belongs to your user account, so an administrator terminal and the normally started deck can talk to each other. The editor, tray and CLI talk to the deck without a network port anyone else can reach. | The old plugin's open `127.0.0.1` HTTP port. |
 | **`profile.json` is the single source of truth** | Hand-editable, diffable, reloaded on save; the editor just writes the same file (atomic, with a one-time `.bak` of hand-written files). | A database or hidden settings store. |
 | **Secrets in Windows Credential Manager** | Tokens never end up in the profile or the repo. | Tokens in plugin settings. |
 | **Logo as SVG outlines, small variant for 16–24 px** | Text-free files render the same everywhere; the knob's inner ring disappears at tray size, so the small mark keeps only the D and a thick pointer. | One mark scaled down. |
@@ -287,7 +287,7 @@ tray shows) and the full mark from 32 px up.
 
 ## Not done yet
 
-- Verified on real hardware (tomorrow): image size, rotation, key-up, keep-alive interval.
+- Confirming key releases, knob turns and waking from sleep on the real deck.
 - Audio device switching, OBS/Home Assistant integrations.
 - A QR code for the phone remote link (copy it from the editor for now).
 - Drag and drop to rearrange keys in the on-screen deck.

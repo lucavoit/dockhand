@@ -64,6 +64,29 @@ public sealed class StyleTests : IDisposable
     }
 
     [Fact]
+    public void Icon_size_scales_icons_but_never_into_the_label()
+    {
+        static (float Y, float Size) Layout(KeyStyle? style, string label)
+        {
+            (float, float) result = default;
+            using var _ = Draw(style, c => c.IconAndLabel((x, y, size) => result = (y, size), label, SKColors.White));
+            return result;
+        }
+        Assert.Equal(60, Layout(null, "Mute").Size);
+        Assert.Equal(30, Layout(new KeyStyle { IconSize = 50 }, "Mute").Size);
+        Assert.Equal(90, Layout(new KeyStyle { IconSize = 150 }, "Mute").Size);
+        Assert.True(Layout(new KeyStyle { IconSize = 120 }, "").Size > Layout(null, "").Size);
+        foreach (var textSize in new[] { 50, 100, 200 })
+        {
+            var (y, size) = Layout(new KeyStyle { IconSize = 200, TextSize = textSize }, "Two words");
+            Assert.True(y - size / 2 >= 10);
+            Assert.True(y + size / 2 <= 134 - 22 * textSize / 100f, $"text {textSize}%: icon ends at {y + size / 2}");
+        }
+        Assert.Equal(130, KeyStyle.Merge(new KeyStyle { IconSize = 130 }, new KeyStyle { TextSize = 90 })!.IconSize);
+        Assert.NotEqual(Slot.StyleKey(new KeyStyle { IconSize = 130 }), Slot.StyleKey(new KeyStyle { IconSize = 140 })); // redraws on change
+    }
+
+    [Fact]
     public void Style_round_trips_through_the_profile_and_the_editor()
     {
         Directory.CreateDirectory(_dir);

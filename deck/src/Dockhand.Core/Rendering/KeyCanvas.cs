@@ -382,6 +382,33 @@ public sealed class KeyCanvas
         return y;
     }
 
+    /// <summary>An icon size with the style's icon size applied, for actions with their own layout.</summary>
+    public float IconSize(float normal, float max) => Math.Min(normal * (Style?.IconScale ?? 1f), max);
+
+    /// <summary>
+    /// The standard key layout: an icon above a label at the bottom, or a large icon if there is no
+    /// label. Applies the style's icon size; the icon never grows into the label.
+    /// <paramref name="drawIcon"/> gets the centre and size to draw at. <paramref name="top"/> is
+    /// the space kept free above the icon (more when an <see cref="AccentPill"/> is shown).
+    /// </summary>
+    public void IconAndLabel(Action<float, float, float> drawIcon, string label, SKColor textColor, int maxLines = 2, float top = 10)
+    {
+        if (string.IsNullOrWhiteSpace(label))
+        {
+            drawIcon(Center, Center, IconSize(96, Size - 2 * top));
+            return;
+        }
+        const float textSize = 20, bottom = 134;
+        var lineHeight = 22 * (Style?.Scale ?? 1f);
+        var lines = Wrap(label, Size - 16, textSize, maxLines, FontWeight.SemiBold);
+        var labelTop = bottom - lines.Count * lineHeight;
+        var room = labelTop - 4 - top;
+        if (room >= 16)
+            drawIcon(Center, top + room / 2, IconSize(60, room));
+        for (var i = 0; i < lines.Count; i++)
+            Text(lines[i], Center, labelTop + (i + 0.78f) * lineHeight, textSize, textColor, FontWeight.SemiBold);
+    }
+
     /// <summary>
     /// Draws this key's part of a picture spread over a grid of keys (screensaver). The picture
     /// covers the whole grid, cropped to fit, like a desktop wallpaper.
