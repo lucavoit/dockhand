@@ -11,7 +11,7 @@ namespace Dockhand.Host.Tray;
 /// <summary>
 /// The notification-area icon, written against plain Win32 so the always-running process loads
 /// no UI framework. Left click opens the editor; right click shows status, pages and quit.
-/// Its window also tells the deck when Windows is locked or unlocked.
+/// Its window also tells the deck when Windows is locked or unlocked, and which program is in front.
 /// Runs its own message loop on a background thread.
 /// </summary>
 [SupportedOSPlatform("windows")]
@@ -36,6 +36,11 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore 
     internal bool WatchesLock { get; private set; }
     private IntPtr _icon;
     private int _taskbarCreated;
+    private WinEventProc? _frontChanged; // kept alive for the native callback, like _proc
+    private IntPtr _frontHook;
+
+    /// <summary>True once Windows reports which window is in front.</summary>
+    internal bool WatchesFront => _frontHook != IntPtr.Zero;
     private WndProc? _proc; // keeps the delegate alive for the native callback
     private readonly ManualResetEventSlim _ready = new();
 
@@ -143,6 +148,12 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore 
             WatchesLock = WTSRegisterSessionNotification(_hwnd, 0);
             if (!WatchesLock)
                 log.LogWarning("Windows won't report locking (error {Error}); no screensaver while locked", Marshal.GetLastWin32Error());
+            // Runs on this thread, between messages. Switching passes through other windows (Alt+Tab,
+            // the taskbar), so wait until it settles before looking.
+            _frontChanged = (_, _, _, _, _, _, _) => SetTimer(_hwnd, FrontTimer, 200, IntPtr.Zero);
+            _frontHook = SetWinEventHook(EventForeground, EventForeground, IntPtr.Zero, _frontChanged, 0, 0, 0);
+            if (!WatchesFront)
+                log.LogWarning("Windows won't report the window in front; pages won't follow apps");
         }
         catch (Exception ex)
         {
@@ -223,6 +234,13 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore 
                 }
                 return IntPtr.Zero;
             }
+            if (msg == WmTimer && wParam == FrontTimer)
+            {
+                KillTimer(_hwnd, FrontTimer);
+                if (FrontWindow.Program(Environment.ProcessId) is { } program)
+                    runtime.SetFrontApp(program);
+                return IntPtr.Zero;
+            }
             if (msg == WmClose && !_stopping)
             {
                 lifetime.StopApplication(); // e.g. the installer asks: quit properly, not just the icon
@@ -231,6 +249,7 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore 
             if (msg == WmDestroy)
             {
                 WTSUnRegisterSessionNotification(_hwnd);
+                UnhookWinEvent(_frontHook);
                 UnregisterHotKey(_hwnd, PopupHotkeyId);
                 Notify(NimDelete);
                 PostQuitMessage(0);
@@ -374,9 +393,12 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore 
     private const int MfString = 0x0, MfGrayed = 0x1, MfChecked = 0x8, MfPopup = 0x10, MfSeparator = 0x800;
     private const int TpmReturnCmd = 0x100, TpmRightButton = 0x2;
     private const int WmSessionChange = 0x02B1, SessionLock = 7, SessionUnlock = 8;
+    private const int WmTimer = 0x0113, EventForeground = 0x0003;
+    private const nint FrontTimer = 1;
     private const int WsPopup = unchecked((int)0x80000000), WsExToolWindow = 0x80;
 
     private delegate IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
+    private delegate void WinEventProc(IntPtr hook, uint ev, IntPtr hwnd, int obj, int child, uint thread, uint time);
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct WndClassEx
@@ -452,5 +474,9 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore 
     [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr hwnd, int id, int modifiers, int key);
     [DllImport("wtsapi32.dll", SetLastError = true)] private static extern bool WTSRegisterSessionNotification(IntPtr hwnd, int flags);
     [DllImport("wtsapi32.dll")] private static extern bool WTSUnRegisterSessionNotification(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern IntPtr SetWinEventHook(int min, int max, IntPtr module, WinEventProc proc, int process, int thread, int flags);
+    [DllImport("user32.dll")] private static extern bool UnhookWinEvent(IntPtr hook);
+    [DllImport("user32.dll")] private static extern nint SetTimer(IntPtr hwnd, nint id, int ms, IntPtr proc);
+    [DllImport("user32.dll")] private static extern bool KillTimer(IntPtr hwnd, nint id);
     [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr hwnd, int id);
 }

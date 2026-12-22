@@ -108,13 +108,13 @@ public sealed class TogglTimerAction(TogglService toggl) : DeckAction<TogglTimer
             var (name, color) = ProjectOf(running.ProjectId);
             g.Surface(color, emphasis: 1);
             g.AccentPill(color, 60);
-            g.Text(Fit(g, name, 17), KeyCanvas.Center, 40, 17, Theme.Text, FontWeight.SemiBold);
+            g.Text(g.Fit(name, KeyCanvas.Size - 20, 17, FontWeight.SemiBold), KeyCanvas.Center, 40, 17, Theme.Text, FontWeight.SemiBold);
             var clock = Clock(running.Elapsed(now));
             g.Text(clock, KeyCanvas.Center, 82, clock.Length > 5 ? 32 : 38, Theme.Text, FontWeight.Bold);
             var line = Settings.ShowDescription && !string.IsNullOrWhiteSpace(running.Description) ? running.Description!
                 : Settings.ShowToday ? $"today {Short(toggl.Today(now))}" : "";
             if (line.Length > 0)
-                g.Text(Fit(g, line, 15), KeyCanvas.Center, 110, 15, Theme.Dim, FontWeight.SemiBold);
+                g.Text(g.Fit(line, KeyCanvas.Size - 20, 15, FontWeight.SemiBold), KeyCanvas.Center, 110, 15, Theme.Dim, FontWeight.SemiBold);
             if (Settings.ShowDescription && !string.IsNullOrWhiteSpace(running.Description) && Settings.ShowToday)
                 g.Text($"today {Short(toggl.Today(now))}", KeyCanvas.Center, 130, 13, Theme.Dim, FontWeight.SemiBold);
             return;
@@ -129,21 +129,11 @@ public sealed class TogglTimerAction(TogglService toggl) : DeckAction<TogglTimer
         else if (toggl.Last is { } last)
         {
             var (name, color) = ProjectOf(last.ProjectId);
-            g.Text("▶ resume", KeyCanvas.Center, 78, 14, Theme.Dim, FontWeight.SemiBold);
-            g.Text(Fit(g, name, 17), KeyCanvas.Center, 100, 17, color, FontWeight.SemiBold);
+            g.Text("press to resume", KeyCanvas.Center, 78, 14, Theme.Dim, FontWeight.SemiBold);
+            g.Text(g.Fit(name, KeyCanvas.Size - 20, 17, FontWeight.SemiBold), KeyCanvas.Center, 100, 17, color, FontWeight.SemiBold);
         }
         if (Settings.ShowToday)
             g.Text($"today {Short(toggl.Today(now))}", KeyCanvas.Center, 130, 13, Theme.Dim, FontWeight.SemiBold);
-    }
-
-    private static string Fit(KeyCanvas g, string text, float size)
-    {
-        const float max = KeyCanvas.Size - 20;
-        if (g.Measure(text, size, FontWeight.SemiBold) <= max)
-            return text;
-        while (text.Length > 1 && g.Measure(text + "…", size, FontWeight.SemiBold) > max)
-            text = text[..^1];
-        return text.TrimEnd() + "…";
     }
 }
 

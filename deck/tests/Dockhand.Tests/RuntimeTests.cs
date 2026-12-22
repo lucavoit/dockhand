@@ -299,6 +299,46 @@ public sealed class RuntimeTests : IAsyncDisposable
         Assert.False(runtime.IsScreensaverOn);
     }
 
+    [Fact]
+    public async Task Pages_follow_the_program_in_front()
+    {
+        Directory.CreateDirectory(_root);
+        File.WriteAllText(Path.Combine(_root, "profile.json"), """
+            { "pages": { "main": {}, "music": {}, "code": { "apps": ["Code.exe"] }, "web": { "apps": ["chrome", "firefox"] } } }
+            """);
+        var runtime = (await StartAsync()).Services.GetRequiredService<DeckRuntime>();
+        string After(string? app)
+        {
+            runtime.SetFrontApp(app);
+            return runtime.CurrentPage;
+        }
+
+        Assert.Equal("main", After("explorer"));
+        Assert.Equal("code", After("code"));
+        Assert.Equal("web", After("Firefox"));
+        Assert.Equal("web", After(null));          // nothing known: stay
+        Assert.Equal("main", After("notepad"));    // back to where it was before the first switch
+
+        // A page picked by hand stays while the same program is in front, and after leaving it.
+        Assert.Equal("code", After("Code"));
+        runtime.GoToPage("music");
+        Assert.Equal("music", After("Code"));
+        Assert.Equal("music", After("notepad"));
+        Assert.Equal("web", After("chrome"));
+        Assert.Equal("music", After("notepad"));
+
+        // Going there by hand is not an automatic switch, so leaving the program changes nothing.
+        runtime.GoToPage("code");
+        Assert.Equal("code", After("Code"));
+        Assert.Equal("code", After("notepad"));
+
+        // Nothing moves while Windows is locked.
+        runtime.SetLocked(true);
+        Assert.Equal("code", After("chrome"));
+        runtime.SetLocked(false);
+        Assert.Equal("web", After("chrome"));
+    }
+
     /// <summary>Windows only: the real tray window signs up for lock messages and passes them on.</summary>
     [Fact]
     public async Task Tray_window_reports_lock_and_unlock()
@@ -314,6 +354,8 @@ public sealed class RuntimeTests : IAsyncDisposable
         {
             Assert.NotEqual(IntPtr.Zero, tray.Window);
             Assert.True(tray.WatchesLock);
+            Assert.True(tray.WatchesFront);
+            _ = Dockhand.Host.Tray.FrontWindow.Program(Environment.ProcessId); // whatever is in front, it must not throw
             PostMessageW(tray.Window, 0x02B1, 7, 0);
             await Wait.Until(() => runtime.IsScreensaverOn, because: "locked");
             PostMessageW(tray.Window, 0x02B1, 8, 0);

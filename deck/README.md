@@ -133,6 +133,10 @@ turns the phone remote on (the port must be free; Windows asks once to allow it 
 firewall, choose *Private networks*). `backup` copies every change to `folder` as a `.dockhand`
 file and keeps the newest `keep`; identical saves are skipped.
 
+A page can belong to programs: `"code": { "apps": ["Code.exe", "devenv"], "keys": [ … ] }`. The deck
+shows it when one of them comes to the front and goes back when you leave it. In the editor: the ⋯
+menu next to the page tabs, *Show while in front*.
+
 `style` sets how keys look; a key's own `style` wins over the deck-wide one, field by field.
 
 | Style field | Meaning |
@@ -164,6 +168,7 @@ Microsoft Teams) asked Simple Icons to remove theirs, so use your own PNG for th
 | `system.launch`, `system.url` | key/button | `path`, `arguments`, `workingDirectory`, `hidden`, `browser` (websites: chrome, msedge, firefox, … or an .exe) |
 | `media.key` | key/button | `key`: playPause, next, previous, stop, mute, volumeUp, volumeDown |
 | `audio.mute` | key/button | `device` (speakers, microphone), `onIcon`, `mutedIcon`, `label`, `color`. Reads Windows' mute state and shows it. |
+| `media.nowPlaying` | key | `look`: title, cover, progress, ring, vinyl, card, blur, ticker, bars, text. `app` (what a press opens, default `spotify:`), `onlyThisApp`, `press` (open, playPause, next), `showPaused`, `icon`, `label`, `color`. Shows the app's logo while nothing plays. |
 | `media.volume` | knob | `step`; press mutes |
 | `knob.keys` | knob | `clockwise`, `counterClockwise`, `press` (hotkeys) |
 | `deck.page` | key/button | `page`: a name, `next`, `previous`, `home` (the profile's `startPage`; set it with ⋯ next to the pages), `back` |
@@ -257,6 +262,9 @@ Decisions that shape the code, and why. New ones get added here.
 | **Brand logos: Simple Icons, bundled** (`brand:` names) | ~3,400 single-colour brand logos (CC0) with each brand's colour, in one compressed file next to Lucide, so app keys need no third-party plugin or download. Dark brand colours are lightened so they show on dark keys. | Asking for PNGs for every app. |
 | **Mute toggle reads Windows' state** (`audio.mute`, Core Audio COM, polled every 0.7 s while visible) | The key shows the real state even when you mute elsewhere (Teams, the taskbar). A small COM interop file, no NuGet package. Polling is cheaper and simpler than registering audio callbacks. | Sending the mute media key and guessing the state. |
 | **Animated GIFs decoded once, frame picked by time** (`AnimatedImage`) | Frames are decoded into memory once per file; a key redraws at the GIF's frame rate (at most ~15 fps) and only changed images are uploaded. Animated frames skip the disk frame cache. | Re-decoding per frame, or caching every frame on disk. |
+| **What's playing comes from Windows** (`NowPlayingService`, the media session API behind the volume flyout) | Works for Spotify, browsers, VLC and others with no account, token or web request, and changes arrive as events. Microsoft's own .NET projection is referenced directly, so the projects stay buildable on Linux; it adds about 6 MB to the app and is only loaded when a now playing key is on the shown page. | Spotify's web API (sign-in, limits, Spotify only); reading the window title (no cover); hand-written COM. |
+| **Pages follow the window in front** (`apps` on a page) | Windows reports the change (`SetWinEventHook`), so nothing polls; 0.2 s of settling skips Alt+Tab in between. A page picked by hand wins until the next app with a page, and Dockhand's own windows don't count, so editing never switches the page. | Separate profiles per app. |
+| **Missing characters come from another font** (`KeyCanvas.Text`) | The cartoon font only has Latin letters; symbols, Cyrillic or Japanese song titles would show as boxes. | Shipping large fonts. |
 | **Screensaver drawn by the runtime** (`screen` in profile.json) | One picture or GIF spread across all keys like a wallpaper, with an optional clock; while it shows, keys don't upload and the next press only ends it. Sleep after idle still turns the screen off later. It also shows while Windows is locked (`screensaverWhenLocked`, on by default): the deck then ignores presses, and unlocking brings the keys back at once. Windows reports both to the tray's window, so nothing polls. | A screensaver action per key. |
 | **Screenshots via Windows' own shortcuts** | Snipping Tool (Win+Shift+S) and Win+PrintScreen already save and copy; no capture code or extra install. | Own GDI capture. |
 | **Toggl synced every 5 minutes, ticking locally** | The free plan allows about 30 requests an hour. One request (today's entries) gives the running timer, its start and today's total; the seconds are counted on the PC. Timers started in the Toggl app or website show up within `syncMinutes` (default 5, a setting on the timer key); presses update at once. | Polling every few seconds like the desktop app. |

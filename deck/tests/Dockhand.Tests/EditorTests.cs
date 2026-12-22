@@ -249,6 +249,28 @@ public sealed class EditorTests : IDisposable
     }
 
     [Fact]
+    public void A_program_belongs_to_one_page_and_moves_with_renames_and_undo()
+    {
+        using var session = OfflineSession(Profile(Sample));
+        session.SelectPage("main");
+        session.SetPageApps(["Code.exe", " chrome ", "code"]);
+        Assert.Equal(["Code.exe", "chrome"], session.PageApps);
+
+        session.SelectPage("apps");
+        session.SetPageApps(["Chrome.exe"]);
+        Assert.Equal(["Code.exe"], session.Document.Profile.Pages["main"].Apps!);
+        session.RenamePage("web");
+        Assert.Equal(["Chrome.exe"], session.PageApps);
+
+        session.SaveIfDirty();
+        Assert.Contains("\"apps\"", File.ReadAllText(session.Document.Path));
+        session.SetPageApps([]);
+        Assert.Null(session.Document.Profile.Pages["web"].Apps);
+        session.Undo();
+        Assert.Equal(["Chrome.exe"], session.PageApps);
+    }
+
+    [Fact]
     public void Each_control_only_offers_actions_that_work_on_it()
     {
         using var catalog = new ActionCatalogView();

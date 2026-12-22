@@ -5,6 +5,20 @@
   <ItemGroup>
     <ProjectReference Include="..\Dockhand.Core\Dockhand.Core.csproj" />
   </ItemGroup>
+  <!--
+    Windows' media session API (what is playing). Microsoft's own .NET projection, taken from the
+    Windows SDK pack without tying the project to Windows, so it still builds and tests on Linux.
+    About 25 MB; the runtime loads it only once a now playing key is on the deck.
+  -->
+  <PropertyGroup>
+    <WindowsSdkPack>10.0.19041.57</WindowsSdkPack>
+    <WindowsSdkLib>$(NuGetPackageRoot)microsoft.windows.sdk.net.ref/$(WindowsSdkPack)/lib/net8.0/</WindowsSdkLib>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageDownload Include="Microsoft.Windows.SDK.NET.Ref" Version="[$(WindowsSdkPack)]" />
+    <Reference Include="Microsoft.Windows.SDK.NET" HintPath="$(WindowsSdkLib)Microsoft.Windows.SDK.NET.dll" />
+    <Reference Include="WinRT.Runtime" HintPath="$(WindowsSdkLib)WinRT.Runtime.dll" />
+  </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Dockhand.Tests" />
   </ItemGroup>

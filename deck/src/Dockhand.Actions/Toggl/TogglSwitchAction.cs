@@ -101,30 +101,29 @@ public sealed class TogglSwitchAction(TogglService toggl) : DeckAction<TogglSett
         if (!IsStopKey)
             g.AccentPill(accent, running ? 60 : 34);
 
+        // Icon, name and status each get their own band with a gap between them.
+        var error = live && !running ? toggl.LastError : null;
+        var hasStatus = running || _busy || error is not null;
+        var bottom = hasStatus ? 112 : 136;
+        var top = g.Preset == KeyStyle.Modern && !IsStopKey ? 22 : 10;
         if (IconLibrary.Contains(Settings.Icon))
-        {
-            g.Icon(Settings.Icon!, KeyCanvas.Center, IsStopKey ? 38 : 46, g.IconSize(46, 52), accent);
-            g.TextBlock(name, 86, 17, Theme.Text, 2, 19, FontWeight.Bold, 124);
-        }
+            g.IconAndLabel((x, y, size) => g.Icon(Settings.Icon!, x, y, size, accent), name, Theme.Text, top: top, bottom: bottom);
         else if (_icon is not null)
-        {
-            var size = g.IconSize(52, 52);
-            g.Image(_icon, KeyCanvas.Center - size / 2, (IsStopKey ? 38 : 46) - size / 2, size, g.IconColor(accent));
-            g.TextBlock(name, 86, 17, Theme.Text, 2, 19, FontWeight.Bold, 124);
-        }
+            g.IconAndLabel((x, y, size) => g.Image(_icon, x - size / 2, y - size / 2, size, g.IconColor(accent)), name, Theme.Text, top: top, bottom: bottom);
         else
         {
-            g.TextBlock(name, IsStopKey ? 40 : 46, 22, Theme.Text, 3, 25, FontWeight.Bold, 124);
+            const float size = 24, lineHeight = 28;
+            var lines = g.Wrap(name, KeyCanvas.Size - 20, size, hasStatus ? 2 : 3, FontWeight.Bold).Count;
+            var scale = g.LineScale;
+            var middle = (top + bottom) / 2f;
+            g.TextBlock(name, middle - (lines - 1) * lineHeight * scale / 2 + size * scale * 0.35f, size, Theme.Text, hasStatus ? 2 : 3, lineHeight, FontWeight.Bold);
         }
 
-        var error = live ? toggl.LastError : null;
-        if (error is not null && !running)
-            g.TextBlock(error, 118, 15, Theme.Error, 2, 17, FontWeight.SemiBold, 128);
+        if (error is not null)
+            g.Text(g.Fit(error, KeyCanvas.Size - 16, 15, FontWeight.SemiBold), KeyCanvas.Center, 132, 15, Theme.Error, FontWeight.SemiBold);
         else if (_busy)
-            g.Text("…", KeyCanvas.Center, 128, 15, Theme.Dim, FontWeight.SemiBold);
+            g.Text("…", KeyCanvas.Center, 130, 18, Theme.Dim, FontWeight.Bold);
         else if (running)
-            g.Text("● running", KeyCanvas.Center, 132, 15, Theme.Text, FontWeight.SemiBold);
-        else if (!IsStopKey)
-            g.Text("start", KeyCanvas.Center, _icon is not null || IconLibrary.Contains(Settings.Icon) ? 135 : 128, 15, Theme.Dim, FontWeight.SemiBold);
+            g.Status("running", 131, Theme.Text, g.Preset == KeyStyle.Cartoon ? KeyCanvas.Ink : accent);
     }
 }
