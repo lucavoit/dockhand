@@ -93,10 +93,11 @@ public sealed class EditorSession : IDisposable
     public void SetAction(Control control, string? actionId)
     {
         var current = SlotOf(control);
+        // A knob's popup belongs to its press, not to the action, so it survives a new action.
         if (actionId is null)
-            Document.Set(Page, control, null);
+            Document.Set(Page, control, current?.Popup is { } popup ? new Slot { Popup = popup } : null);
         else if (current?.Action != actionId)
-            Document.Set(Page, control, new Slot { Action = actionId, Title = current?.Title });
+            Document.Set(Page, control, new Slot { Action = actionId, Title = current?.Title, Popup = current?.Popup });
         Changed?.Invoke();
     }
 
@@ -184,7 +185,7 @@ public sealed class EditorSession : IDisposable
 
     /// <summary>Actions that need turning only fit knobs. Unknown actions may go anywhere.</summary>
     private bool Fits(Slot slot, Control target) =>
-        Catalog.Registry.Get(slot.Action) is not { } reg || Catalog.For(target).Contains(reg);
+        slot.Action.Length == 0 ? target.Type == ControlType.Knob : Catalog.Registry.Get(slot.Action) is not { } reg || Catalog.For(target).Contains(reg);
 
     private static Slot Clone(Slot slot) =>
         JsonSerializer.Deserialize<Slot>(JsonSerializer.Serialize(slot, ProfileJson.Options), ProfileJson.Options)!;
@@ -222,6 +223,18 @@ public sealed class EditorSession : IDisposable
             return;
         slot.Style = style;
         Document.Set(Page, control, slot, $"style {Page} {control}");
+        Changed?.Invoke();
+    }
+
+    /// <summary>Sets what pressing a knob opens on the screen; null = the action's own press.</summary>
+    public void SetPopup(Control control, KnobPopup? popup)
+    {
+        var slot = SlotOf(control);
+        if (slot?.Popup == popup)
+            return;
+        slot = slot is null ? new Slot() : Clone(slot);
+        slot.Popup = popup;
+        Document.Set(Page, control, slot.Action.Length == 0 && popup is null ? null : slot);
         Changed?.Invoke();
     }
 

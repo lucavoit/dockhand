@@ -1,5 +1,6 @@
 using Dockhand.Core.Actions;
 using Dockhand.Core.Configuration;
+using Dockhand.Core.Popups;
 using Dockhand.Core.Runtime;
 using Dockhand.Core.Security;
 using Dockhand.Core.Services;
@@ -31,6 +32,8 @@ public static class DeckServiceCollectionExtensions
 
         services.TryAddSingleton<DeviceWatcher>();
         services.TryAddSingleton<ServiceSupervisor>();
+        services.TryAddSingleton<IPopupDisplay, NoPopupDisplay>();
+        services.TryAddSingleton<KnobPopups>();
         services.TryAddSingleton<DeckRuntime>();
         services.TryAddSingleton<IDeckController>(sp => sp.GetRequiredService<DeckRuntime>());
 
@@ -48,6 +51,11 @@ public static class DeckServiceCollectionExtensions
         services.AddSingleton(new DeckActionRegistration(id, typeof(TAction), name, group, description, placement));
         return services;
     }
+
+    /// <summary>Makes a popup available to knobs under <paramref name="id"/>.</summary>
+    public static IServiceCollection AddKnobMenu<TMenu>(this IServiceCollection services, string id, string name, string description,
+        params KnobMenuLook[] looks) where TMenu : KnobMenu =>
+        services.AddSingleton(new KnobMenuRegistration(id, typeof(TMenu), name, description, looks));
 
     /// <summary>Registers a service that the host starts, health-checks and restarts.</summary>
     public static IServiceCollection AddDeckService<TService>(this IServiceCollection services)

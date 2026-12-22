@@ -3,9 +3,11 @@ using Dockhand.Actions.Deck;
 using Dockhand.Actions.Info;
 using Dockhand.Actions.Desktop;
 using Dockhand.Actions.Media;
+using Dockhand.Actions.Popups;
 using Dockhand.Actions.Toggl;
 using Dockhand.Core;
 using Dockhand.Core.Actions;
+using Dockhand.Core.Popups;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Dockhand.Actions;
@@ -59,6 +61,11 @@ public static class DeckActionsRegistration
         services.AddDeckAction<TogglSwitchAction>("toggl.switch", "Toggl project", "Toggl", "Stop the running entry and start this project.");
         services.AddDeckAction<TogglTimerAction>("toggl.timer", "Toggl timer", "Toggl", "The running timer, live. Press stops it or resumes the last one.");
         services.AddDeckAction<TogglKnobAction>("toggl.knob", "Toggl project picker", "Toggl", "Turn to pick a project (shown on the Toggl timer key), press to start it.", ActionPlacement.Knob);
+
+        // What a knob can open on the screen when pressed
+        services.AddKnobMenu<TogglMenu>("toggl", "Toggl projects", "Turn to a project; press again or wait to start it.",
+            new KnobMenuLook(TogglMenu.List, "List"), new KnobMenuLook(TogglMenu.Dial, "Dial"));
+        services.AddKnobMenu<SongMenu>("media", "Songs", "Shows what is playing. Turn right for the next song, left for the previous one.");
 
         return services;
     }

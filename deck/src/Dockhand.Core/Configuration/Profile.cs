@@ -91,11 +91,32 @@ public sealed class Slot
     /// <summary>This key's style; overrides the profile's.</summary>
     public KeyStyle? Style { get; set; }
 
+    /// <summary>Knobs only: what a press opens on the PC's screen, instead of the action's own press.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public KnobPopup? Popup { get; set; }
+
     /// <summary>Identity used to decide whether a key's action must be re-created after an edit.</summary>
-    internal string Fingerprint => Action + "\u0001" + Title + "\u0001" + (Settings?.GetRawText() ?? "") + "\u0001" + StyleKey(Style);
+    internal string Fingerprint => Action + "\u0001" + Title + "\u0001" + (Settings?.GetRawText() ?? "") + "\u0001" + StyleKey(Style)
+        + "\u0001" + (Popup is { } p ? $"{p.Show}|{p.Look}|{p.Seconds}" : "");
 
     internal static string StyleKey(KeyStyle? style) =>
         style is null || style.IsEmpty ? "" : $"{style.Preset}|{style.Font}|{style.TextColor}|{style.TextSize}|{style.IconSize}|{style.Background}";
+}
+
+/// <summary>The popup a knob opens when pressed.</summary>
+public sealed record KnobPopup
+{
+    public const int DefaultSeconds = 2;
+
+    /// <summary>What to choose from: "toggl" (projects) or "media" (previous and next song).</summary>
+    public string Show { get; init; } = "";
+
+    /// <summary>How it looks, e.g. "list" or "dial"; empty = the first one.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Look { get; init; }
+
+    /// <summary>Seconds after the last turn until the choice is taken. Before the first turn it waits twice as long.</summary>
+    public int Seconds { get; init; } = DefaultSeconds;
 }
 
 public static class ProfileJson

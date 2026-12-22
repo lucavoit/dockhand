@@ -810,6 +810,8 @@ public sealed class MainWindow : Window
                 var page => page,
             };
         }
+        if (slot.Action.Length == 0 && slot.Popup is { } popup)
+            return session.Catalog.KnobMenus.FirstOrDefault(m => m.Id == popup.Show)?.Name ?? popup.Show;
         return session.Catalog.Registry.Get(slot.Action)?.DisplayName ?? slot.Action;
     }
 }

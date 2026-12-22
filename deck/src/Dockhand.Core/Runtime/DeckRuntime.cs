@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Dockhand.Core.Actions;
 using Dockhand.Core.Configuration;
+using Dockhand.Core.Popups;
 using Dockhand.Core.Rendering;
 using Dockhand.Core.Services;
 using Dockhand.Device;
@@ -30,6 +31,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     private readonly FrameCache _cache;
     private readonly IServiceProvider _provider;
     private readonly ILoggerFactory _loggers;
+    private readonly KnobPopups? _popups;
     private readonly ILogger _log;
     private readonly object _gate = new();
     private readonly Dictionary<Control, Binding> _bindings = new();
@@ -54,8 +56,9 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     private string? _returnPage; // the page before that
 
     public DeckRuntime(DeviceWatcher watcher, ProfileStore profiles, ActionRegistry registry, ServiceSupervisor supervisor,
-        FrameCache cache, IServiceProvider provider, ILoggerFactory loggers, PressStats? stats = null)
+        FrameCache cache, IServiceProvider provider, ILoggerFactory loggers, PressStats? stats = null, KnobPopups? popups = null)
     {
+        _popups = popups;
         Stats = stats ?? new PressStats(null);
         _watcher = watcher;
         _profiles = profiles;
@@ -116,6 +119,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         _profiles.Changed -= OnProfileChanged;
         foreach (var service in _supervisor.Services)
             service.StateChanged -= OnServiceStateChanged;
+        _popups?.Cancel();
         List<Binding> bindings;
         lock (_gate)
         {
@@ -161,6 +165,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             if (ReferenceEquals(_session, session))
                 _session = null;
         }
+        _popups?.Cancel(); // nobody can turn the knob any more
         Changed();
     }
 
@@ -309,6 +314,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         var model = session?.Model;
         List<Binding> removed = [];
         List<Binding> added = [];
+        _popups?.Cancel(); // it belongs to a knob of the page before
 
         lock (_gate)
         {
@@ -449,6 +455,13 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         Binding? binding;
         lock (_gate)
             _bindings.TryGetValue(input.Control, out binding);
+        var wasOpen = _popups?.IsOpen == true;
+        if (_popups?.Handle(input, binding?.Slot.Popup) == true)
+        {
+            if (!wasOpen && input.Kind == InputKind.Down && binding is not null)
+                Stats.Count(CurrentPage, input.Control, binding.Slot.Action);
+            return;
+        }
         if (binding is null)
             return;
 
@@ -527,6 +540,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         if (locked)
         {
             _sleptWhileLocked = false;
+            _popups?.Cancel();
             CoverWhileLocked();
             return;
         }

@@ -137,6 +137,12 @@ A page can belong to programs: `"code": { "apps": ["Code.exe", "devenv"], "keys"
 shows it when one of them comes to the front and goes back when you leave it. In the editor: the ⋯
 menu next to the page tabs, *Show while in front*.
 
+A knob's press can open a small popup on the PC's screen: `{ "action": "media.volume", "popup": { "show": "toggl", "look": "dial", "seconds": 2 } }`.
+Turn to choose, then press again or wait `seconds` after the last turn. Without a turn the popup just
+closes. `show` is `toggl` (projects, `look`: `list` or `dial`) or `media` (turn right for the next
+song, left for the previous one). Until the popup is open, turning does the action's normal job; the
+popup replaces only its press. In the editor: *When pressed* on a knob.
+
 `style` sets how keys look; a key's own `style` wins over the deck-wide one, field by field.
 
 | Style field | Meaning |
@@ -274,6 +280,8 @@ Decisions that shape the code, and why. New ones get added here.
 | **Dropdowns filled from an account** (`[OptionsFrom]` + `ISettingOptions`) | The editor asks Toggl for your projects itself, so it works without the deck running, and any action can offer such a list without editor code. One request per editor session, because of Toggl's quota. The token is checked, then kept in Credential Manager. | Typing ids by hand; routing the list through the control pipe. |
 | **Editor look: Fluent dark + brand amber**, styles in one file (`Ui.cs`) | Amber `#F59E0B` from the logo is the only accent (selection, toggles, primary buttons) on deep slate surfaces; pages are tabs, settings sit in cards. One palette file keeps it consistent and easy to change. | Per-control colours scattered through the code. |
 | **Knob presses are filtered** (`KnobFilter`): a second press within 100 ms, or within 40 ms of the release, and turns during and just after a press are ignored | A bouncing contact would mute and unmute, and so would a slip of the knob, because Windows unmutes on a volume step. Ignored input is written to the log. | Filtering in the volume action only, which leaves the other knob actions with the problem. |
+| **Knob popup: press, turn, press again or wait** (`KnobPopups`, `KnobMenu`) | The AKP03E sends no turns while a knob is held down, so a popup that is only open during the press can't work. A new menu is one class plus one `AddKnobMenu` line. | Holding to open; a key that shows the choice, which has no room for a list. |
+| **The popup is a plain Win32 layered window drawn with SkiaSharp** (`PopupOverlay`) | It opens at once, never takes the keyboard focus, lets clicks through, and the background process still loads no UI framework. It is sharp at any display scaling because only its own thread is DPI-aware. | An Avalonia window (slow to start, large process); a Windows notification (can't follow the knob). |
 | **Copied keys stay inside the editor**, drag and drop uses plain pointer events | Copying a key never overwrites the text on your clipboard, and key settings never end up in another program. | The Windows clipboard and system drag and drop. |
 | **Undo keeps whole-profile snapshots** (last 100 edits, until the editor closes) | A profile is a few KB, and one mechanism covers every edit, including pages, settings and imports. Quick edits to one field count as one step. | An undo command per kind of edit, easy to forget for a new one. |
 | **Each control only offers actions that work on it** (`ActionPlacement`) | Volume needs a knob, a clock needs a screen. On a knob, actions that react to turning are listed first. | One long list for everything. |

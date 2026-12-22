@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Dockhand.Actions;
 using Dockhand.Core.Actions;
 using Dockhand.Core.Configuration;
+using Dockhand.Core.Popups;
 using Dockhand.Core.Rendering;
 using Dockhand.Core.Security;
 using Dockhand.Core.Services;
@@ -31,9 +32,13 @@ public sealed class ActionCatalogView : IDisposable
         extra?.Invoke(services);
         _provider = services.BuildServiceProvider();
         Registry = new ActionRegistry(_provider.GetServices<DeckActionRegistration>());
+        KnobMenus = [.. _provider.GetServices<KnobMenuRegistration>()];
     }
 
     public ActionRegistry Registry { get; }
+
+    /// <summary>What a knob can open on the screen when pressed.</summary>
+    public IReadOnlyList<KnobMenuRegistration> KnobMenus { get; }
 
     public IEnumerable<DeckActionRegistration> For(Control control) =>
         Registry.All.Where(r => r.Placement switch

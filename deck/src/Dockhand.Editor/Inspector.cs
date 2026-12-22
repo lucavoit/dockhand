@@ -25,7 +25,7 @@ internal sealed class Inspector : FormPanel
     {
     }
 
-    private string SelectionKey => $"{_session.EditingDeckStyle}|{_session.Page}|{_session.Selected}|{_session.SelectedSlot?.Action}|{_session.Document.Pages.Count}|{_session.Live}|{_session.Revision}";
+    private string SelectionKey => $"{_session.EditingDeckStyle}|{_session.Page}|{_session.Selected}|{_session.SelectedSlot?.Action}|{_session.SelectedSlot?.Popup}|{_session.Document.Pages.Count}|{_session.Live}|{_session.Revision}";
 
     public void RebuildIfSelectionChanged()
     {
@@ -49,6 +49,9 @@ internal sealed class Inspector : FormPanel
             }
             var control = _session.Selected;
             var slot = _session.SelectedSlot;
+            var popup = slot?.Popup;
+            if (slot is { Action.Length: 0 })
+                slot = null; // a knob with only a popup
             var reg = slot is null ? null : _session.Catalog.Registry.Get(slot.Action);
 
             AddHeading(Heading(control), $"{Kind(control)} \u00B7 {_session.Page}");
@@ -98,6 +101,8 @@ internal sealed class Inspector : FormPanel
                         : "Pick an action to put on this control.",
                     Foreground = MainWindow.Faint, TextWrapping = TextWrapping.Wrap,
                 });
+                if (knob)
+                    BuildPopup(control, popup, null);
                 return;
             }
 
@@ -120,6 +125,9 @@ internal sealed class Inspector : FormPanel
                     settingsCard.Children.Add(FieldEditor(editor, field, v => _session.SetSettings(control, v)));
             }
 
+            if (knob)
+                BuildPopup(control, popup, reg);
+
             // Appearance: only keys have a screen.
             if (control.Type == ControlType.Key)
             {
@@ -135,7 +143,7 @@ internal sealed class Inspector : FormPanel
             press.IsEnabled = _session.Live;
             press.Click += async (_, _) => await _session.PressAsync(control);
             var clear = Ui.Button("Clear", "ghost", "Remove the action from this control");
-            clear.Click += (_, _) => _session.SetAction(control, null);
+            clear.Click += (_, _) => _session.Clear(control);
             buttons.Children.Add(press);
             buttons.Children.Add(clear);
             _panel.Children.Add(buttons);
@@ -144,6 +152,67 @@ internal sealed class Inspector : FormPanel
         {
             _building = false;
         }
+    }
+
+    /// <summary>What a press opens on the PC's screen, in place of the action's own press.</summary>
+    private void BuildPopup(DeckControl control, KnobPopup? popup, DeckActionRegistration? action)
+    {
+        var card = Section("When pressed");
+        var menus = _session.Catalog.KnobMenus;
+        var own = action is null ? "Nothing" : "Normal press";
+        var items = new List<ActionItem> { new(null, own, action?.DisplayName) };
+        items.AddRange(menus.Select(m => new ActionItem(m.Id, m.Name, "Popup")));
+        if (popup is not null && items.All(i => i.Id != popup.Show))
+            items.Add(new ActionItem(popup.Show, popup.Show, "Unknown"));
+        var menu = menus.FirstOrDefault(m => m.Id == popup?.Show);
+        var picker = new ComboBox
+        {
+            Name = "KnobPopup",
+            ItemsSource = items,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            ItemTemplate = new FuncDataTemplate<ActionItem>((item, _) => ItemView(item)),
+            SelectedItem = items.First(i => i.Id == popup?.Show),
+        };
+        picker.SelectionChanged += (_, _) =>
+        {
+            if (!_building && picker.SelectedItem is ActionItem item)
+                _session.SetPopup(control, item.Id is null ? null : new KnobPopup { Show = item.Id, Seconds = popup?.Seconds ?? KnobPopup.DefaultSeconds });
+        };
+        card.Children.Add(Field("Press opens", picker, menu?.Description
+            ?? (popup is null ? "A press can open a small popup on your screen instead. Turning keeps its normal job until it is open." : null)));
+        if (popup is null || menu is null)
+            return;
+
+        if (menu.Looks.Count > 1)
+        {
+            var look = new ComboBox
+            {
+                Name = "KnobPopupLook",
+                ItemsSource = menu.Looks.Select(l => l.Name).ToList(),
+                SelectedIndex = Math.Max(0, menu.Looks.ToList().FindIndex(l => l.Id == popup.Look)),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+            };
+            look.SelectionChanged += (_, _) =>
+            {
+                if (!_building && look.SelectedIndex >= 0)
+                    _session.SetPopup(control, popup with { Look = menu.Looks[look.SelectedIndex].Id });
+            };
+            card.Children.Add(Field("Look", look, null));
+        }
+        var choices = Enumerable.Range(1, 5).Append(popup.Seconds).Distinct().Order().ToList();
+        var seconds = new ComboBox
+        {
+            Name = "KnobPopupSeconds",
+            ItemsSource = choices.Select(s => s == 1 ? "1 second" : $"{s} seconds").ToList(),
+            SelectedIndex = choices.IndexOf(popup.Seconds),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        seconds.SelectionChanged += (_, _) =>
+        {
+            if (!_building && seconds.SelectedIndex >= 0)
+                _session.SetPopup(control, popup with { Seconds = choices[seconds.SelectedIndex] });
+        };
+        card.Children.Add(Field("Closes after", seconds, "Counted from the last turn. Before the first turn it waits twice as long."));
     }
 
     private void BuildDeckStyle()
