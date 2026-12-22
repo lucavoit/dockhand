@@ -22,6 +22,11 @@ namespace Dockhand.Core.Remote;
 public sealed class RemoteServer(DeckRuntime runtime, ProfileStore profiles, DeckPaths paths, ILogger<RemoteServer> log) : BackgroundService
 {
     private const int MaxRequestBytes = 16 * 1024;
+    private const int MaxConnections = 32;
+    private readonly SemaphoreSlim _connections = new(MaxConnections);
+
+    /// <summary>How long one request may take in total, so a silent client can't hold a connection.</summary>
+    internal TimeSpan RequestTimeout { get; init; } = TimeSpan.FromSeconds(10);
     private TcpListener? _listener;
     private int _port;
     private CancellationTokenSource? _listening;
@@ -57,8 +62,7 @@ public sealed class RemoteServer(DeckRuntime runtime, ProfileStore profiles, Dec
             return;
         try
         {
-            _listener = new TcpListener(IPAddress.IPv6Any, want);
-            _listener.Server.DualMode = true;
+            _listener = new TcpListener(IPAddress.Any, want); // the link is always an IPv4 address; also works with IPv6 disabled
             _listener.Start();
             _port = want;
             _listening = new CancellationTokenSource();
@@ -93,7 +97,22 @@ public sealed class RemoteServer(DeckRuntime runtime, ProfileStore profiles, Dec
             {
                 return;
             }
-            _ = Task.Run(() => ServeAsync(client, ct), ct);
+            if (!_connections.Wait(0))
+            {
+                client.Dispose(); // far more than a phone or two needs
+                continue;
+            }
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await ServeAsync(client, ct);
+                }
+                finally
+                {
+                    _connections.Release();
+                }
+            }, CancellationToken.None);
         }
     }
 
@@ -104,7 +123,9 @@ public sealed class RemoteServer(DeckRuntime runtime, ProfileStore profiles, Dec
         {
             if (client.Client.RemoteEndPoint is not IPEndPoint remote || !IsLocalNetwork(remote.Address))
                 return; // say nothing to the internet
-            client.ReceiveTimeout = client.SendTimeout = 5000;
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct); // socket timeouts don't apply to async reads
+            timeout.CancelAfter(RequestTimeout);
+            ct = timeout.Token;
             var stream = client.GetStream();
             var request = await ReadRequestAsync(stream, ct);
             if (request is null)
@@ -157,7 +178,8 @@ public sealed class RemoteServer(DeckRuntime runtime, ProfileStore profiles, Dec
         var q = target.IndexOf('?');
         var path = q < 0 ? target : target[..q];
         var query = (q < 0 ? "" : target[(q + 1)..]).Split('&', StringSplitOptions.RemoveEmptyEntries)
-            .Select(p => p.Split('=', 2)).ToDictionary(p => Uri.UnescapeDataString(p[0]), p => p.Length > 1 ? Uri.UnescapeDataString(p[1]) : "");
+            .Select(p => p.Split('=', 2)).GroupBy(p => Uri.UnescapeDataString(p[0]))
+            .ToDictionary(g => g.Key, g => g.First() is { Length: > 1 } p ? Uri.UnescapeDataString(p[1]) : "");
         return new Request(first[0], path, query, headers, Encoding.UTF8.GetString(buffer, headerEnd + 4, contentLength));
     }
 

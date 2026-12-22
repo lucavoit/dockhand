@@ -22,6 +22,15 @@ public static class ProfileArchive
 
     private const long MaxAssetBytes = 20 * 1024 * 1024;
 
+    /// <summary>
+    /// Only pictures travel. A launch key's .exe or a script stays where it is: copying programs
+    /// into a synced folder, or running one unpacked from an archive, is never what you want.
+    /// </summary>
+    private static readonly string[] PictureExtensions = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"];
+
+    private static bool IsPicture(string path) =>
+        PictureExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Writes <paramref name="profileJson"/> and the files it references to <paramref name="archivePath"/>.</summary>
     public static int Export(string profileJson, string archivePath)
     {
@@ -42,6 +51,7 @@ public static class ProfileArchive
 
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(archivePath))!);
         var temp = archivePath + ".tmp";
+        File.Delete(temp); // left over from an interrupted export
         using (var zip = ZipFile.Open(temp, ZipArchiveMode.Create))
         {
             var profileEntry = zip.CreateEntry(ProfileEntry, CompressionLevel.Optimal);
@@ -76,6 +86,8 @@ public static class ProfileArchive
             var destination = Path.GetFullPath(Path.Combine(target, entry.FullName[AssetPrefix.Length..]));
             if (!destination.StartsWith(targetFull, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException($"Unsafe path in archive: {entry.FullName}"); // zip-slip
+            if (!IsPicture(destination) || entry.Length > MaxAssetBytes)
+                throw new InvalidDataException($"Not a picture, or too large: {entry.FullName}");
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
             entry.ExtractToFile(destination, overwrite: true);
         }
@@ -103,7 +115,7 @@ public static class ProfileArchive
     }
 
     private static bool LooksLikeFile(string value) =>
-        value.Length is > 3 and < 400 && Path.IsPathFullyQualified(value) && File.Exists(value);
+        value.Length is > 3 and < 400 && IsPicture(value) && Path.IsPathFullyQualified(value) && File.Exists(value);
 
     private static string Unique(IEnumerable<string> taken, string name)
     {

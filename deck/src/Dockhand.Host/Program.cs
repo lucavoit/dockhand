@@ -137,7 +137,7 @@ static int ExportProfile(DeckPaths paths, string file)
     if (!file.EndsWith(ProfileArchive.Extension, StringComparison.OrdinalIgnoreCase))
         file += ProfileArchive.Extension;
     var files = ProfileArchive.Export(File.ReadAllText(paths.ProfilePath), file);
-    Console.WriteLine($"Exported to {Path.GetFullPath(file)} with {files} image/script file(s). Secrets are not included.");
+    Console.WriteLine($"Exported to {Path.GetFullPath(file)} with {files} picture(s). Scripts, programs and secrets are not included.");
     return 0;
 }
 
