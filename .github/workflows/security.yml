@@ -1,0 +1,41 @@
+name: Security
+
+# Fails when a NuGet package, direct or indirect, has a published vulnerability.
+# Weekly as well, because new advisories appear without any change here.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+  # Audit direct and indirect packages at every severity. NU1900 = the advisory list could not be loaded.
+  AUDIT: >-
+    --force -p:NuGetAudit=true -p:NuGetAuditMode=all -p:NuGetAuditLevel=low
+    -warnaserror:NU1900;NU1901;NU1902;NU1903;NU1904;NU1905
+
+jobs:
+  packages:
+    name: Vulnerable packages
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: deck
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: deck/global.json
+      - name: App, editor and tests
+        run: dotnet restore Dockhand.slnx $AUDIT
+      - name: Installer
+        if: always()
+        run: dotnet restore installer/Dockhand.Installer $AUDIT

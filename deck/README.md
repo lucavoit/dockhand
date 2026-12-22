@@ -46,7 +46,8 @@ reasoning: [docs/DESIGN.md](docs/DESIGN.md).
 - **Which keys do you use?** Every press is counted; the editor shows the count per key and lists
   the keys that were never pressed.
 - **Only your code runs.** Tokens live in Windows Credential Manager, every HTTP client has a host
-  allowlist, and the only control endpoint is a named pipe that only your user can open.
+  allowlist, and the deck is controlled through a named pipe that only your user can open. The
+  phone remote is the only network port, and only while you turn it on.
 
 ## Layout
 
@@ -265,10 +266,11 @@ Decisions that shape the code, and why. New ones get added here.
 | **Logo as SVG outlines, small variant for 16–24 px** | Text-free files render the same everywhere; the knob's inner ring disappears at tray size, so the small mark keeps only the D and a thick pointer. | One mark scaled down. |
 | **On-screen deck is the editor app in a small window** (`Dockhand popup`) | It reuses the editor's deck view and the control pipe, so the background process still loads no UI framework. A global hotkey (`RegisterHotKey`) in the tray toggles it; a second launch closes the open one. | A Win32 window drawn by the background process. |
 | **Phone remote: a tiny HTTP server on a socket, one page, polling** | `HttpListener` needs an admin-made URL reservation to listen beyond localhost; a `TcpListener` with a 16 KB request limit doesn't. The page is one self-contained HTML file in the app (no CDN). It polls every 0.7 s and only gets key images that changed. | ASP.NET Core (adds ~20 MB), WebSockets, a phone app. |
-| **Remote is off by default, LAN-only, with a token** | Only private, link-local and loopback addresses get an answer. Every API call needs a random token that lives after the `#` in the link, so it never shows up in a request line or log. It can press keys, so it can do what your keys do: leave it off if you don't use it. | Open port, or a password form. |
-| **Export as a `.dockhand` zip with the pictures inside** | Icon and screensaver paths are swapped for files in the zip, so a profile works on another PC. Import checks the profile first, unpacks into its own folder and refuses paths that climb out of it. Secrets aren't in the profile, so they are never exported. | Copying profile.json and fixing paths by hand. |
+| **Remote is off by default, LAN-only, with a token** | Only private, link-local and loopback addresses get an answer. Every API call needs a random token that lives after the `#` in the link, so it never shows up in a request line or log. It can press keys, so it can do what your keys do: leave it off if you don't use it. The connection is plain HTTP, so use it only on Wi-Fi you trust; delete `%LOCALAPPDATA%\Dockhand\remote-token` to make old links stop working. Requests time out after 10 s and at most 32 run at once. | Open port, or a password form. |
+| **Export as a `.dockhand` zip with the pictures inside** | Icon and screensaver paths are swapped for files in the zip, so a profile works on another PC. Import checks the profile first, unpacks into its own folder and refuses paths that climb out of it. Only pictures travel: scripts and programs keep their original path, so nothing runnable is copied to a synced folder or unpacked. Secrets saved with `Dockhand secret` aren't in the profile, so they are never exported; text you type into an inline script or hotkey text is. | Copying profile.json and fixing paths by hand. |
 | **Backups are the same `.dockhand` files**, 10 s after a change | A synced folder (OneDrive, Dropbox) then gives an off-PC copy with no sync code in Dockhand. Unchanged saves are skipped by hash; the oldest are pruned. | Our own cloud sync. |
 | **Press counts per page and control**, reset when the action changes | A key that got a new action starts at zero, so "never pressed" means the current action. Saved about once a minute, not on every press. | Counting per action type. |
+| **Vulnerable packages fail CI** (`security.yml`: NuGet audit on every PR and weekly) | Covers direct and indirect packages of the app, editor, tests and installer at every severity, with the tool that ships in the .NET SDK. | A third-party scanning service. |
 | **MSI via InstallKit, per-user, autostart from Task Scheduler** | No admin rights; Task Scheduler starts at logon without the Startup-folder delay. | Startup folder shortcut. |
 
 ## Brand

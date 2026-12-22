@@ -109,6 +109,32 @@ public sealed class Stage2Tests : IDisposable
     }
 
     [Fact]
+    public void Only_pictures_travel_in_an_archive()
+    {
+        var script = Path.Combine(_root, "deploy.ps1");
+        var program = Path.Combine(_root, "tool.exe");
+        File.WriteAllText(script, "$token = 'secret'");
+        File.WriteAllText(program, "MZ");
+        var json = $$"""
+            { "pages": { "main": { "keys": [
+              { "action": "system.script", "settings": { "file": {{JsonSerializer.Serialize(script)}} } },
+              { "action": "system.launch", "settings": { "path": {{JsonSerializer.Serialize(program)}} } } ] } } }
+            """;
+        var archive = Path.Combine(_root, "p.dockhand");
+        File.WriteAllText(archive + ".tmp", "left over from a crash");
+        Assert.Equal(0, ProfileArchive.Export(json, archive));
+        var keys = ProfileJson.Parse(ProfileArchive.Import(archive, Path.Combine(_root, "assets"))).Pages["main"].Keys;
+        Assert.Equal(script, keys[0]!.Settings!.Value.GetProperty("file").GetString());
+        Assert.Equal(program, keys[1]!.Settings!.Value.GetProperty("path").GetString());
+
+        using (var zip = ZipFile.Open(archive, ZipArchiveMode.Update))
+        using (var w = new StreamWriter(zip.CreateEntry("assets/evil.exe").Open()))
+            w.Write("MZ");
+        Assert.Throws<InvalidDataException>(() => ProfileArchive.Import(archive, Path.Combine(_root, "assets2")));
+        Assert.False(File.Exists(Path.Combine(_root, "assets2", "evil.exe")));
+    }
+
+    [Fact]
     public void Import_refuses_a_broken_profile()
     {
         var archive = Path.Combine(_root, "broken.dockhand");
@@ -224,6 +250,60 @@ public sealed class Stage2Tests : IDisposable
         }
         finally
         {
+            await host.StopAsync();
+        }
+    }
+
+    [Fact]
+    public async Task Remote_drops_silent_clients_and_still_answers_others()
+    {
+        int port;
+        using (var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0))
+        {
+            probe.Start();
+            port = ((IPEndPoint)probe.LocalEndpoint).Port;
+        }
+        var profilePath = Path.Combine(_root, "profile.json");
+        File.WriteAllText(profilePath, $$"""{ "remote": { "enabled": true, "port": {{port}} }, "pages": { "main": { "keys": [] } } }""");
+        var builder = Microsoft.Extensions.Hosting.Host.CreateApplicationBuilder();
+        builder.Logging.ClearProviders();
+        builder.Services.AddDeckRuntime(new DeckPaths(profilePath, Path.Combine(_root, "data")), new FakeDeviceSource(DeviceModels.Find(0x0300, 0x1003)!));
+        using var host = builder.Build();
+        await host.StartAsync();
+        var sp = host.Services;
+        using var server = new RemoteServer(sp.GetRequiredService<DeckRuntime>(), sp.GetRequiredService<ProfileStore>(),
+            sp.GetRequiredService<DeckPaths>(), NullLogger<RemoteServer>.Instance) { RequestTimeout = TimeSpan.FromSeconds(1) };
+        await server.StartAsync(CancellationToken.None);
+        var silent = new List<System.Net.Sockets.TcpClient>();
+        try
+        {
+            await WaitFor(() => // the server starts listening in the background
+            {
+                try { using var c = new System.Net.Sockets.TcpClient(); c.Connect(IPAddress.Loopback, port); return true; }
+                catch (System.Net.Sockets.SocketException) { return false; }
+            });
+            for (var i = 0; i < 40; i++) // more than the server keeps open
+            {
+                var c = new System.Net.Sockets.TcpClient();
+                await c.ConnectAsync(IPAddress.Loopback, port);
+                silent.Add(c);
+            }
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            Assert.Equal(0, await silent[0].GetStream().ReadAsync(new byte[1], limit.Token)); // closed by the server
+
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+            var ok = false;
+            for (var i = 0; i < 50 && !ok; i++)
+            {
+                try { ok = (await http.GetAsync($"http://127.0.0.1:{port}/?a=1&a=2")).IsSuccessStatusCode; }
+                catch (HttpRequestException) { await Task.Delay(100); }
+            }
+            Assert.True(ok);
+        }
+        finally
+        {
+            silent.ForEach(c => c.Dispose());
+            await server.StopAsync(CancellationToken.None);
             await host.StopAsync();
         }
     }

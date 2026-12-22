@@ -65,5 +65,7 @@ public static class DeckServiceCollectionExtensions
     public static IHttpClientBuilder AddDeckHttpClient<TClient>(this IServiceCollection services, params string[] allowedHosts)
         where TClient : class =>
         services.AddHttpClient<TClient>(c => c.Timeout = TimeSpan.FromSeconds(15))
+            // Redirects are followed below the allowlist, so they would get around it.
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false })
             .AddHttpMessageHandler(() => new AllowlistHandler(allowedHosts));
 }
