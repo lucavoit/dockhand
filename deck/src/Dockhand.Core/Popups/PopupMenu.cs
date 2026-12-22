@@ -63,6 +63,10 @@ public sealed record PopupMenuRegistration(string Id, Type Type, string Name, st
     /// <summary>For keys that only open such a menu, unless the profile sets them.</summary>
     public string Icon { get; init; } = "list";
     public SKColor Color { get; init; } = Actions.Theme.Accent;
+
+    /// <summary>The colour of a menu of this kind: on its key, and the tint of a glass or cartoon menu.</summary>
+    public SKColor AccentOf(DeckMenu? menu) =>
+        menu?.Color is { } c ? KeyCanvas.Color(c) : IconLibrary.KeyColor(menu?.Icon) ?? Color;
 }
 
 /// <summary>One way to draw a menu.</summary>
@@ -89,7 +93,8 @@ public sealed class NoPopupDisplay : IPopupDisplay
 }
 
 /// <summary>A picture of the popup with a transparent margin for its shadow, drawn at any scale.</summary>
-public sealed class PopupPicture(SKSize panel, bool round, float opacity, float timeLeft, bool confirmed, Action<KeyCanvas> content)
+public sealed class PopupPicture(SKSize panel, bool round, float opacity, float timeLeft, bool confirmed, Action<KeyCanvas> content,
+    KeyStyle? style = null, SKColor? accent = null)
 {
     /// <summary>Space around the panel.</summary>
     public const float Margin = 28;
@@ -98,7 +103,10 @@ public sealed class PopupPicture(SKSize panel, bool round, float opacity, float 
     private static readonly SKColor Edge = new(0x37, 0x41, 0x5A);
     internal static readonly SKColor Amber = new(0xF5, 0x9E, 0x0B);
 
-    public SKSize Size => new(panel.Width + 2 * Margin, panel.Height + 2 * Margin);
+    /// <summary>The style's text size makes the whole menu larger or smaller, so nothing runs out of room.</summary>
+    private readonly float _zoom = style?.Scale ?? 1;
+
+    public SKSize Size => new((panel.Width + 2 * Margin) * _zoom, (panel.Height + 2 * Margin) * _zoom);
     public float Opacity => opacity;
 
     /// <summary>0–1: how much time is left before the popup closes by itself.</summary>
@@ -108,36 +116,84 @@ public sealed class PopupPicture(SKSize panel, bool round, float opacity, float 
     {
         canvas.Clear(SKColors.Transparent);
         canvas.Save();
-        canvas.Scale(scale);
+        canvas.Scale(scale * _zoom);
         canvas.Translate(Margin, Margin);
-        var radius = round ? panel.Width / 2 : 18;
-        using var shape = new SKRoundRect(SKRect.Create(panel.Width, panel.Height), radius);
-        using (var shadow = new SKPaint { IsAntialias = true, Color = SKColors.Black.WithAlpha(150) })
-        using (shadow.MaskFilter = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 10))
+        // Grey text is hard to read on glass, so it becomes white with less opacity.
+        var keys = new KeyCanvas(canvas, style is null ? null : new KeyStyle
         {
-            canvas.Save();
-            canvas.Translate(0, 6);
-            canvas.DrawRoundRect(shape, shadow);
-            canvas.Restore();
-        }
-        using (var fill = new SKPaint { IsAntialias = true, Color = Back })
-            canvas.DrawRoundRect(shape, fill);
+            Preset = style.Preset, Font = style.Font, Background = style.Background,
+            TextColor = style.TextColor ?? (style.Preset == KeyStyle.Glass ? "#ffffff" : null),
+        });
+        var tint = accent ?? Amber;
+        var cartoon = keys.Preset == KeyStyle.Cartoon;
+        using var shape = new SKRoundRect(SKRect.Create(panel.Width, panel.Height), round ? panel.Width / 2 : cartoon ? 24 : 18);
+        Shadow(canvas, shape, cartoon);
 
-        var keys = new KeyCanvas(canvas);
         canvas.Save();
         canvas.ClipRoundRect(shape, antialias: true);
+        switch (keys.Preset)
+        {
+            case KeyStyle.Glass:
+                Glass(canvas, tint);
+                break;
+            case KeyStyle.Cartoon:
+                canvas.Clear(style?.ParsedBackground ?? KeyCanvas.Mix(tint, SKColors.White, 0.72f));
+                break;
+            default:
+                canvas.Clear(style?.ParsedBackground ?? Back);
+                break;
+        }
         content(keys);
         canvas.Restore();
 
-        using (var edge = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = confirmed ? 3 : 1, Color = confirmed ? Amber : Edge })
+        var (width, color) = keys.Preset switch
+        {
+            KeyStyle.Cartoon => (confirmed ? 7f : 4f, KeyCanvas.Ink),
+            KeyStyle.Glass => (confirmed ? 3 : 1.5f, confirmed ? SKColors.White : SKColors.White.WithAlpha(80)),
+            _ => (confirmed ? 3 : 1, confirmed ? Amber : Edge),
+        };
+        using (var edge = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = width, Color = color })
             canvas.DrawRoundRect(shape, edge);
         if (timeLeft > 0 && !confirmed)
         {
+            var bar = keys.Preset switch { KeyStyle.Cartoon => KeyCanvas.Mix(tint, KeyCanvas.Ink, 0.2f), KeyStyle.Glass => SKColors.White.WithAlpha(210), _ => Amber };
             if (round)
-                keys.Arc(panel.Width / 2, panel.Height / 2, panel.Width / 2 - 2, -90, 359.9f * timeLeft, 3, Amber);
+                keys.Arc(panel.Width / 2, panel.Height / 2, panel.Width / 2 - (cartoon ? 4.5f : 2), -90, 359.9f * timeLeft, cartoon ? 5 : 3, bar);
             else
-                keys.RoundRect(18, panel.Height - 4, (panel.Width - 36) * timeLeft, 3, 1.5f, Amber);
+                keys.RoundRect(cartoon ? 24 : 18, panel.Height - (cartoon ? 11 : 4), (panel.Width - (cartoon ? 48 : 36)) * timeLeft, cartoon ? 5 : 3, cartoon ? 2.5f : 1.5f, bar);
         }
         canvas.Restore();
+    }
+
+    private static void Shadow(SKCanvas canvas, SKRoundRect shape, bool hard)
+    {
+        using var shadow = new SKPaint { IsAntialias = true, Color = hard ? KeyCanvas.Ink : SKColors.Black.WithAlpha(150) };
+        using var blur = hard ? null : SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 10);
+        shadow.MaskFilter = blur;
+        canvas.Save();
+        canvas.Translate(hard ? 5 : 0, 6);
+        canvas.DrawRoundRect(shape, shadow);
+        canvas.Restore();
+    }
+
+    /// <summary>As on glass keys: soft colour under a frosted pane. A little of the screen shines through.</summary>
+    private void Glass(SKCanvas canvas, SKColor tint)
+    {
+        canvas.DrawColor((style?.ParsedBackground ?? new SKColor(0x0B, 0x0D, 0x18)).WithAlpha(225), SKBlendMode.SrcOver);
+        void Blob(float x, float y, float r, SKColor color)
+        {
+            using var paint = new SKPaint { IsAntialias = true };
+            using var shader = SKShader.CreateRadialGradient(new SKPoint(x, y), r, [color, color.WithAlpha(0)], SKShaderTileMode.Clamp);
+            paint.Shader = shader;
+            canvas.DrawPaint(paint);
+        }
+        Blob(panel.Width * 0.18f, panel.Height * 0.1f, panel.Width * 0.7f, tint.WithAlpha(120));
+        Blob(panel.Width * 0.88f, panel.Height * 0.95f, panel.Width * 0.65f, KeyCanvas.Mix(tint, new SKColor(0x63, 0x66, 0xF1), 0.65f).WithAlpha(120));
+        canvas.DrawColor(SKColors.White.WithAlpha(14), SKBlendMode.SrcOver);
+        using var sheen = new SKPaint { IsAntialias = true };
+        using var light = SKShader.CreateLinearGradient(new SKPoint(0, 0), new SKPoint(0, panel.Height / 2),
+            [SKColors.White.WithAlpha(36), SKColors.White.WithAlpha(0)], SKShaderTileMode.Clamp);
+        sheen.Shader = light;
+        canvas.DrawPaint(sheen);
     }
 }

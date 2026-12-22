@@ -60,6 +60,15 @@ public sealed class ActionCatalogView : IDisposable
     /// <summary>The icon and colour of keys that only open a menu.</summary>
     public IReadOnlyList<SettingField> MenuFields { get; } = [.. SettingsSchema.ForSettings(typeof(DeckMenu)).Where(f => f.Kind is SettingKind.Icon or SettingKind.Color)];
 
+    /// <summary>A menu's style: as a key's, but its icons have a fixed size.</summary>
+    public IReadOnlyList<SettingField> MenuStyleFields { get; } = [.. SettingsSchema.ForSettings(typeof(KeyStyle)).Where(f => f.Key != "iconSize")
+        .Select(f => f.Key switch
+        {
+            "textSize" => f with { Label = "Size", Description = "Size of the whole menu in percent of normal, 50–200." },
+            "background" => f with { Description = "Background colour of the menu." },
+            _ => f,
+        })];
+
     /// <summary>A menu entry's name, colour and icon, and the name of its action.</summary>
     public (ActionFace Face, string Kind) FaceOf(Slot entry) => OwnMenu.FaceOf(entry, Registry, _provider);
 
@@ -73,14 +82,21 @@ public sealed class ActionCatalogView : IDisposable
             c.Circle(KeyCanvas.Center, KeyCanvas.Center, 40, face.Color);
     });
 
+    internal OwnMenu Create(string name, DeckMenu menu)
+    {
+        var popup = ActivatorUtilities.CreateInstance<OwnMenu>(_provider);
+        popup.Bind(name, menu);
+        return popup;
+    }
+
     /// <summary>A PNG of a menu as it opens on the screen, at twice its size, or null for menus that need live data.</summary>
-    public byte[]? Preview(string name, DeckMenu menu)
+    public byte[]? Preview(string name, DeckMenu menu, KeyStyle? behind = null)
     {
         if (menu.Show != DeckMenu.Own || menu.Entries is not { Count: > 0 })
             return null;
-        var popup = ActivatorUtilities.CreateInstance<OwnMenu>(_provider);
-        popup.Bind(name, menu);
-        var picture = new PopupPicture(popup.Size, popup.Round, 1, menu.Seconds > 0 ? 0.7f : 0, false, popup.Draw);
+        var popup = Create(name, menu);
+        var picture = new PopupPicture(popup.Size, popup.Round, 1, menu.Seconds > 0 ? 0.7f : 0, false, popup.Draw,
+            KeyStyle.Merge(behind, menu.Style), MenuKinds.First(k => k.Id == DeckMenu.Own).AccentOf(menu));
         using var surface = SkiaSharp.SKSurface.Create(new SkiaSharp.SKImageInfo((int)picture.Size.Width * 2, (int)picture.Size.Height * 2));
         picture.Paint(surface.Canvas, 2);
         using var image = surface.Snapshot();

@@ -157,6 +157,10 @@ public sealed record DeckMenu
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Color { get; init; }
 
+    /// <summary>The menu's own look. What it leaves empty comes from the key that opens it, then from the deck.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public KeyStyle? Style { get; init; }
+
     /// <summary>For kinds with choices from an account: what to offer, in this order; empty = everything.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<MenuPick>? Items { get; init; }

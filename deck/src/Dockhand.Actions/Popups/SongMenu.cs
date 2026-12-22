@@ -46,7 +46,7 @@ public sealed class SongMenu(NowPlayingService playing) : PopupMenu
         var area = SKRect.Create(middle - cover / 2, top, cover, cover);
         if (playing.Find(null) is not { } track)
         {
-            canvas.RoundRect(area.Left, area.Top, cover, cover, 14, new SKColor(0x1B, 0x21, 0x30));
+            canvas.RoundRect(area.Left, area.Top, cover, cover, 14, canvas.Raised);
             canvas.Icon("music", middle, area.MidY, 52, Theme.Dim);
             canvas.Text("Nothing is playing", middle, 168, 18, Theme.Dim, FontWeight.SemiBold);
             return;
@@ -57,16 +57,18 @@ public sealed class SongMenu(NowPlayingService playing) : PopupMenu
         }
         else
         {
-            canvas.RoundRect(area.Left, area.Top, cover, cover, 14, new SKColor(0x1B, 0x21, 0x30));
+            canvas.RoundRect(area.Left, area.Top, cover, cover, 14, canvas.Raised);
             canvas.Icon("music", middle, area.MidY, 52, Theme.Dim);
         }
+        if (canvas.Preset == KeyStyle.Cartoon)
+            canvas.RoundRectOutline(area.Left, area.Top, cover, cover, 14, 4, KeyCanvas.Ink);
         const float text = 290;
         canvas.Text(canvas.Fit(track.Title, text, 18, FontWeight.SemiBold), middle, 164, 18, Theme.Text, FontWeight.SemiBold);
         canvas.Text(canvas.Fit(track.Artist, text, 14), middle, 185, 14, Theme.Dim);
         if (track.Progress is { } progress)
         {
-            canvas.RoundRect(middle - text / 2, 201, text, 4, 2, new SKColor(0x2B, 0x35, 0x48));
-            canvas.RoundRect(middle - text / 2, 201, Math.Max(4, text * progress), 4, 2, Theme.Text);
+            canvas.RoundRect(middle - text / 2, 201, text, 4, 2, canvas.Preset switch { KeyStyle.Glass => SKColors.White.WithAlpha(50), KeyStyle.Cartoon => SKColors.White, _ => new SKColor(0x2B, 0x35, 0x48) });
+            canvas.RoundRect(middle - text / 2, 201, Math.Max(4, text * progress), 4, 2, canvas.Preset == KeyStyle.Cartoon ? KeyCanvas.Ink : Theme.Text);
         }
     }
 

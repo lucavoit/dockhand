@@ -95,11 +95,26 @@ public abstract class ChoiceMenu : PopupMenu
             var alpha = Math.Abs(offset) switch { 0 => (byte)255, 1 => (byte)225, _ => (byte)125 };
             if (offset == 0)
             {
-                canvas.RoundRect(left, middle - selected / 2, width, selected, 11, item.Color.WithAlpha(70));
-                canvas.RoundRectOutline(left + 1, middle - selected / 2 + 1, width - 2, selected - 2, 10, 2, item.Color);
+                var cartoon = canvas.Preset == KeyStyle.Cartoon;
+                var fill = canvas.Preset switch
+                {
+                    KeyStyle.Cartoon => KeyCanvas.Mix(item.Color, SKColors.White, 0.3f),
+                    KeyStyle.Glass => SKColors.White.WithAlpha(44),
+                    _ => item.Color.WithAlpha(70),
+                };
+                if (cartoon)
+                    canvas.RoundRect(left + 3, middle - selected / 2 + 4, width - 1, selected, 15, KeyCanvas.Ink);
+                canvas.RoundRect(left, middle - selected / 2, width, selected, cartoon ? 15 : 11, fill);
+                canvas.RoundRectOutline(left + 1, middle - selected / 2 + 1, width - 2, selected - 2, cartoon ? 14 : 10, cartoon ? 3.5f : canvas.Preset == KeyStyle.Glass ? 1.5f : 2,
+                    canvas.Preset switch { KeyStyle.Cartoon => KeyCanvas.Ink, KeyStyle.Glass => SKColors.White.WithAlpha(150), _ => item.Color });
             }
             if (item.Icon is null)
-                canvas.Circle(left + 19, middle, 7, item.Color.WithAlpha(alpha));
+                Faded(canvas, alpha, () =>
+                {
+                    if (canvas.Preset == KeyStyle.Cartoon)
+                        canvas.Circle(left + 19, middle, 10, KeyCanvas.Ink);
+                    canvas.Circle(left + 19, middle, 7, item.Color);
+                });
             else
                 Faded(canvas, alpha, () => item.Icon(canvas, left + 20, middle, 20));
             var note = item.Note();
@@ -123,20 +138,28 @@ public abstract class ChoiceMenu : PopupMenu
             var chosen = first + i == Index;
             var angle = (i / (float)count * 360 - 90) * MathF.PI / 180;
             var (x, y) = (middle + 112 * MathF.Cos(angle), middle + 112 * MathF.Sin(angle));
-            var color = chosen ? item.Color : KeyCanvas.Mix(new SKColor(0x10, 0x14, 0x1D), item.Color, 0.6f);
-            if (chosen)
-                canvas.Circle(x, y, 30, SKColors.White);
+            var cartoon = canvas.Preset == KeyStyle.Cartoon;
+            var color = chosen ? item.Color : cartoon ? KeyCanvas.Mix(item.Color, SKColors.White, 0.35f) : KeyCanvas.Mix(new SKColor(0x10, 0x14, 0x1D), item.Color, 0.6f);
+            if (chosen && cartoon)
+                canvas.Circle(x + 3, y + 4, 31, KeyCanvas.Ink);
+            if (chosen || cartoon)
+                canvas.Circle(x, y, chosen ? cartoon ? 31 : 30 : 26, cartoon ? KeyCanvas.Ink : SKColors.White);
             if (item.Icon is { } icon)
             {
                 // Icons have their own colour, so they sit on a dark circle with a coloured ring.
-                canvas.Circle(x, y, chosen ? 27 : 23, new SKColor(0x1B, 0x21, 0x30));
-                canvas.Arc(x, y, chosen ? 26 : 22, 0, 359.9f, 2, color);
-                Faded(canvas, chosen ? (byte)255 : (byte)170, () => icon(canvas, x, y, chosen ? 28 : 23));
+                if (cartoon)
+                    canvas.Circle(x, y, chosen ? 27 : 23, KeyCanvas.Mix(item.Color, SKColors.White, chosen ? 0.25f : 0.6f));
+                else
+                {
+                    canvas.Circle(x, y, chosen ? 27 : 23, canvas.Preset == KeyStyle.Glass && chosen ? KeyCanvas.Mix(new SKColor(0x10, 0x14, 0x1D), item.Color, 0.7f) : canvas.Raised);
+                    canvas.Arc(x, y, chosen ? 26 : 22, 0, 359.9f, 2, color);
+                }
+                Faded(canvas, chosen || cartoon ? (byte)255 : (byte)170, () => icon(canvas, x, y, chosen ? 28 : 23));
                 continue;
             }
             canvas.Circle(x, y, chosen ? 27 : 23, color);
-            var ink = color.Red * 0.3f + color.Green * 0.59f + color.Blue * 0.11f > 165 ? new SKColor(0x10, 0x14, 0x1D) : SKColors.White;
-            canvas.Text(item.Mark ?? Initials(item.Name), x, y + (chosen ? 6 : 5), chosen ? 17 : 15, ink, FontWeight.Bold);
+            var ink = color.Red * 0.3f + color.Green * 0.59f + color.Blue * 0.11f > (cartoon ? 125 : 165) ? new SKColor(0x10, 0x14, 0x1D) : SKColors.White;
+            canvas.Text(item.Mark ?? Initials(item.Name), x, y + (chosen ? 6 : 5), chosen ? 17 : 15, ink, FontWeight.Bold, exactColor: true);
         }
         var current = items[Index];
         var lines = canvas.Wrap(current.Name, 144, 17, 2, FontWeight.SemiBold);

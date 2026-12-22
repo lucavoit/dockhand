@@ -79,11 +79,11 @@ public sealed class MenuTests : IDisposable
     {
         var path = Path.Combine(_dir, "profile.json");
         File.WriteAllText(path, """
-            { "startPage": "main",
-              "menus": { "Work": { "show": "test", "knob": 0, "seconds": 1 }, "Slow": { "show": "test", "knob": 1, "seconds": 0 },
+            { "startPage": "main", "style": { "preset": "cartoon", "background": "#ff0000" },
+              "menus": { "Work": { "show": "test", "knob": 0, "seconds": 1 }, "Slow": { "show": "test", "knob": 1, "seconds": 0, "style": { "preset": "modern", "background": "#00ff00" } },
                          "Mine": { "knob": 0, "entries": [ { "action": "test.fail", "title": "Server" }, { "action": "test.knob", "settings": { "label": "Go" } } ] } },
               "pages": {
-              "main": { "keys": [ { "action": "test.knob" }, { "menu": "work" }, { "action": "test.knob", "menu": "Slow" }, { "menu": "Mine" }, { "menu": "Gone" } ],
+              "main": { "keys": [ { "action": "test.knob" }, { "menu": "work", "style": { "preset": "glass", "textSize": 150 } }, { "action": "test.knob", "menu": "Slow" }, { "menu": "Mine" }, { "menu": "Gone" } ],
                         "buttons": [ { "menu": "Work" } ],
                         "knobs": [ { "action": "test.knob", "menu": "Work" }, { "action": "test.knob" }, { "menu": "Work" } ] },
               "other": {} } }
@@ -212,6 +212,33 @@ public sealed class MenuTests : IDisposable
         await Task.Delay(1300);
         Assert.Empty(log.Take());
         Assert.Null(display.Picture);
+    });
+
+    /// <summary>The menu's own style, then the opening key's, then the deck's, field by field.</summary>
+    [Fact]
+    public Task Style_comes_from_the_menu_then_the_key_then_the_deck() => WithDeck(async (runtime, popups, display, log) =>
+    {
+        async Task<(SKSize Size, SKColor Edge, SKColor Corner)> Open(Control control)
+        {
+            Press(runtime, control);
+            await Wait.Until(() => display.Picture is not null);
+            var picture = display.Picture!;
+            Press(runtime, control);
+            using var bitmap = new SKBitmap((int)picture.Size.Width, (int)picture.Size.Height);
+            using (var canvas = new SKCanvas(bitmap))
+                picture.Paint(canvas, 1);
+            var zoom = picture.Size.Width / (200 + 2 * PopupPicture.Margin);
+            return (picture.Size, bitmap.GetPixel((int)(128 * zoom), (int)(28 * zoom)), bitmap.GetPixel((int)(60 * zoom), (int)(100 * zoom)));
+        }
+        var deck = await Open(Control.Button(0));
+        Assert.Equal(new SKColor(255, 0, 0), deck.Corner);
+        Assert.Equal(KeyCanvas.Ink, deck.Edge); // cartoon outline
+        var key = await Open(Control.Key(1));
+        Assert.Equal(deck.Size.Width * 1.5f, key.Size.Width);
+        Assert.NotEqual(KeyCanvas.Ink, key.Edge);
+        Assert.InRange(key.Corner.Red, 100, 254); // glass, still over the deck's red
+        var own = await Open(Control.Key(2));
+        Assert.Equal((deck.Size, new SKColor(0, 255, 0)), (own.Size, own.Corner));
     });
 
     [Fact]
@@ -459,6 +486,47 @@ public sealed class MenuTests : IDisposable
         await File.WriteAllBytesAsync(Path.Combine(output, "menus.png"), png.ToArray());
     }
 
+    /// <summary>All menus in the three looks; with DOCKHAND_SCREENSHOTS set they also go into one image.</summary>
+    [Fact]
+    public async Task Menus_draw_in_every_look()
+    {
+        var song = new MediaTrack("spotifast", "Glass Lanterns", "Nora Vale", true) { Cover = NowPlayingTests.Cover(), Position = TimeSpan.FromSeconds(80), Length = TimeSpan.FromSeconds(200) };
+        using var catalog = new ActionCatalogView();
+        var work = JsonSerializer.Deserialize<DeckMenu>(WorkMenu, ProfileJson.Options)!;
+        const float scale = 2;
+        using var sheet = SKSurface.Create(new SKImageInfo(3080, 2160));
+        using (var back = new SKPaint { Shader = SKShader.CreateLinearGradient(new SKPoint(0, 0), new SKPoint(3080, 2160), [new SKColor(0x1F, 0x5A, 0x78), new SKColor(0x3F, 0x8F, 0x86), new SKColor(0xC9, 0xA8, 0x6A)], SKShaderTileMode.Clamp) })
+            sheet.Canvas.DrawPaint(back);
+        var seen = new HashSet<string>();
+        var y = 20f;
+        foreach (var preset in new[] { KeyStyle.Modern, KeyStyle.Glass, KeyStyle.Cartoon })
+        {
+            var own = catalog.Create("Work", work);
+            own.Turn(2);
+            var dial = new TogglMenu(Toggl(5, 1).Item1) { Look = ChoiceMenu.Dial };
+            dial.Turn(1);
+            var (songs, _) = await Songs(song);
+            var x = 20f;
+            foreach (var (menu, accent) in new (PopupMenu, string)[] { (own, "#fbbf24"), (catalog.Create("Work", work with { Look = "dial" }), "#fbbf24"), (dial, "#e57cd8"), (songs, "#4ade80") })
+            {
+                var picture = new PopupPicture(menu.Size, menu.Round, 1, 0.7f, false, menu.Draw, new KeyStyle { Preset = preset }, KeyCanvas.Color(accent));
+                using var one = SKSurface.Create(new SKImageInfo((int)(picture.Size.Width * scale), (int)(picture.Size.Height * scale)));
+                picture.Paint(one.Canvas, scale);
+                using var image = one.Snapshot();
+                using var data = image.Encode(SKEncodedImageFormat.Png, 100);
+                Assert.True(seen.Add(Convert.ToBase64String(data.ToArray())));
+                sheet.Canvas.DrawImage(image, x, y);
+                x += picture.Size.Width * scale - 40;
+            }
+            y += 710;
+        }
+        if (Environment.GetEnvironmentVariable("DOCKHAND_SCREENSHOTS") is not { Length: > 0 } output)
+            return;
+        using var all = sheet.Snapshot();
+        using var png = all.Encode(SKEncodedImageFormat.Png, 100);
+        await File.WriteAllBytesAsync(Path.Combine(output, "menu-styles.png"), png.ToArray());
+    }
+
     /// <summary>Windows only: the real window opens in front without taking the focus, and closes again.</summary>
     [Fact]
     public async Task Overlay_window_shows_and_hides()
@@ -592,6 +660,19 @@ public sealed class MenuTests : IDisposable
         await Pick("MenuSeconds", 5);
         Assert.Equal(("dial", 2, 0), (Menu("Work").Look, Menu("Work").Knob, Menu("Work").Seconds));
 
+        // The menu's own look; the preview follows.
+        var before = session.Catalog.Preview("Work", Menu("Work"), session.StyleBehind("Work"));
+        var preset = window.GetLogicalDescendants().OfType<ComboBox>().Single(c => c.ItemsSource is IEnumerable<string> s && s.Contains(KeyStyle.Cartoon));
+        preset.SelectedItem = KeyStyle.Cartoon;
+        await settle();
+        Assert.Equal(KeyStyle.Cartoon, Menu("Work").Style!.Preset);
+        Assert.NotEqual(before, session.Catalog.Preview("Work", Menu("Work"), session.StyleBehind("Work")));
+        preset.SelectedIndex = 0;
+        await settle();
+        Assert.Null(Menu("Work").Style);
+        session.SetStyle(Control.Key(1), JsonSerializer.SerializeToElement(new { preset = "glass" }));
+        Assert.Equal(KeyStyle.Glass, session.StyleBehind("Work")!.Preset);
+
         // Renaming a page follows into entries.
         session.ChangeMenu("Work", m => m with { Entries = [.. m.Entries!, new Slot { Action = "deck.page", Settings = JsonSerializer.SerializeToElement(new { page = "media" }) }] });
         session.SelectPage("media");
@@ -655,6 +736,16 @@ public sealed class MenuTests : IDisposable
         Find<StackPanel>(window, "MenuEntryForm").GetLogicalAncestors().OfType<ScrollViewer>().Last().Offset = new Avalonia.Vector(0, 420);
         await settle();
         Shot(window, "editor-menu-entry.png");
+        session.ChangeMenu("Work", m => m with { Style = new KeyStyle { Preset = KeyStyle.Cartoon } });
+        session.Select(Control.Key(0));
+        session.EditMenu("Work");
+        await settle();
+        Find<Button>(window, "DeleteMenu").GetLogicalAncestors().OfType<ScrollViewer>().Last().Offset = new Avalonia.Vector(0, 5000);
+        await settle();
+        Shot(window, "editor-menu-style.png");
+        Find<Button>(window, "DeleteMenu").GetLogicalAncestors().OfType<ScrollViewer>().Last().Offset = new Avalonia.Vector(0, 250);
+        await settle();
+        Shot(window, "editor-menu-cartoon.png");
     }, height: 1000);
 
     [Fact]

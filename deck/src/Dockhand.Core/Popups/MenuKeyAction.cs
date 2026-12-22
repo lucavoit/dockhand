@@ -11,7 +11,7 @@ internal sealed class MenuKeyAction(string name, DeckMenu? menu, PopupMenuRegist
     public override void RenderPlaceholder(KeyCanvas canvas)
     {
         var icon = menu?.Icon is { Length: > 0 } own ? own : kind?.Icon ?? "list";
-        var accent = menu?.Color is { } c ? KeyCanvas.Color(c) : IconLibrary.KeyColor(menu?.Icon) ?? kind?.Color ?? Theme.Accent;
+        var accent = kind?.AccentOf(menu) ?? Theme.Accent;
         canvas.Surface(accent);
         var image = IconLibrary.Contains(icon) ? null : AnimatedImage.Load(icon)?.FrameAt(TimeSpan.Zero);
         canvas.IconAndLabel((x, y, size) =>

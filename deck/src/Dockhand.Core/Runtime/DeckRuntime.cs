@@ -465,7 +465,8 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         lock (_gate)
             _bindings.TryGetValue(input.Control, out binding);
         var wasOpen = _popups?.IsOpen == true;
-        if (_popups?.Handle(input, binding?.Slot.Menu, _profile.FindMenu(binding?.Slot.Menu)) == true)
+        if (_popups?.Handle(input, binding?.Slot.Menu, _profile.FindMenu(binding?.Slot.Menu),
+                KeyStyle.Merge(_profile.Style, binding?.Slot.Style)) == true)
         {
             if (!wasOpen && input.Kind == InputKind.Down && binding is not null)
                 Stats.Count(CurrentPage, input.Control, binding.Slot.Action);

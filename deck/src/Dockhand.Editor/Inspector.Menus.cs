@@ -17,6 +17,9 @@ internal sealed partial class Inspector
     private int _openEntry = -1;
     private string? _openEntryOf;
 
+    /// <summary>Draws the menu's preview again; null while there is none.</summary>
+    private Action? _refreshPreview;
+
     /// <summary>Without the lists: they update themselves, and a rebuild would scroll away from them.</summary>
     private string? MenuKey => _session.EditingMenu is { } name && _session.MenuOf(name) is { } m ? $"{name}|{m.Show}|{m.Look}|{m.Knob}|{m.Seconds}" : string.Join('/', _session.Menus);
 
@@ -98,6 +101,7 @@ internal sealed partial class Inspector
             card.Children.Add(Dropdown("Look", "MenuLook", kind.Looks.Select(l => (l.Id, l.Name)), menu.Look ?? kind.Looks[0].Id,
                 id => _session.ChangeMenu(name, m => m with { Look = id })));
 
+        _refreshPreview = null;
         if (menu.Show == DeckMenu.Own)
             BuildEntries(name);
         else if (kind is not null && _session.Catalog.Options(kind) is { } source)
@@ -121,6 +125,7 @@ internal sealed partial class Inspector
             {
                 string? Value(string key) => editor.Get(key)?.ToString() is { Length: > 0 } v ? v : null;
                 _session.ChangeMenu(name, m => m with { Icon = Value("icon"), Color = Value("color") }, "face");
+                _refreshPreview?.Invoke();
             }));
         var openers = _session.Document.OpenersOf(name);
         if (openers.Count == 0)
@@ -140,6 +145,15 @@ internal sealed partial class Inspector
             }
             look.Children.Add(Field("Opened by", links, null));
         }
+
+        var appearance = Section("Appearance", "Leave a field empty to use the look of the key that opens the menu, and then the deck style.");
+        var style = new SettingsEditor(_session.Catalog.MenuStyleFields, EditorSession.StyleValues(menu.Style));
+        foreach (var field in _session.Catalog.MenuStyleFields)
+            appearance.Children.Add(FieldEditor(style, field, v =>
+            {
+                _session.ChangeMenu(name, m => m with { Style = EditorSession.ToStyle(v) }, "style");
+                _refreshPreview?.Invoke();
+            }));
 
         var delete = Ui.Button("Delete menu", "ghost", "Controls that open it get their normal press back");
         delete.Foreground = Ui.Error;
@@ -167,7 +181,7 @@ internal sealed partial class Inspector
 
         void ShowPreview()
         {
-            var png = _session.MenuOf(name) is { } menu ? _session.Catalog.Preview(name, menu) : null;
+            var png = _session.MenuOf(name) is { } menu ? _session.Catalog.Preview(name, menu, _session.StyleBehind(name)) : null;
             preview.IsVisible = png is not null;
             preview.Source = png is null ? null : new Bitmap(new MemoryStream(png));
         }
@@ -227,6 +241,7 @@ internal sealed partial class Inspector
                 Show();
             });
         };
+        _refreshPreview = ShowPreview;
         Show();
         card.Children.Add(preview);
         card.Children.Add(rows);

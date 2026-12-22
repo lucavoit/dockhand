@@ -34,6 +34,8 @@ public sealed class PopupMenus : IDisposable
     private readonly HashSet<Control> _taken = []; // pressed for a menu, so the release belongs to it too
     private Control _opener, _knob;
     private long _openedAt, _closesAt, _span, _wait, _lastInput;
+    private KeyStyle? _style;
+    private SkiaSharp.SKColor _accent;
     private bool _confirmed;
     private bool _visible;
 
@@ -56,22 +58,23 @@ public sealed class PopupMenus : IDisposable
 
     /// <summary>
     /// Handles an input if it belongs to a menu. False = the control does its normal job.
-    /// <paramref name="name"/> and <paramref name="opens"/> are the menu this control opens, if any.
+    /// <paramref name="name"/> and <paramref name="opens"/> are the menu this control opens, if any,
+    /// and <paramref name="style"/> is how the control looks; the menu's own style wins over it.
     /// </summary>
-    public bool Handle(InputEvent input, string? name, DeckMenu? opens)
+    public bool Handle(InputEvent input, string? name, DeckMenu? opens, KeyStyle? style = null)
     {
         lock (_gate)
         {
             if (input.Kind == InputKind.Up)
                 return _taken.Remove(input.Control);
-            var taken = HandleLocked(input, name, opens);
+            var taken = HandleLocked(input, name, opens, style);
             if (input.Kind == InputKind.Down)
                 _ = taken ? _taken.Add(input.Control) : _taken.Remove(input.Control);
             return taken;
         }
     }
 
-    private bool HandleLocked(InputEvent input, string? name, DeckMenu? opens)
+    private bool HandleLocked(InputEvent input, string? name, DeckMenu? opens, KeyStyle? style)
     {
         if (_menu is { } menu)
         {
@@ -97,7 +100,7 @@ public sealed class PopupMenus : IDisposable
         }
         if (input.Kind != InputKind.Down || opens is null || !_display.IsAvailable || Kind(opens.Show) is not { } kind)
             return false;
-        Open(input.Control, kind, name ?? "", opens);
+        Open(input.Control, kind, name ?? "", opens, style);
         return true;
     }
 
@@ -111,8 +114,10 @@ public sealed class PopupMenus : IDisposable
         }
     }
 
-    private void Open(Control opener, PopupMenuRegistration kind, string name, DeckMenu settings)
+    private void Open(Control opener, PopupMenuRegistration kind, string name, DeckMenu settings, KeyStyle? style)
     {
+        _style = KeyStyle.Merge(style, settings.Style);
+        _accent = kind.AccentOf(settings);
         foreach (var type in Dependencies.ServiceTypes(kind.Type))
         {
             if (_supervisor.Services.FirstOrDefault(s => s.GetType() == type) is { } service)
@@ -227,7 +232,7 @@ public sealed class PopupMenus : IDisposable
                 // The display draws on its own thread.
                 lock (_gate)
                     menu.Draw(canvas);
-            }));
+            }, _style, _accent));
             if (_span == 0 && now - _lastInput > 1000)
                 _timer.Change(IdleFrameMs, IdleFrameMs); // may stay open for long: only a song's progress moves
         }

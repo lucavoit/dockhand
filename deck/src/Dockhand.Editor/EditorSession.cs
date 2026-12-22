@@ -288,6 +288,13 @@ public sealed class EditorSession : IDisposable
         Changed?.Invoke();
     }
 
+    /// <summary>What a menu's own style is merged over: the look of the first control that opens it, or the deck's.</summary>
+    public KeyStyle? StyleBehind(string menu)
+    {
+        var opener = Document.OpenersOf(menu) is [var first, ..] ? Document.Get(first.Page, first.Control) : null;
+        return KeyStyle.Merge(Document.Profile.Style, opener?.Style);
+    }
+
     public void RenameMenu(string from, string to)
     {
         Document.RenameMenu(from, to);
@@ -362,7 +369,7 @@ public sealed class EditorSession : IDisposable
     public static JsonElement? StyleValues(KeyStyle? style) =>
         style is null || style.IsEmpty ? null : JsonSerializer.SerializeToElement(style, ProfileJson.Options);
 
-    private static KeyStyle? ToStyle(JsonElement? values)
+    internal static KeyStyle? ToStyle(JsonElement? values)
     {
         if (values is not { ValueKind: JsonValueKind.Object } v)
             return null;
