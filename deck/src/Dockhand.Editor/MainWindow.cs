@@ -153,7 +153,7 @@ public sealed class MainWindow : Window
         var add = Ui.Button("+", "ghost", "Add a page");
         add.Padding = new Thickness(10, 4);
         add.Click += (_, _) => _session.AddPage();
-        var more = Ui.Button("⋯", "ghost", "Rename or delete this page");
+        var more = Ui.Button("⋯", "ghost", "Rename or delete this page, or make it the home page");
         more.Padding = new Thickness(10, 4);
         more.Flyout = PageFlyout();
         var tabs = new Border
@@ -271,11 +271,16 @@ public sealed class MainWindow : Window
         panel.Children.Add(box);
         panel.Children.Add(error);
         panel.Children.Add(row);
+        var home = Ui.Button("Make this the home page", "ghost", "Where a \"home\" button goes, and the first page shown");
+        panel.Children.Add(home);
         var flyout = new Flyout { Content = panel };
         flyout.Opened += (_, _) =>
         {
             box.Text = _session.Page;
             error.Text = "";
+            var isHome = string.Equals(_session.Page, _session.HomePage, StringComparison.OrdinalIgnoreCase);
+            home.IsEnabled = !isHome;
+            home.Content = isHome ? "This is the home page" : "Make this the home page";
             delete.IsEnabled = _session.Document.Pages.Count > 1;
             ToolTip.SetTip(delete, delete.IsEnabled ? "Delete this page and everything on it" : "The last page cannot be deleted");
             box.Focus();
@@ -294,6 +299,11 @@ public sealed class MainWindow : Window
             }
         }
         rename.Click += (_, _) => Apply();
+        home.Click += (_, _) =>
+        {
+            _session.SetHomePage();
+            flyout.Hide();
+        };
         box.KeyDown += (_, e) => { if (e.Key == Key.Enter) Apply(); };
         var armed = false;
         delete.Click += (_, _) =>
@@ -739,6 +749,17 @@ public sealed class MainWindow : Window
                 "volumeUp" => "Volume up",
                 "volumeDown" => "Volume down",
                 var k => char.ToUpperInvariant(k[0]) + k[1..],
+            };
+        }
+        if (slot.Action == "deck.page")
+        {
+            return (Setting("page") ?? "next") switch
+            {
+                "next" => "Next page",
+                "previous" => "Previous page",
+                "home" => "Home",
+                "back" => "Back",
+                var page => page,
             };
         }
         return session.Catalog.Registry.Get(slot.Action)?.DisplayName ?? slot.Action;

@@ -109,6 +109,9 @@ public interface IDeckController
 {
     string CurrentPage { get; }
     IReadOnlyList<string> Pages { get; }
+
+    /// <summary>The profile's start page, or its first page.</summary>
+    string HomePage { get; }
     void GoToPage(string page);
     void NextPage();
     void PreviousPage();

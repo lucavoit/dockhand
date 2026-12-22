@@ -10,8 +10,8 @@ public sealed record CopilotQuota(bool Unlimited, long Limit, long Used, DateTim
 
 /// <summary>
 /// GitHub Copilot premium-request quota, ported from usage-server.js. Token sources, in order:
-/// the "copilot" secret (set by <c>Dockhand copilot-login</c>), files written by other Copilot
-/// clients, then <c>gh auth token</c>. Uses the undocumented endpoint the editor extensions use.
+/// the "copilot" secret (set by <c>Dockhand copilot-login</c>), the sign-in of the old AI Usage
+/// plugin, files written by other Copilot clients, then <c>gh auth token</c>. Uses the undocumented endpoint the editor extensions use.
 /// </summary>
 public sealed class CopilotQuotaClient(HttpClient http, ISecretStore secrets)
 {
@@ -19,11 +19,21 @@ public sealed class CopilotQuotaClient(HttpClient http, ISecretStore secrets)
     public const string ClientId = "Iv1.b507a08c87ecfe98"; // public OAuth app used by Copilot editor plugins
     public static readonly string[] Hosts = ["api.github.com", "github.com"];
 
+    /// <summary>
+    /// Where the old AI Usage plugin's helper kept its token, as plain text. If it still works it is
+    /// copied to the secret store, so the file isn't needed any more.
+    /// </summary>
+    internal string LegacyTokenFile { get; init; } =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ai-usage-helper.json");
+
     public async Task<CopilotQuota> GetQuotaAsync(CancellationToken ct)
     {
         var candidates = new List<string>();
         if (secrets.Get(SecretName) is { Length: > 0 } own)
             candidates.Add(own);
+        var legacy = LegacyToken();
+        if (legacy is not null)
+            candidates.Add(legacy);
         candidates.AddRange(TokensFromFiles());
         if (await TokenFromGhAsync(ct) is { } gh)
             candidates.Add(gh);
@@ -46,10 +56,39 @@ public sealed class CopilotQuotaClient(HttpClient http, ISecretStore secrets)
             }
             var json = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
             if (ParseQuota(json) is { } quota)
+            {
+                if (token == legacy && token != secrets.Get(SecretName))
+                    Adopt(token);
                 return quota;
+            }
             lastStatus = "no quota data";
         }
         throw new InvalidOperationException($"Copilot rejected token ({lastStatus}). Run: Dockhand copilot-login");
+    }
+
+    private string? LegacyToken()
+    {
+        try
+        {
+            using var json = JsonDocument.Parse(File.ReadAllText(LegacyTokenFile));
+            return json.RootElement.TryGetProperty("copilotToken", out var t) && t.GetString() is { Length: > 0 } token ? token : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
+        {
+            return null; // the old plugin was never signed in here
+        }
+    }
+
+    private void Adopt(string token)
+    {
+        try
+        {
+            secrets.Set(SecretName, token);
+        }
+        catch (Exception ex) when (ex is NotSupportedException or System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            // Can't store it: the file keeps working.
+        }
     }
 
     internal static CopilotQuota? ParseQuota(JsonElement json)

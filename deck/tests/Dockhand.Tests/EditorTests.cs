@@ -234,6 +234,21 @@ public sealed class EditorTests : IDisposable
     }
 
     [Fact]
+    public void Home_page_can_be_chosen_and_undone()
+    {
+        using var session = OfflineSession(Profile(Sample));
+        Assert.Equal("main", session.HomePage);
+        session.SelectPage("apps");
+        session.SetHomePage();
+        Assert.Equal("apps", session.HomePage);
+        session.RenamePage("launch");
+        Assert.Equal("launch", session.HomePage);
+        session.Undo();
+        session.Undo();
+        Assert.Equal("main", session.HomePage);
+    }
+
+    [Fact]
     public void Each_control_only_offers_actions_that_work_on_it()
     {
         using var catalog = new ActionCatalogView();
