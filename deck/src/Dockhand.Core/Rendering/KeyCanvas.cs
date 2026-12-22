@@ -99,15 +99,15 @@ public sealed class KeyCanvas
         Blob(30, 26, 100, accent.WithAlpha((byte)(170 + 85 * emphasis)));
         Blob(118, 122, 96, partner.WithAlpha(150));
         using (var pane = new SKPaint { IsAntialias = true, Color = SKColors.White.WithAlpha(30) })
-            Canvas.DrawRoundRect(7, 7, Size - 14, Size - 14, 22, 22, pane);
+            Canvas.DrawRoundRect(2, 2, Size - 4, Size - 4, 18, 18, pane);
         using (var sheen = new SKPaint { IsAntialias = true })
         {
-            sheen.Shader = SKShader.CreateLinearGradient(new SKPoint(0, 7), new SKPoint(0, Center),
+            sheen.Shader = SKShader.CreateLinearGradient(new SKPoint(0, 2), new SKPoint(0, Center),
                 [SKColors.White.WithAlpha(46), SKColors.White.WithAlpha(0)], SKShaderTileMode.Clamp);
-            Canvas.DrawRoundRect(7, 7, Size - 14, Size - 14, 22, 22, sheen);
+            Canvas.DrawRoundRect(2, 2, Size - 4, Size - 4, 18, 18, sheen);
         }
         using var edge = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1.5f, Color = SKColors.White.WithAlpha(70) };
-        Canvas.DrawRoundRect(7.75f, 7.75f, Size - 15.5f, Size - 15.5f, 21, 21, edge);
+        Canvas.DrawRoundRect(2.75f, 2.75f, Size - 5.5f, Size - 5.5f, 17, 17, edge);
     }
 
     private void Blob(float x, float y, float r, SKColor color)
@@ -120,21 +120,21 @@ public sealed class KeyCanvas
     private void CartoonSurface(SKColor? accent, SKColor? background, float emphasis)
     {
         var fill = background ?? (accent is { } a ? Mix(a, SKColors.White, 0.5f - 0.3f * emphasis) : new SKColor(0xFF, 0xF1, 0xC9));
-        Canvas.Clear(Mix(fill, Ink, 0.12f));
-        // A sticker: hard ink shadow, then the face with a thick outline and a shine.
-        RoundRect(10, 12, Size - 16, Size - 16, 24, Ink);
-        RoundRect(6, 6, Size - 16, Size - 16, 24, fill);
-        using (var outline = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 5, Color = Ink })
-            Canvas.DrawRoundRect(8.5f, 8.5f, Size - 21, Size - 21, 22, 22, outline);
+        // A sticker out to the key's edges (the deck's own frame is border enough): the face with an
+        // outline and a shine, on ink that shows as a hard shadow at the bottom right.
+        Canvas.Clear(Ink);
+        RoundRect(2, 2, Size - 7, Size - 7, 18, fill);
+        using (var outline = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 4, Color = Ink })
+            Canvas.DrawRoundRect(2, 2, Size - 7, Size - 7, 18, 18, outline);
         using var shine = new SKPaint { IsAntialias = true, Color = SKColors.White.WithAlpha(170) };
         Canvas.Save();
-        Canvas.RotateDegrees(-30, 30, 26);
-        Canvas.DrawOval(30, 26, 11, 5, shine);
+        Canvas.RotateDegrees(-30, 19, 15);
+        Canvas.DrawOval(19, 15, 9, 4, shine);
         Canvas.Restore();
-        Canvas.DrawCircle(46, 20, 3, shine);
+        Canvas.DrawCircle(33, 11, 2.5f, shine);
         // Everything drawn after this lands on the sticker's face: map the 144 canvas onto it.
-        Canvas.Translate(12.4f, 12.4f);
-        Canvas.Scale(0.8f);
+        Canvas.Translate(2.1f, 2.1f);
+        Canvas.Scale(0.95f);
     }
 
     /// <summary>
@@ -391,20 +391,20 @@ public sealed class KeyCanvas
     /// <paramref name="drawIcon"/> gets the centre and size to draw at. <paramref name="top"/> is
     /// the space kept free above the icon (more when an <see cref="AccentPill"/> is shown).
     /// </summary>
-    public void IconAndLabel(Action<float, float, float> drawIcon, string label, SKColor textColor, int maxLines = 2, float top = 10)
+    public void IconAndLabel(Action<float, float, float> drawIcon, string label, SKColor textColor, int maxLines = 2, float top = 8)
     {
         if (string.IsNullOrWhiteSpace(label))
         {
-            drawIcon(Center, Center, IconSize(96, Size - 2 * top));
+            drawIcon(Center, Center, IconSize(104, Size - 2 * top));
             return;
         }
-        const float textSize = 20, bottom = 134;
-        var lineHeight = 22 * (Style?.Scale ?? 1f);
-        var lines = Wrap(label, Size - 16, textSize, maxLines, FontWeight.SemiBold);
+        const float textSize = 21, bottom = 138;
+        var lineHeight = 23 * (Style?.Scale ?? 1f);
+        var lines = Wrap(label, Size - 12, textSize, maxLines, FontWeight.SemiBold);
         var labelTop = bottom - lines.Count * lineHeight;
         var room = labelTop - 4 - top;
         if (room >= 16)
-            drawIcon(Center, top + room / 2, IconSize(60, room));
+            drawIcon(Center, top + room / 2, IconSize(74, room));
         for (var i = 0; i < lines.Count; i++)
             Text(lines[i], Center, labelTop + (i + 0.78f) * lineHeight, textSize, textColor, FontWeight.SemiBold);
     }
