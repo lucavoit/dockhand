@@ -166,6 +166,22 @@ public sealed class LiveEditorTests : IAsyncDisposable
             await Settle();
             Save("editor-key-style.png");
             window.Close();
+
+            var settings = new SettingsWindow(session);
+            settings.Show();
+            settings.Show(SettingsTab.Backup);
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            settings.CaptureRenderedFrame()?.Save(Path.Combine(output, "settings.png"));
+            settings.Close();
+
+            var popup = new PopupWindow();
+            popup.Show();
+            await Task.Delay(800);
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            popup.CaptureRenderedFrame()?.Save(Path.Combine(output, "popup.png"));
+            popup.Close();
             return true;
         }, CancellationToken.None);
 

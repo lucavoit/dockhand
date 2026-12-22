@@ -7,6 +7,11 @@ updates:
     groups:
       nuget:
         patterns: ["*"]
+    # New major versions can break the build, so those are done by hand.
+    # This only affects routine updates, not Dependabot's security updates.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:

@@ -97,12 +97,13 @@ public sealed class TogglSwitchAction(TogglService toggl) : DeckAction<TogglSett
 
         if (IconLibrary.Contains(Settings.Icon))
         {
-            g.Icon(Settings.Icon!, KeyCanvas.Center, IsStopKey ? 38 : 46, 46, accent);
+            g.Icon(Settings.Icon!, KeyCanvas.Center, IsStopKey ? 38 : 46, g.IconSize(46, 52), accent);
             g.TextBlock(name, 86, 17, Theme.Text, 2, 19, FontWeight.Bold, 124);
         }
         else if (_icon is not null)
         {
-            g.Image(_icon, 46, IsStopKey ? 12 : 20, 52, g.IconColor(accent));
+            var size = g.IconSize(52, 52);
+            g.Image(_icon, KeyCanvas.Center - size / 2, (IsStopKey ? 38 : 46) - size / 2, size, g.IconColor(accent));
             g.TextBlock(name, 86, 17, Theme.Text, 2, 19, FontWeight.Bold, 124);
         }
         else

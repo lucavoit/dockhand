@@ -39,15 +39,15 @@ public static class DeckActionsRegistration
         services.AddDeckAction<ToggleAction>("deck.toggle", "Toggle", "Deck", "Alternates between two actions.");
 
         // Info
-        services.AddDeckAction<ClockAction>("info.clock", "Clock", "Info", "Time and date.");
-        services.AddDeckAction<StatsAction>("info.stats", "PC stats", "Info", "CPU, RAM, GPU, temperature, disk or network, as a gauge or a graph.");
+        services.AddDeckAction<ClockAction>("info.clock", "Clock", "Info", "Time and date.", ActionPlacement.Screen);
+        services.AddDeckAction<StatsAction>("info.stats", "PC stats", "Info", "CPU, RAM, GPU, temperature, disk or network, as a gauge or a graph.", ActionPlacement.Screen);
         services.AddDeckAction<TimerAction>("info.timer", "Timer", "Info", "Stopwatch or countdown. Press to start or pause, double press or hold to reset.");
 
         // AI usage (replaces plugins/ai-usage and its Node helper)
         services.AddSingleton(_ => new ClaudeUsageReader());
         services.AddDeckHttpClient<CopilotQuotaClient>(CopilotQuotaClient.Hosts);
         services.AddDeckService<AiUsageService>();
-        services.AddDeckAction<AiUsageAction>("ai.usage", "AI usage", "Info", "Copilot requests or Claude Code tokens as a gauge.");
+        services.AddDeckAction<AiUsageAction>("ai.usage", "AI usage", "Info", "Copilot requests or Claude Code tokens as a gauge.", ActionPlacement.Screen);
 
         // Toggl (replaces plugins/toggl)
         services.AddDeckHttpClient<TogglApi>(TogglApi.Host);

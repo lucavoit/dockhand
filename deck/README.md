@@ -11,10 +11,9 @@ A small Windows background app that replaces the Ajazz Stream Dock software for 
 (6 display keys, 3 buttons, 3 knobs). One process, no plugin runtime, no browser engine. Design and
 reasoning: [docs/DESIGN.md](docs/DESIGN.md).
 
-> **Status: stage one scaffold, not yet run on real hardware.** The USB protocol is ported from
-> the open-source mirajazz / opendeck-akp03 drivers and covered by tests against a fake device.
-> The exact AKP03 variant (and so image size/rotation and key-up support) still has to be
-> confirmed: see [First run on the hardware](#first-run-on-the-hardware).
+> **Status: runs on a real AKP03E rev. 2** (`0300:3002`): icons and buttons confirmed on 2026-12-22.
+> The USB protocol is ported from the open-source mirajazz / opendeck-akp03 drivers. The other
+> models in the table are untested.
 
 ![The Dockhand editor](docs/images/editor.png)
 
@@ -33,12 +32,16 @@ reasoning: [docs/DESIGN.md](docs/DESIGN.md).
   the live key images: click a control, pick an action, fill in its settings. Changes are saved to
   `profile.json` and appear on the deck within a second. *Test mode* presses keys and turns knobs
   on the running deck, so you can try a page without the hardware plugged in.
+  Drag a control onto another to move it (two used ones swap). Copy, cut, paste and clear with
+  `Ctrl+C`, `Ctrl+X`, `Ctrl+V` and `Delete` or the right-click menu, also from one page to another.
+  `Ctrl+Z` and `Ctrl+Y` undo and redo any change. The gear opens the settings: screensaver and
+  sleep, on-screen deck, phone remote, backups, usage.
 - **Your own look.** Font, text colour, text size and background can be set for the whole deck
   and overridden per key, for every action, in the editor or in `profile.json`.
 - **No deck plugged in? Use it on screen.** `Ctrl+Alt+D` (changeable), or a left click on the tray
   icon while no deck is plugged in, opens a small window in the bottom right corner with the same keys, buttons and knobs; a
   click presses them. Press the hotkey again or Esc to close it.
-- **Phone remote.** Turn on *Phone remote* in the editor and open the link it shows on your phone
+- **Phone remote.** Turn on *Phone remote* in the editor's settings and open the link it shows on your phone
   (same Wi-Fi): the deck's pages and keys in the browser, no app to install. Off by default.
 - **Backups and moving to another PC.** *Export…* writes a `.dockhand` file with the profile and
   every picture it uses; *Import…* reads one back. Set a backup folder (e.g. in OneDrive) and every
@@ -135,6 +138,7 @@ file and keeps the newest `keep`; identical saves are skipped.
 | `font` | Any font family installed on the PC. Default: Segoe UI. |
 | `textColor` | `#rrggbb`. Replaces white and grey text; coloured text (gauges, warnings, accents) keeps its colour so it still means something. |
 | `textSize` | Percent of normal, 50–200. |
+| `iconSize` | Percent of normal, 50–200. Icons stop growing where they would touch the label; without a label they can nearly fill the key. |
 | `background` | `#rrggbb`. Replaces the action's background colour. |
 
 Keys with a `label`, `color` and `icon` (hotkey, text, launch, media, page, multi, Toggl) take
@@ -257,10 +261,14 @@ Decisions that shape the code, and why. New ones get added here.
 | **Scripts run as `-EncodedCommand`** | Inline PowerShell is passed base64-encoded, so quotes and newlines never break. Scripts run off the input queue, so the key shows "running" and other keys stay responsive. | Writing temp .ps1 files, or quoting on the command line. |
 | **Passwords from Credential Manager** | `system.password` types a secret saved with `Dockhand secret set`; nothing in the profile. | Passwords in profile.json. |
 | **Editor look: Fluent dark + brand amber**, styles in one file (`Ui.cs`) | Amber `#F59E0B` from the logo is the only accent (selection, toggles, primary buttons) on deep slate surfaces; pages are tabs, settings sit in cards. One palette file keeps it consistent and easy to change. | Per-control colours scattered through the code. |
+| **Knob presses are filtered** (`KnobFilter`): a second press within 100 ms, or within 40 ms of the release, and turns during and just after a press are ignored | A bouncing contact would mute and unmute, and so would a slip of the knob, because Windows unmutes on a volume step. Ignored input is written to the log. | Filtering in the volume action only, which leaves the other knob actions with the problem. |
+| **Copied keys stay inside the editor**, drag and drop uses plain pointer events | Copying a key never overwrites the text on your clipboard, and key settings never end up in another program. | The Windows clipboard and system drag and drop. |
+| **Undo keeps whole-profile snapshots** (last 100 edits, until the editor closes) | A profile is a few KB, and one mechanism covers every edit, including pages, settings and imports. Quick edits to one field count as one step. | An undo command per kind of edit, easy to forget for a new one. |
+| **Each control only offers actions that work on it** (`ActionPlacement`) | Volume needs a knob, a clock needs a screen. On a knob, actions that react to turning are listed first. | One long list for everything. |
 | **Editor is a separate process** (`Dockhand.exe edit`) | The always-running deck process never loads the UI framework, so it stays small (about 90 MB, no Avalonia). Closing or crashing the editor can't stop the deck. | Editor inside the background process. |
 | **Forms built from the settings classes** | `[Description]`, `[Choices]`, `[Color]`, `[Multiline]` on a settings property give it a form field; adding an action needs no UI code. | A hand-made form per action. |
 | **Tray icon in plain Win32** | A few API calls; no UI framework in the background process. | Avalonia or WinForms tray icon. |
-| **Named pipe for control**, current user only | The editor, tray and CLI talk to the deck without a network port anyone else can reach. | The old plugin's open `127.0.0.1` HTTP port. |
+| **Named pipe for control**, current user only | The pipe always belongs to your user account, so an administrator terminal and the normally started deck can talk to each other. The editor, tray and CLI talk to the deck without a network port anyone else can reach. | The old plugin's open `127.0.0.1` HTTP port. |
 | **`profile.json` is the single source of truth** | Hand-editable, diffable, reloaded on save; the editor just writes the same file (atomic, with a one-time `.bak` of hand-written files). | A database or hidden settings store. |
 | **Secrets in Windows Credential Manager** | Tokens never end up in the profile or the repo. | Tokens in plugin settings. |
 | **Logo as SVG outlines, small variant for 16–24 px** | Text-free files render the same everywhere; the knob's inner ring disappears at tray size, so the small mark keeps only the D and a thick pointer. | One mark scaled down. |
@@ -271,6 +279,7 @@ Decisions that shape the code, and why. New ones get added here.
 | **Backups are the same `.dockhand` files**, 10 s after a change | A synced folder (OneDrive, Dropbox) then gives an off-PC copy with no sync code in Dockhand. Unchanged saves are skipped by hash; the oldest are pruned. | Our own cloud sync. |
 | **Press counts per page and control**, reset when the action changes | A key that got a new action starts at zero, so "never pressed" means the current action. Saved about once a minute, not on every press. | Counting per action type. |
 | **Vulnerable packages fail CI** (`security.yml`: NuGet audit on every PR and weekly) | Covers direct and indirect packages of the app, editor, tests and installer at every severity, with the tool that ships in the .NET SDK. | A third-party scanning service. |
+| **Dependabot proposes minor and patch updates only** (NuGet) | Major versions change APIs (SkiaSharp 4 breaks our build), so they are done by hand when there is a reason. The vulnerability check still covers the versions in use. | Weekly PRs that can't be merged. |
 | **MSI via InstallKit, per-user, autostart from Task Scheduler** | No admin rights; Task Scheduler starts at logon without the Startup-folder delay. | Startup folder shortcut. |
 
 ## Brand
@@ -286,7 +295,6 @@ tray shows) and the full mark from 32 px up.
 
 ## Not done yet
 
-- Verified on real hardware (tomorrow): image size, rotation, key-up, keep-alive interval.
+- Confirming key releases, knob turns and waking from sleep on the real deck.
 - Audio device switching, OBS/Home Assistant integrations.
 - A QR code for the phone remote link (copy it from the editor for now).
-- Drag and drop to rearrange keys in the on-screen deck.

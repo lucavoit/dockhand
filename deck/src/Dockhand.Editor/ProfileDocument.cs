@@ -22,6 +22,7 @@ public sealed class ProfileDocument
     {
         Path = path;
         Profile = Read();
+        _current = Serialize();
     }
 
     public string Path { get; }
@@ -41,7 +42,12 @@ public sealed class ProfileDocument
             return new Profile { Pages = new(StringComparer.OrdinalIgnoreCase) { ["main"] = new Page() } };
         }
         _lastWrite = File.GetLastWriteTimeUtc(Path);
-        var profile = ProfileJson.Parse(File.ReadAllText(Path));
+        return Parse(File.ReadAllText(Path));
+    }
+
+    private static Profile Parse(string json)
+    {
+        var profile = ProfileJson.Parse(json);
         profile.Pages = new Dictionary<string, Page>(profile.Pages, StringComparer.OrdinalIgnoreCase);
         if (profile.Pages.Count == 0)
             profile.Pages["main"] = new Page();
@@ -51,15 +57,86 @@ public sealed class ProfileDocument
     /// <summary>True if someone else saved the file since we read or wrote it.</summary>
     public bool ChangedOnDisk => File.Exists(Path) && File.GetLastWriteTimeUtc(Path) != _lastWrite;
 
-    public void Reload()
+    /// <summary>Reads the file again. Edits made elsewhere can't be undone here; an import can.</summary>
+    public void Reload(bool undoable = false)
     {
         Profile = Read();
+        if (undoable)
+        {
+            Changed();
+        }
+        else
+        {
+            _undo.Clear();
+            _redo.Clear();
+            _current = Serialize();
+        }
         Dirty = false;
+    }
+
+    // ---- undo ----
+
+    private const int MaxUndo = 100;
+    private static readonly TimeSpan MergeWindow = TimeSpan.FromSeconds(1.5);
+    private readonly List<Step> _undo = [];
+    private readonly List<Step> _redo = [];
+    private string _current;
+    private string? _mergeKey;
+    private long _lastChange;
+
+    /// <summary>The whole profile before (undo) or after (redo) an edit, and the page the edit was on.</summary>
+    private sealed record Step(string Json, string? Page);
+
+    public bool CanUndo => _undo.Count > 0;
+    public bool CanRedo => _redo.Count > 0;
+
+    /// <summary>
+    /// Records an edit. Edits with the same merge key in quick succession, such as typing a
+    /// title or dragging a slider, become one undo step.
+    /// </summary>
+    private void Changed(string? mergeKey = null, string? page = null)
+    {
+        Dirty = true;
+        var now = Serialize();
+        if (now == _current)
+            return;
+        var merge = mergeKey is not null && mergeKey == _mergeKey && _undo.Count > 0
+            && System.Diagnostics.Stopwatch.GetElapsedTime(_lastChange) < MergeWindow;
+        if (!merge)
+        {
+            _undo.Add(new Step(_current, page));
+            if (_undo.Count > MaxUndo)
+                _undo.RemoveAt(0);
+        }
+        _redo.Clear();
+        _current = now;
+        _mergeKey = mergeKey;
+        _lastChange = System.Diagnostics.Stopwatch.GetTimestamp();
+    }
+
+    /// <summary>Takes the last edit back. Returns the page it was on, if it was about one.</summary>
+    public string? Undo() => Travel(_undo, _redo);
+
+    public string? Redo() => Travel(_redo, _undo);
+
+    private string? Travel(List<Step> from, List<Step> to)
+    {
+        if (from.Count == 0)
+            return null;
+        var step = from[^1];
+        from.RemoveAt(from.Count - 1);
+        to.Add(new Step(_current, step.Page));
+        Profile = Parse(step.Json);
+        _current = step.Json;
+        _mergeKey = null;
+        Dirty = true;
+        return step.Page;
     }
 
     public Slot? Get(string page, Control control) => Profile.Pages.GetValueOrDefault(page)?.Get(control);
 
-    public void Set(string page, Control control, Slot? slot)
+    /// <summary>Puts a slot on a control. See <see cref="Changed"/> for <paramref name="mergeKey"/>.</summary>
+    public void Set(string page, Control control, Slot? slot, string? mergeKey = null)
     {
         var p = Profile.Pages.GetValueOrDefault(page) ?? throw new KeyNotFoundException($"No page '{page}'");
         var list = control.Type switch
@@ -73,26 +150,26 @@ public sealed class ProfileDocument
         list[control.Index] = slot;
         while (list.Count > 0 && list[^1] is null)
             list.RemoveAt(list.Count - 1);
-        Dirty = true;
+        Changed(mergeKey, page);
     }
 
     public void SetDeckStyle(Dockhand.Core.Rendering.KeyStyle? style)
     {
         Profile.Style = style;
-        Dirty = true;
+        Changed("style");
     }
 
     public void Edit(Action<Profile> change)
     {
         change(Profile);
-        Dirty = true;
+        Changed("section");
     }
 
     public void SetScreen(ScreenSettings? screen)
     {
         Profile.Screen = screen;
         Profile.SleepAfterMinutes = 0; // moved into "screen"
-        Dirty = true;
+        Changed("screen");
     }
 
     public string AddPage(string? name = null)
@@ -101,7 +178,7 @@ public sealed class ProfileDocument
         if (Profile.Pages.ContainsKey(name))
             throw new InvalidOperationException($"A page named '{name}' already exists.");
         Profile.Pages[name] = new Page();
-        Dirty = true;
+        Changed();
         return name;
     }
 
@@ -130,7 +207,7 @@ public sealed class ProfileDocument
                 slot.Settings = JsonSerializer.SerializeToElement(obj);
             }
         }
-        Dirty = true;
+        Changed();
     }
 
     public void DeletePage(string name)
@@ -140,13 +217,13 @@ public sealed class ProfileDocument
         Profile.Pages.Remove(name);
         if (string.Equals(Profile.StartPage, name, StringComparison.OrdinalIgnoreCase))
             Profile.StartPage = null;
-        Dirty = true;
+        Changed();
     }
 
     public void SetBrightness(int value)
     {
         Profile.Brightness = Math.Clamp(value, 0, 100);
-        Dirty = true;
+        Changed("brightness");
     }
 
     private string UniqueName(string stem)

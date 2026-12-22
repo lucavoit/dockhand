@@ -27,7 +27,7 @@ public sealed class PopupWindow : Window
     private readonly StackPanel _pages = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
     private readonly UniformGrid _keys = new() { Columns = 3 };
     private readonly StackPanel _buttons = new() { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center };
-    private readonly StackPanel _knobs = new() { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly Grid _knobs = new() { ColumnDefinitions = new ColumnDefinitions("Auto,Auto"), RowDefinitions = new RowDefinitions("*,*"), Margin = new Thickness(10, 0, 0, 0) };
     private readonly TextBlock _status = new() { Foreground = Ui.Dim, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
     private readonly List<Image> _keyImages = [];
     private DeckSnapshot? _snapshot;
@@ -71,7 +71,15 @@ public sealed class PopupWindow : Window
             Child = new StackPanel
             {
                 Spacing = 10,
-                Children = { header, _keys, _buttons, _knobs },
+                Children =
+                {
+                    header,
+                    new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        Children = { new StackPanel { Spacing = 10, Children = { _keys, _buttons } }, _knobs },
+                    },
+                },
             },
         };
 
@@ -194,7 +202,17 @@ public sealed class PopupWindow : Window
             left.Click += async (_, _) => await _client.SendAsync(new DeckRequest("input", Control: "knob", Index: index, Kind: "turn", Delta: -1));
             right.Click += async (_, _) => await _client.SendAsync(new DeckRequest("input", Control: "knob", Index: index, Kind: "turn", Delta: 1));
             press.Click += async (_, _) => await PressAsync("knob", index);
-            _knobs.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Width = KeySize, Children = { left, press, right } });
+            var place = DeckLayout.Knob(i);
+            var knob = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = 2, Margin = new Thickness(4),
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                Children = { left, press, right },
+            };
+            Grid.SetRow(knob, place.Row);
+            Grid.SetColumn(knob, place.Column);
+            Grid.SetColumnSpan(knob, place.Wide ? 2 : 1);
+            _knobs.Children.Add(knob);
         }
     }
 

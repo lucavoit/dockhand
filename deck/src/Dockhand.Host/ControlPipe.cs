@@ -11,7 +11,7 @@ namespace Dockhand.Host;
 
 /// <summary>
 /// Local control endpoint for "Dockhand ctl …" and the editor. A named pipe only your user can
-/// open (PipeOptions.CurrentUserOnly); no network port. See <see cref="DeckProtocol"/>.
+/// open (<see cref="DeckPipe"/>); no network port. See <see cref="DeckProtocol"/>.
 /// </summary>
 public sealed class ControlPipe(DeckRuntime runtime, ProfileStore profiles, IHostApplicationLifetime lifetime, ILogger<ControlPipe> log) : BackgroundService
 {
@@ -22,8 +22,7 @@ public sealed class ControlPipe(DeckRuntime runtime, ProfileStore profiles, IHos
             NamedPipeServerStream? pipe = null;
             try
             {
-                pipe = new NamedPipeServerStream(DeckProtocol.PipeName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances,
-                    PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                pipe = DeckPipe.CreateServer(DeckProtocol.PipeName);
                 await pipe.WaitForConnectionAsync(stoppingToken);
                 var connected = pipe;
                 pipe = null;
@@ -135,7 +134,8 @@ public sealed class ControlPipe(DeckRuntime runtime, ProfileStore profiles, IHos
         switch (parts.FirstOrDefault()?.ToLowerInvariant())
         {
             case "status":
-                return runtime.Describe();
+                return runtime.Describe() + (OperatingSystem.IsWindows() && Environment.IsPrivilegedProcess
+                    ? "Note: running as administrator, and so is everything your keys start. Quit and start it from a normal terminal.\n" : "");
             case "page":
                 runtime.GoToPage(arg);
                 return $"Page: {runtime.CurrentPage}\n";
@@ -171,16 +171,17 @@ public sealed class ControlPipe(DeckRuntime runtime, ProfileStore profiles, IHos
 
     public static async Task<int> SendAsync(string command)
     {
-        await using var pipe = new NamedPipeClientStream(".", DeckProtocol.PipeName, PipeDirection.InOut, PipeOptions.CurrentUserOnly);
+        NamedPipeClientStream connected;
         try
         {
-            await pipe.ConnectAsync(2000);
+            connected = await DeckPipe.ConnectAsync(DeckProtocol.PipeName, 2000);
         }
         catch (TimeoutException)
         {
             Console.Error.WriteLine("Dockhand is not running.");
             return 1;
         }
+        await using var pipe = connected;
         using var reader = new StreamReader(pipe);
         await using var writer = new StreamWriter(pipe) { AutoFlush = true };
         await writer.WriteLineAsync(command);

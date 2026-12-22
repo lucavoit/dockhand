@@ -5,11 +5,17 @@ using Dockhand.Core.Configuration;
 
 namespace Dockhand.Core.Actions;
 
-/// <summary>Where an action can go. Every action works on a key, a button or a knob press; knob actions need a knob.</summary>
+/// <summary>Where an action is useful, so the editor only offers it there.</summary>
 public enum ActionPlacement
 {
+    /// <summary>Does something on a press: any key, button or knob.</summary>
     Press,
+
+    /// <summary>Needs turning: knobs only.</summary>
     Knob,
+
+    /// <summary>Only shows something: keys with a screen.</summary>
+    Screen,
 }
 
 /// <summary>An action id, its class and how the editor shows it.</summary>
@@ -22,6 +28,9 @@ public sealed record DeckActionRegistration(
     ActionPlacement Placement = ActionPlacement.Press)
 {
     public string DisplayName => Name ?? Id;
+
+    /// <summary>True if the action reacts to turning a knob.</summary>
+    public bool CanTurn { get; } = ActionType.GetMethod(nameof(DeckAction.OnTurnAsync))?.DeclaringType != typeof(DeckAction);
 }
 
 /// <summary>Lists choices for a string setting. "@pages" stands for the profile's page names, "@fonts" for installed fonts.</summary>

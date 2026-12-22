@@ -136,8 +136,8 @@ public sealed class ToggleAction : DeckAction<ToggleSettings>
             canvas.AccentPill(accent);
         if ((_on ? Settings.OnIcon : Settings.OffIcon) is { Length: > 0 } icon && IconLibrary.Contains(icon))
         {
-            canvas.Icon(icon, KeyCanvas.Center, 52, 44, _on ? accent : Theme.Dim);
-            canvas.TextBlock(Settings.Label ?? Title ?? (_on ? Settings.OnLabel : Settings.OffLabel), 108, 19, Theme.Text, 1, 21, FontWeight.SemiBold);
+            canvas.IconAndLabel((x, y, size) => canvas.Icon(icon, x, y, size, _on ? accent : Theme.Dim),
+                Settings.Label ?? Title ?? (_on ? Settings.OnLabel : Settings.OffLabel), Theme.Text, maxLines: 1, top: 20);
             return;
         }
         canvas.TextBlock(Settings.Label ?? Title ?? "Toggle", 58, 22, Theme.Text, 2, 25, FontWeight.Bold);

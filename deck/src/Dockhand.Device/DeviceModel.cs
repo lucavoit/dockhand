@@ -39,7 +39,7 @@ public static class DeviceModels
     // Sources: opendeck-akp03 (src/mappings.rs) and mirajazz 0.16. ajazz-sdk 0.2.1 lists
     // 0x3002 as "AKP03E" with 60x60 images; opendeck-akp03, which is used on real hardware,
     // treats every 0x3xxx variant as protocol v3 with 64x64 images rotated 90°.
-    // Verify against your device: the spike in README.md prints what was detected.
+    // 0x3002 confirmed on a real deck (2026-12-22): icons and buttons work. Others are untested.
     public static readonly IReadOnlyList<DeviceModel> All =
     [
         new("akp03",      "Ajazz AKP03",          0x0300, 0x1001, 2, 6, 3, 3, 60, ImageRotation.None),

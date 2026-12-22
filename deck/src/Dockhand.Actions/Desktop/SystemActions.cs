@@ -64,29 +64,13 @@ public abstract class LabelledAction<TSettings> : DeckAction<TSettings> where TS
         var builtIn = IconLibrary.Contains(Settings.Icon) ? Settings.Icon
             : string.IsNullOrEmpty(Settings.Icon) && IconLibrary.Contains(DefaultIcon) ? DefaultIcon : null;
         var image = builtIn is null ? LoadIcon() : null;
-        if (label.Length == 0 && (builtIn is not null || image is not null))
-        {
-            // Icon only: draw it large.
-            if (builtIn is not null)
-                canvas.Icon(builtIn, KeyCanvas.Center, KeyCanvas.Center, 68, accent);
-            else
-                canvas.Image(image!, 32, 32, 80, Settings.Color is null ? null : canvas.IconColor(accent));
-        }
-        else if (image is not null)
-        {
-            canvas.Image(image, 44, 22, 56, Settings.Color is null ? null : canvas.IconColor(accent));
-            canvas.TextBlock(label, 106, 19, Theme.Text, 2, 21, FontWeight.SemiBold);
-        }
-        else if ((builtIn ?? Glyph) is { } glyph)
-        {
-            var lines = canvas.Wrap(label, KeyCanvas.Size - 20, 19, 2, FontWeight.SemiBold).Count;
-            var y = lines > 1 ? 50 : 58;
-            if (builtIn is not null)
-                canvas.Icon(builtIn, KeyCanvas.Center, y, 42, accent);
-            else
-                canvas.Glyph(glyph, KeyCanvas.Center, y, 40, accent);
-            canvas.TextBlock(label, lines > 1 ? 97 : 110, 19, Theme.Text, 2, 21, FontWeight.SemiBold);
-        }
+        var tint = Settings.Color is null ? (SKColor?)null : canvas.IconColor(accent);
+        if (image is not null)
+            canvas.IconAndLabel((x, y, size) => canvas.Image(image, x - size / 2, y - size / 2, size, tint), label, Theme.Text);
+        else if (builtIn is not null)
+            canvas.IconAndLabel((x, y, size) => canvas.Icon(builtIn, x, y, size, accent), label, Theme.Text);
+        else if (Glyph is { } glyph && label.Length > 0)
+            canvas.IconAndLabel((x, y, size) => canvas.Glyph(glyph, x, y, size, accent), label, Theme.Text);
         else
         {
             var lines = canvas.Wrap(label, KeyCanvas.Size - 20, 25, 3, FontWeight.Bold).Count;
@@ -367,8 +351,7 @@ public sealed class AudioMuteAction : DeckAction<AudioMuteSettings>
         var icon = muted
             ? Settings.MutedIcon is { Length: > 0 } m ? m : mic ? "mic-off" : "volume-x"
             : Settings.OnIcon is { Length: > 0 } o ? o : mic ? "mic" : "volume-2";
-        canvas.Icon(icon, KeyCanvas.Center, 52, 44, accent);
         var label = Settings.Label ?? Title ?? (_muted is null ? "No device" : muted ? "Muted" : mic ? "Mic on" : "Sound on");
-        canvas.TextBlock(label, 108, 19, Theme.Text, 1, 21, FontWeight.SemiBold);
+        canvas.IconAndLabel((x, y, size) => canvas.Icon(icon, x, y, size, accent), label, Theme.Text, maxLines: 1, top: 20);
     }
 }

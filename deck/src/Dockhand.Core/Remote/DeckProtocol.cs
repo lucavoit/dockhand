@@ -92,14 +92,13 @@ public sealed class DeckClient(string pipeName = DeckProtocol.PipeName) : IDispo
     private async Task<bool> ConnectAsync(int timeoutMs, CancellationToken ct)
     {
         Close();
-        var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        NamedPipeClientStream pipe;
         try
         {
-            await pipe.ConnectAsync(timeoutMs, ct);
+            pipe = await DeckPipe.ConnectAsync(pipeName, timeoutMs, ct);
         }
         catch (Exception ex) when (ex is TimeoutException or IOException or UnauthorizedAccessException)
         {
-            await pipe.DisposeAsync();
             return false;
         }
         _pipe = pipe;

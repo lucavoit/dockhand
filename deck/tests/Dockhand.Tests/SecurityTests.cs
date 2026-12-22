@@ -1,5 +1,6 @@
 using System.Net;
 using Dockhand.Core;
+using Dockhand.Core.Remote;
 using Dockhand.Core.Security;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -28,6 +29,20 @@ public class SecurityTests
     private sealed class Client(HttpClient http)
     {
         public HttpClient Http { get; } = http;
+    }
+
+    [Fact]
+    public async Task Control_pipe_belongs_to_the_user_even_when_elevated()
+    {
+        var name = "dockhand-test-" + Guid.NewGuid().ToString("N");
+        await using var server = DeckPipe.CreateServer(name);
+        var accepted = server.WaitForConnectionAsync(TestContext.Current.CancellationToken);
+        await using var client = await DeckPipe.ConnectAsync(name, 5000, TestContext.Current.CancellationToken);
+        await accepted;
+        // CI runs elevated, where a pipe's default owner is the Administrators group.
+        if (OperatingSystem.IsWindows())
+            Assert.True(DeckPipe.BelongsToUser(client));
+        await using var second = DeckPipe.CreateServer(name); // more than one client at a time
     }
 
     [Fact]

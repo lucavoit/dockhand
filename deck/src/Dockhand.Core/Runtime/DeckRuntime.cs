@@ -125,7 +125,14 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
 
     private void OnConnected(DeckSession session)
     {
-        session.Connection.Input += OnInput;
+        var knobs = new KnobFilter();
+        session.Connection.Input += input =>
+        {
+            if (knobs.Accept(input, Environment.TickCount64))
+                OnInput(input);
+            else
+                _log.LogInformation("Ignored {Control} {Kind}: too close to the last press", input.Control, input.Kind);
+        };
         session.Connection.Resumed += () => Resync("resume");
         lock (_gate)
         {

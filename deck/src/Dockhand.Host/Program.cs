@@ -65,7 +65,17 @@ catch (Exception ex) when (options.Verb is not (null or "run"))
 
 static int Run(DeckPaths paths, bool noTray)
 {
-    using var single = new Mutex(initiallyOwned: true, @"Local\Dockhand", out var first);
+    Mutex? mutex = null;
+    var first = false;
+    try
+    {
+        mutex = new Mutex(initiallyOwned: true, @"Local\Dockhand", out first);
+    }
+    catch (UnauthorizedAccessException)
+    {
+        // Held by an instance running as administrator.
+    }
+    using var single = mutex;
     if (!first)
     {
         Console.Error.WriteLine("Dockhand is already running.");
@@ -119,6 +129,8 @@ static int Edit(DeckPaths paths, bool popup = false)
 /// <summary>Starts the deck in the background and returns at once (used by the installer).</summary>
 static int StartDetached()
 {
+    if (OperatingSystem.IsWindows() && Environment.IsPrivilegedProcess)
+        Console.Error.WriteLine("Warning: this is an administrator terminal, so Dockhand and everything its keys start run as administrator too.");
     var exe = Environment.ProcessPath!;
     using var _ = Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = AppContext.BaseDirectory });
     return 0;
