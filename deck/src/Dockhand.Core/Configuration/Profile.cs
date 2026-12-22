@@ -97,7 +97,7 @@ public sealed class Slot
 
     /// <summary>Identity used to decide whether a key's action must be re-created after an edit.</summary>
     internal string Fingerprint => Action + "\u0001" + Title + "\u0001" + (Settings?.GetRawText() ?? "") + "\u0001" + StyleKey(Style)
-        + "\u0001" + (Popup is { } p ? $"{p.Show}|{p.Look}|{p.Seconds}" : "");
+        + "\u0001" + KnobPopup.KeyOf(Popup);
 
     internal static string StyleKey(KeyStyle? style) =>
         style is null || style.IsEmpty ? "" : $"{style.Preset}|{style.Font}|{style.TextColor}|{style.TextSize}|{style.IconSize}|{style.Background}";
@@ -117,7 +117,17 @@ public sealed record KnobPopup
 
     /// <summary>Seconds after the last turn until the choice is taken. Before the first turn it waits twice as long.</summary>
     public int Seconds { get; init; } = DefaultSeconds;
+
+    /// <summary>What to offer, in this order, e.g. some Toggl projects; empty = everything.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<KnobPopupItem>? Items { get; init; }
+
+    /// <summary>Equal for equal settings. Record equality compares the list by reference.</summary>
+    public static string KeyOf(KnobPopup? popup) => popup is null ? "" : JsonSerializer.Serialize(popup, ProfileJson.Options);
 }
+
+/// <summary>One choice in a knob's popup. Name and colour are kept so it shows before the account has answered.</summary>
+public sealed record KnobPopupItem(string Id, string Name, string? Color = null);
 
 public static class ProfileJson
 {

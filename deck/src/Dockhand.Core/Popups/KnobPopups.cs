@@ -98,6 +98,7 @@ public sealed class KnobPopups : IDisposable
         }
         var menu = (KnobMenu)ActivatorUtilities.CreateInstance(_provider, registration.Type);
         menu.Look = popup.Look;
+        menu.Only = popup.Items ?? [];
         _afterTurn = Math.Clamp(popup.Seconds, 1, 10) * 1000L;
         _knob = knob;
         _openedAt = Environment.TickCount64;

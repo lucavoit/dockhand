@@ -36,7 +36,7 @@ public sealed class TogglMenu(TogglService toggl) : KnobMenu
     {
         get
         {
-            if (_items.Count > 0 || toggl.RecentProjects is not { Count: > 0 } projects)
+            if (_items.Count > 0 || Projects() is not { Count: > 0 } projects)
                 return _items;
             _items = [.. projects.Select(p => new Item(p))];
             _index = Math.Max(0, _items.FindIndex(i => i.Project!.Id == toggl.Running?.ProjectId));
@@ -44,6 +44,18 @@ public sealed class TogglMenu(TogglService toggl) : KnobMenu
                 _items.Add(new Item((TogglProject?)null));
             return _items;
         }
+    }
+
+    /// <summary>The projects picked in the profile, or all of them with the ones used today first.</summary>
+    private IReadOnlyList<TogglProject> Projects()
+    {
+        if (Only.Count == 0)
+            return toggl.RecentProjects;
+        var picked = Only.Where(i => long.TryParse(i.Id, out _)).Select(i => (Item: i, Id: long.Parse(i.Id))).DistinctBy(i => i.Id);
+        // Until Toggl has answered, the names from the profile do; the workspace is looked up on start.
+        return toggl.Projects.Count == 0
+            ? [.. picked.Select(i => new TogglProject(i.Id, 0, i.Item.Name, i.Item.Color, true))]
+            : [.. picked.Select(i => toggl.Projects.GetValueOrDefault(i.Id)).OfType<TogglProject>().Where(p => p.Active)];
     }
 
     public override void Turn(int delta)
@@ -61,7 +73,7 @@ public sealed class TogglMenu(TogglService toggl) : KnobMenu
             return null;
         if (_items[_index].Project is not { } project)
             return () => toggl.SwitchAsync(null, null, null);
-        return project.Id == toggl.Running?.ProjectId ? null : () => toggl.SwitchAsync(project.Id, project.WorkspaceId, null);
+        return project.Id == toggl.Running?.ProjectId ? null : () => toggl.SwitchAsync(project.Id, project.WorkspaceId is 0 ? null : project.WorkspaceId, null);
     }
 
     public override void Draw(KeyCanvas canvas)
@@ -69,7 +81,7 @@ public sealed class TogglMenu(TogglService toggl) : KnobMenu
         if (Items.Count == 0)
         {
             var y = Size.Height / 2;
-            foreach (var line in canvas.Wrap(toggl.LastError ?? "Loading projects…", Size.Width - 90, 16, 3, FontWeight.SemiBold))
+            foreach (var line in canvas.Wrap(toggl.LastError ?? (Only.Count > 0 ? "The picked projects are archived or deleted" : "Loading projects…"), Size.Width - 90, 16, 3, FontWeight.SemiBold))
             {
                 canvas.Text(line, Size.Width / 2, y, 16, Theme.Dim, FontWeight.SemiBold);
                 y += 22;

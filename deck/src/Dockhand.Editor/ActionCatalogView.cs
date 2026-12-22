@@ -59,6 +59,10 @@ public sealed class ActionCatalogView : IDisposable
     public ISettingOptions? Options(SettingField field) =>
         field.OptionsSource is { } source ? (ISettingOptions?)_provider.GetService(source) : null;
 
+    /// <summary>What a knob's popup can be limited to, or null if it can't.</summary>
+    public ISettingOptions? Options(KnobMenuRegistration menu) =>
+        menu.Options is { } source ? (ISettingOptions?)_provider.GetService(source) : null;
+
     /// <summary>A 144×144 PNG of the slot as the deck would show it before live data arrives.</summary>
     public byte[] Preview(Slot? slot, KeyStyle? deckStyle = null)
     {

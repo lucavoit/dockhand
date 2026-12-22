@@ -52,10 +52,13 @@ public static class DeckServiceCollectionExtensions
         return services;
     }
 
-    /// <summary>Makes a popup available to knobs under <paramref name="id"/>.</summary>
+    /// <summary>
+    /// Makes a popup available to knobs under <paramref name="id"/>. <paramref name="options"/> is the
+    /// <see cref="ISettingOptions"/> to pick its choices from, if they can be limited.
+    /// </summary>
     public static IServiceCollection AddKnobMenu<TMenu>(this IServiceCollection services, string id, string name, string description,
-        params KnobMenuLook[] looks) where TMenu : KnobMenu =>
-        services.AddSingleton(new KnobMenuRegistration(id, typeof(TMenu), name, description, looks));
+        Type? options = null, params KnobMenuLook[] looks) where TMenu : KnobMenu =>
+        services.AddSingleton(new KnobMenuRegistration(id, typeof(TMenu), name, description, looks) { Options = options });
 
     /// <summary>Registers a service that the host starts, health-checks and restarts.</summary>
     public static IServiceCollection AddDeckService<TService>(this IServiceCollection services)

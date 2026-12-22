@@ -199,10 +199,11 @@ public sealed class KnobPopupTests : IDisposable
     private sealed class FakeToggl : HttpMessageHandler
     {
         public List<string> Calls { get; } = [];
+        public Func<string, string> Answer { get; set; } = _ => "null";
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Calls.Add($"{request.Method} {(request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct))}".TrimEnd());
-            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("null", Encoding.UTF8, "application/json") };
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Answer(request.RequestUri!.AbsolutePath), Encoding.UTF8, "application/json") };
         }
     }
 
@@ -257,6 +258,29 @@ public sealed class KnobPopupTests : IDisposable
         Assert.NotNull(menu.Choose(pressed: true));
         menu.Turn(-1);
         Assert.NotEqual("Stop timer", menu.Selected);
+    }
+
+    [Fact]
+    public async Task Toggl_shows_only_the_picked_projects_in_their_order()
+    {
+        KnobPopupItem[] picked = [new("5", "Old name"), new("404", "Deleted"), new("1", "Web Shop"), new("5", "Twice")];
+        var (toggl, _) = Toggl(6);
+        var menu = new TogglMenu(toggl) { Only = picked };
+        Assert.Equal("Meetings", menu.Selected); // Toggl's current name
+        menu.Turn(1);
+        Assert.Equal("Web Shop", menu.Selected);
+        menu.Turn(1);
+        Assert.Equal("Meetings", menu.Selected);
+
+        // Before Toggl has answered, the saved names work, and starting looks up the workspace.
+        var (early, fake) = Toggl(0);
+        fake.Answer = r => r.EndsWith("/me") ? """{"default_workspace_id":9}""" : "null";
+        menu = new TogglMenu(early) { Only = picked };
+        Assert.Equal("Old name", menu.Selected);
+        await menu.Choose(pressed: true)!();
+        Assert.Contains(fake.Calls, c => c.StartsWith("POST") && c.Contains("\"project_id\":5") && c.Contains("\"workspace_id\":9"));
+
+        Assert.Null(new TogglMenu(toggl) { Only = [new("404", "Deleted")] }.Selected);
     }
 
     [Theory]
@@ -450,6 +474,81 @@ public sealed class KnobPopupTests : IDisposable
             await Settle();
             Assert.Equal("media", Popup(2)!.Show);
             Assert.Null(Find("KnobPopupLook"));
+            window.Close();
+            return true; // makes this Dispatch<T>, which waits for the async body
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Editor_picks_and_orders_projects()
+    {
+        var path = Path.Combine(_dir, "profile.json");
+        File.WriteAllText(path, """{ "startPage": "main", "pages": { "main": { "knobs": [ { "action": "media.volume", "popup": { "show": "toggl", "items": [ { "id": "3", "name": "Infrastructure", "color": "#9e5bd9" } ] } } ] } } }""");
+        await HeadlessApp.Session.Dispatch(async () =>
+        {
+            var fake = new FakeToggl
+            {
+                Answer = _ => JsonSerializer.Serialize(Enumerable.Range(0, 6).Select(i => new TogglProject(i + 1, 9, Names[i], Colors[i], true))),
+            };
+            var secrets = new MemorySecretStore();
+            secrets.Set(TogglApi.SecretName, "x");
+            var catalog = new ActionCatalogView(s => s.AddHttpClient<TogglApi>().ConfigurePrimaryHttpMessageHandler(() => fake), secrets);
+            using var session = new EditorSession(new DeckPaths(path, Path.Combine(_dir, "data")), catalog,
+                new Dockhand.Core.Remote.DeckClient("dockhand-test-" + Guid.NewGuid().ToString("N")));
+            var window = new MainWindow(session) { Width = 1180, Height = 1080 };
+            window.Show();
+            async Task Settle()
+            {
+                for (var i = 0; i < 6; i++)
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    await Task.Delay(20);
+                }
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                Dispatcher.UIThread.RunJobs();
+            }
+            T Find<T>(string name) where T : Avalonia.Controls.Control => window.GetLogicalDescendants().OfType<T>().Single(c => c.Name == name);
+            string[] Picked() => [.. (session.SlotOf(Control.Knob(0))!.Popup!.Items ?? []).Select(i => i.Name)];
+            async Task Add(string name)
+            {
+                var add = Find<ComboBox>("KnobPopupAdd");
+                add.SelectedItem = ((IEnumerable<SettingOption>)add.ItemsSource!).Single(o => o.Name == name);
+                await Settle();
+            }
+            async Task Click(int row, int button)
+            {
+                var line = (Panel)Find<StackPanel>("KnobPopupItems").Children[row];
+                line.Children.OfType<Button>().ElementAt(button).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                await Settle();
+            }
+
+            session.Select(Control.Knob(0));
+            await Settle();
+            Assert.False(session.Document.Dirty);
+            Assert.DoesNotContain((IEnumerable<SettingOption>)Find<ComboBox>("KnobPopupAdd").ItemsSource!, o => o.Name == "Infrastructure");
+            await Add("Web Shop");
+            await Add("Meetings");
+            Assert.Equal(["Infrastructure", "Web Shop", "Meetings"], Picked());
+            await Click(2, 0);
+            Assert.Equal(["Infrastructure", "Meetings", "Web Shop"], Picked());
+            await Click(0, 1);
+            Assert.Equal(["Meetings", "Infrastructure", "Web Shop"], Picked());
+            if (Environment.GetEnvironmentVariable("DOCKHAND_SCREENSHOTS") is { Length: > 0 } output)
+                window.CaptureRenderedFrame()!.Save(Path.Combine(output, "editor-knob-projects.png"));
+
+            // Changing the look keeps the list.
+            Find<ComboBox>("KnobPopupLook").SelectedIndex = 1;
+            await Settle();
+            Assert.Equal(["Meetings", "Infrastructure", "Web Shop"], Picked());
+            await Click(0, 2);
+            await Click(0, 2);
+            await Click(0, 2);
+            Assert.Null(session.SlotOf(Control.Knob(0))!.Popup!.Items); // empty = all
+            session.Undo();
+            await Settle();
+            Assert.Equal(["Web Shop"], Picked());
+            Assert.Single(Find<StackPanel>("KnobPopupItems").Children);
+            Assert.Single(fake.Calls);
             window.Close();
             return true; // makes this Dispatch<T>, which waits for the async body
         }, CancellationToken.None);

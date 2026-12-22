@@ -230,7 +230,7 @@ public sealed class EditorSession : IDisposable
     public void SetPopup(Control control, KnobPopup? popup)
     {
         var slot = SlotOf(control);
-        if (slot?.Popup == popup)
+        if (KnobPopup.KeyOf(slot?.Popup) == KnobPopup.KeyOf(popup))
             return;
         slot = slot is null ? new Slot() : Clone(slot);
         slot.Popup = popup;

@@ -13,6 +13,9 @@ public abstract class KnobMenu
     /// <summary>The look picked in the profile, or null for the first one.</summary>
     public string? Look { get; internal set; }
 
+    /// <summary>What the profile limits the menu to, in this order; empty = everything.</summary>
+    public IReadOnlyList<Configuration.KnobPopupItem> Only { get; internal set; } = [];
+
     /// <summary>Size of the panel in logical pixels.</summary>
     public abstract SKSize Size { get; }
 
@@ -33,7 +36,11 @@ public abstract class KnobMenu
 }
 
 /// <summary>A menu a knob can open, by the id used in profile.json.</summary>
-public sealed record KnobMenuRegistration(string Id, Type Type, string Name, string Description, IReadOnlyList<KnobMenuLook> Looks);
+public sealed record KnobMenuRegistration(string Id, Type Type, string Name, string Description, IReadOnlyList<KnobMenuLook> Looks)
+{
+    /// <summary>An <see cref="Actions.ISettingOptions"/> with everything the menu can offer, if the list can be picked in the editor.</summary>
+    public Type? Options { get; init; }
+}
 
 /// <summary>One way to draw a menu.</summary>
 public sealed record KnobMenuLook(string Id, string Name);

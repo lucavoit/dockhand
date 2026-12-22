@@ -64,6 +64,7 @@ public static class DeckActionsRegistration
 
         // What a knob can open on the screen when pressed
         services.AddKnobMenu<TogglMenu>("toggl", "Toggl projects", "Turn to a project; press again or wait to start it.",
+            typeof(TogglProjectOptions),
             new KnobMenuLook(TogglMenu.List, "List"), new KnobMenuLook(TogglMenu.Dial, "Dial"));
         services.AddKnobMenu<SongMenu>("media", "Songs", "Shows what is playing. Turn right for the next song, left for the previous one.");
 

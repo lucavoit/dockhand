@@ -25,7 +25,10 @@ internal sealed class Inspector : FormPanel
     {
     }
 
-    private string SelectionKey => $"{_session.EditingDeckStyle}|{_session.Page}|{_session.Selected}|{_session.SelectedSlot?.Action}|{_session.SelectedSlot?.Popup}|{_session.Document.Pages.Count}|{_session.Live}|{_session.Revision}";
+    private string SelectionKey => $"{_session.EditingDeckStyle}|{_session.Page}|{_session.Selected}|{_session.SelectedSlot?.Action}|{PopupKey}|{_session.Document.Pages.Count}|{_session.Live}|{_session.Revision}";
+
+    /// <summary>Without the picked items: their list updates itself, and a rebuild would scroll away from it.</summary>
+    private string? PopupKey => _session.SelectedSlot?.Popup is { } p ? $"{p.Show}/{p.Look}/{p.Seconds}" : null;
 
     public void RebuildIfSelectionChanged()
     {
@@ -182,6 +185,7 @@ internal sealed class Inspector : FormPanel
             ?? (popup is null ? "A press can open a small popup on your screen instead. Turning keeps its normal job until it is open." : null)));
         if (popup is null || menu is null)
             return;
+        KnobPopup Now() => _session.SlotOf(control)?.Popup ?? popup;
 
         if (menu.Looks.Count > 1)
         {
@@ -195,10 +199,14 @@ internal sealed class Inspector : FormPanel
             look.SelectionChanged += (_, _) =>
             {
                 if (!_building && look.SelectedIndex >= 0)
-                    _session.SetPopup(control, popup with { Look = menu.Looks[look.SelectedIndex].Id });
+                    _session.SetPopup(control, Now() with { Look = menu.Looks[look.SelectedIndex].Id });
             };
             card.Children.Add(Field("Look", look, null));
         }
+        if (_session.Catalog.Options(menu) is { } source)
+            card.Children.Add(Field("Show only", PopupItems(source, () => Now().Items ?? [],
+                items => _session.SetPopup(control, Now() with { Items = items.Count == 0 ? null : items })),
+                "In this order. Leave it empty to show all, the ones used today first."));
         var choices = Enumerable.Range(1, 5).Append(popup.Seconds).Distinct().Order().ToList();
         var seconds = new ComboBox
         {
@@ -210,9 +218,80 @@ internal sealed class Inspector : FormPanel
         seconds.SelectionChanged += (_, _) =>
         {
             if (!_building && seconds.SelectedIndex >= 0)
-                _session.SetPopup(control, popup with { Seconds = choices[seconds.SelectedIndex] });
+                _session.SetPopup(control, Now() with { Seconds = choices[seconds.SelectedIndex] });
         };
         card.Children.Add(Field("Closes after", seconds, "Counted from the last turn. Before the first turn it waits twice as long."));
+    }
+
+    /// <summary>The picked choices with buttons to move and remove them, and a dropdown to add more.</summary>
+    private StackPanel PopupItems(ISettingOptions source, Func<IReadOnlyList<KnobPopupItem>> get, Action<IReadOnlyList<KnobPopupItem>> set)
+    {
+        var rows = new StackPanel { Spacing = 4, Name = "KnobPopupItems" };
+        var add = new ComboBox
+        {
+            Name = "KnobPopupAdd",
+            PlaceholderText = "Add\u2026",
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            ItemTemplate = new FuncDataTemplate<SettingOption>((option, _) => OptionView(option)),
+        };
+        IReadOnlyList<SettingOption> all = [];
+        var filling = false;
+        string Id(SettingOption option) => option.Values.GetValueOrDefault(source.Keys[0])?.ToString() ?? "";
+
+        void Change(Action<List<KnobPopupItem>> edit)
+        {
+            var items = get().ToList();
+            edit(items);
+            set(items);
+            Show();
+        }
+        void Show()
+        {
+            var items = get();
+            rows.Children.Clear();
+            for (var i = 0; i < items.Count; i++)
+            {
+                var (index, item) = (i, items[i]);
+                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto,Auto") };
+                // The account's current name and colour win over the saved ones.
+                var known = all.FirstOrDefault(o => Id(o) == item.Id);
+                var name = OptionView(known ?? new SettingOption(item.Name, item.Color, new Dictionary<string, System.Text.Json.Nodes.JsonNode?> { [source.Keys[0]] = item.Id }));
+                name.VerticalAlignment = VerticalAlignment.Center;
+                name.ClipToBounds = true;
+                row.Children.Add(name);
+                void Tool(int column, string text, string tip, bool enabled, Action<List<KnobPopupItem>> edit)
+                {
+                    var button = Ui.Button(text, "ghost", tip);
+                    button.IsEnabled = enabled;
+                    button.Opacity = enabled ? 1 : 0; // keeps its place, so the others stay in line
+                    button.Padding = new Thickness(9, 4);
+                    button.Click += (_, _) => Change(edit);
+                    Grid.SetColumn(button, column);
+                    row.Children.Add(button);
+                }
+                Tool(1, "\u2191", "Move up", index > 0, l => (l[index - 1], l[index]) = (l[index], l[index - 1]));
+                Tool(2, "\u2193", "Move down", index < items.Count - 1, l => (l[index + 1], l[index]) = (l[index], l[index + 1]));
+                Tool(3, "\u2715", "Remove", true, l => l.RemoveAt(index));
+                rows.Children.Add(row);
+            }
+            rows.IsVisible = items.Count > 0;
+            filling = true;
+            add.ItemsSource = all.Where(o => items.All(i => i.Id != Id(o))).ToList();
+            add.SelectedItem = null;
+            filling = false;
+        }
+
+        add.SelectionChanged += (_, _) =>
+        {
+            if (_building || filling || add.SelectedItem is not SettingOption option)
+                return;
+            // Not from inside the selection event: it replaces the list that is being used.
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => Change(l => l.Add(new KnobPopupItem(Id(option), option.Name, option.Color))));
+        };
+        Show();
+        var account = AccountChoices(source, add, options => { all = options; Show(); });
+        account.Children.Insert(0, rows);
+        return account;
     }
 
     private void BuildDeckStyle()

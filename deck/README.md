@@ -140,7 +140,8 @@ menu next to the page tabs, *Show while in front*.
 A knob's press can open a small popup on the PC's screen: `{ "action": "media.volume", "popup": { "show": "toggl", "look": "dial", "seconds": 2 } }`.
 Turn to choose, then press again or wait `seconds` after the last turn. Without a turn the popup just
 closes. `show` is `toggl` (projects, `look`: `list` or `dial`) or `media` (turn right for the next
-song, left for the previous one). Until the popup is open, turning does the action's normal job; the
+song, left for the previous one). `items` limits the projects and sets their order:
+`"items": [ { "id": "123", "name": "Website" } ]`; without it all are shown, the ones used today first. Until the popup is open, turning does the action's normal job; the
 popup replaces only its press. In the editor: *When pressed* on a knob.
 
 `style` sets how keys look; a key's own `style` wins over the deck-wide one, field by field.
