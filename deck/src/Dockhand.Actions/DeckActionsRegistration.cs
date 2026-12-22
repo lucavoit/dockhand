@@ -52,6 +52,7 @@ public static class DeckActionsRegistration
         // Toggl (replaces plugins/toggl)
         services.AddDeckHttpClient<TogglApi>(TogglApi.Host);
         services.AddDeckService<TogglService>();
+        services.AddSingleton<TogglProjectOptions>();
         services.AddDeckAction<TogglSwitchAction>("toggl.switch", "Toggl project", "Toggl", "Stop the running entry and start this project.");
         services.AddDeckAction<TogglTimerAction>("toggl.timer", "Toggl timer", "Toggl", "The running timer, live. Press stops it or resumes the last one.");
         services.AddDeckAction<TogglKnobAction>("toggl.knob", "Toggl project picker", "Toggl", "Turn to pick a project (shown on the Toggl timer key), press to start it.", ActionPlacement.Knob);

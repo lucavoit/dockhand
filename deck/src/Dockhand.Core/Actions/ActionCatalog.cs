@@ -56,7 +56,7 @@ public sealed class IconAttribute : Attribute;
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class MultilineAttribute : Attribute;
 
-public enum SettingKind { Text, Multiline, Number, Integer, Toggle, Color, Choice, List, Json, Icon }
+public enum SettingKind { Text, Multiline, Number, Integer, Toggle, Color, Choice, List, Json, Icon, Options }
 
 /// <summary>One field of an action's settings, as the editor shows it.</summary>
 public sealed record SettingField(
@@ -65,7 +65,8 @@ public sealed record SettingField(
     SettingKind Kind,
     string? Description,
     IReadOnlyList<string> Choices,
-    JsonElement? Default);
+    JsonElement? Default,
+    Type? OptionsSource = null);
 
 /// <summary>Reads the settings class of an action into fields, so the editor needs no per-action code.</summary>
 public static class SettingsSchema
@@ -99,17 +100,18 @@ public static class SettingsSchema
         {
             foreach (var p in type.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
             {
-                if (!p.CanRead || !p.CanWrite)
+                if (!p.CanRead || !p.CanWrite || p.GetCustomAttribute<HiddenSettingAttribute>() is not null)
                     continue;
                 var key = ProfileJson.Options.PropertyNamingPolicy?.ConvertName(p.Name) ?? p.Name;
                 JsonElement? def = defaultJson.TryGetProperty(key, out var d) && d.ValueKind != JsonValueKind.Null ? d.Clone() : null;
                 fields.Add(new SettingField(
                     key,
-                    Humanize(p.Name),
+                    p.GetCustomAttribute<DisplayNameAttribute>()?.DisplayName ?? Humanize(p.Name),
                     KindOf(p),
                     p.GetCustomAttribute<DescriptionAttribute>()?.Description,
                     p.GetCustomAttribute<ChoicesAttribute>()?.Values ?? [],
-                    def));
+                    def,
+                    p.GetCustomAttribute<OptionsFromAttribute>()?.Source));
             }
         }
         return fields;
@@ -120,6 +122,8 @@ public static class SettingsSchema
         var type = Nullable.GetUnderlyingType(p.PropertyType) ?? p.PropertyType;
         if (p.GetCustomAttribute<ChoicesAttribute>() is not null)
             return SettingKind.Choice;
+        if (p.GetCustomAttribute<OptionsFromAttribute>() is not null)
+            return SettingKind.Options;
         if (type == typeof(string))
         {
             if (p.GetCustomAttribute<ColorAttribute>() is not null)
