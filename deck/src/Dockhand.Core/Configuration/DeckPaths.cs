@@ -17,6 +17,12 @@ public sealed class DeckPaths
     public string LogsDirectory => Path.Combine(DataDirectory, "logs");
     public string StatsPath => Path.Combine(DataDirectory, "stats.json");
 
+    /// <summary>Dockhand Connect: allowed apps (tokens as hashes) and what each app offers.</summary>
+    public string ConnectDirectory => Path.Combine(DataDirectory, "connect");
+
+    /// <summary>One file per connected app with its actions; the editor reads these.</summary>
+    public string ConnectAppsDirectory => Path.Combine(ConnectDirectory, "apps");
+
     /// <summary>Images and scripts that came with an imported profile.</summary>
     public string AssetsDirectory => Path.Combine(ConfigDirectory, "assets");
 }

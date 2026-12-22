@@ -25,7 +25,7 @@ public sealed class EditorApp : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             desktop.MainWindow = PopupMode
                 ? new PopupWindow(closeAfterPress: PopupWindow.ReadSettings(Paths).CloseAfterPress)
-                : new MainWindow(new EditorSession(Paths, new ActionCatalogView(secrets: Dockhand.Core.Security.SecretStore.CreateDefault())));
+                : new MainWindow(new EditorSession(Paths, new ActionCatalogView(secrets: Dockhand.Core.Security.SecretStore.CreateDefault(), connectDirectory: Paths.ConnectAppsDirectory)));
         base.OnFrameworkInitializationCompleted();
     }
 

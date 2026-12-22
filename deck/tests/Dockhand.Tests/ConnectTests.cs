@@ -1,0 +1,380 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Dockhand.Core;
+using Dockhand.Core.Actions;
+using Dockhand.Core.Configuration;
+using Dockhand.Core.Connect;
+using Dockhand.Core.Runtime;
+using Dockhand.Device;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Dockhand.Tests;
+
+/// <summary>Dockhand Connect: schema checks, the HTTP interface, approval, events and the editor's view.</summary>
+public sealed class ConnectTests : IAsyncDisposable
+{
+    private static readonly DeviceModel Model = DeviceModels.Find(0x0300, 0x1003)!;
+
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "deck-connect-" + Guid.NewGuid().ToString("N"));
+    private readonly FakeDeviceSource _device = new(Model);
+    private readonly FakeApproval _approval = new();
+    private IHost? _host;
+
+    private sealed class FakeApproval : IConnectApproval
+    {
+        public bool Answer { get; set; } = true;
+        public List<ConnectApprovalRequest> Asked { get; } = [];
+
+        public Task<bool> AskAsync(ConnectApprovalRequest request, CancellationToken ct)
+        {
+            Asked.Add(request);
+            return Task.FromResult(Answer);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_host is not null)
+        {
+            await _host.StopAsync();
+            _host.Dispose();
+        }
+        try { Directory.Delete(_root, recursive: true); } catch (IOException) { }
+    }
+
+    private async Task<IHost> StartAsync(string profileJson, int? port = null)
+    {
+        Directory.CreateDirectory(_root);
+        var profilePath = Path.Combine(_root, "profile.json");
+        File.WriteAllText(profilePath, profileJson);
+        var builder = Microsoft.Extensions.Hosting.Host.CreateApplicationBuilder();
+        builder.Logging.ClearProviders();
+        builder.Services.AddSingleton<IConnectApproval>(_approval);
+        builder.Services.AddDeckRuntime(new DeckPaths(profilePath, Path.Combine(_root, "data")), _device);
+        if (port is not null)
+            builder.Services.AddHostedService<ConnectServer>();
+        _host = builder.Build();
+        await _host.StartAsync();
+        return _host;
+    }
+
+    private static ConnectServer Server(IHost host) =>
+        new(host.Services.GetRequiredService<ConnectHub>(), host.Services.GetRequiredService<ProfileStore>(), NullLogger<ConnectServer>.Instance);
+
+    private static ConnectServer.Request Req(string method, string path, string body = "", string? token = null, string host = "127.0.0.1:8766", bool origin = false)
+    {
+        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Host"] = host };
+        if (token is not null)
+            headers["Authorization"] = "Bearer " + token;
+        if (origin)
+            headers["Origin"] = "http://evil.example";
+        return new ConnectServer.Request(method, path, headers, body);
+    }
+
+    private static JsonNode Body((int Status, byte[] Body) r) => JsonNode.Parse(r.Body)!;
+
+    private const string Actions = """
+        { "actions": [ {
+            "id": "start", "name": "Start build", "icon": "play", "live": true,
+            "options": [
+              { "key": "project", "label": "Project", "type": "choice", "required": true,
+                "choices": [ {"value":"web","label":"Website"}, {"value":"api"} ], "default": "web" },
+              { "key": "timeout", "label": "Timeout", "type": "integer", "min": 1, "max": 100, "default": 30 },
+              { "key": "clean", "label": "Clean", "type": "toggle" },
+              { "key": "accent", "label": "Accent", "type": "color" }
+            ] } ] }
+        """;
+
+    private const string Empty = """{ "pages": { "main": { "keys": [] } } }""";
+
+    // ---- schema ---------------------------------------------------------------------
+
+    [Fact]
+    public void Options_are_fitted_to_the_schema()
+    {
+        var def = JsonSerializer.Deserialize<List<ConnectActionDef>>(JsonNode.Parse(Actions)!["actions"]!.ToJsonString(), ConnectJson.Options)!;
+        ConnectValidator.CheckActions(def);
+        var saved = JsonDocument.Parse("""{ "project": "nope", "timeout": 5000, "clean": "yes", "accent": "#ff0000", "other": 1 }""").RootElement;
+        var fitted = ConnectValidator.Normalize(def[0], saved);
+        Assert.Equal("web", fitted["project"]!.GetValue<string>());   // not a listed choice: default
+        Assert.Equal(100, fitted["timeout"]!.GetValue<long>());       // clamped
+        Assert.False(fitted.ContainsKey("clean"));                    // wrong type, no default: left out
+        Assert.Equal("#ff0000", fitted["accent"]!.GetValue<string>());
+        Assert.False(fitted.ContainsKey("other"));                    // unknown keys never reach the app
+
+        var none = ConnectValidator.Normalize(def[0], null);
+        Assert.Equal(30, none["timeout"]!.GetValue<long>());
+    }
+
+    [Theory]
+    [InlineData("""{"actions":[{"id":"Bad Id","name":"x"}]}""")]
+    [InlineData("""{"actions":[{"id":"a","name":"x"},{"id":"a","name":"y"}]}""")]
+    [InlineData("""{"actions":[{"id":"a","name":""}]}""")]
+    [InlineData("""{"actions":[{"id":"a","name":"x","placement":"sideways"}]}""")]
+    [InlineData("""{"actions":[{"id":"a","name":"x","options":[{"key":"k","type":"weird"}]}]}""")]
+    [InlineData("""{"actions":[{"id":"a","name":"x","options":[{"key":"k","type":"choice"}]}]}""")]
+    [InlineData("""{"actions":[{"id":"a","name":"x","options":[{"key":"k","type":"integer","default":"text"}]}]}""")]
+    [InlineData("""{"actions":[{"id":"a","name":"x","options":[{"key":"k","type":"text"},{"key":"K","type":"text"}]}]}""")]
+    public void Bad_action_lists_are_refused(string json)
+    {
+        var actions = JsonSerializer.Deserialize<ActionsBox>(json, ConnectJson.Options)!.Actions!;
+        Assert.Throws<ConnectException>(() => ConnectValidator.CheckActions(actions));
+    }
+
+    private sealed class ActionsBox
+    {
+        public List<ConnectActionDef>? Actions { get; set; }
+    }
+
+    [Fact]
+    public void State_merges_and_cleans_what_apps_send()
+    {
+        var first = ConnectValidator.MergeState(null, JsonDocument.Parse("""{"title":"Build","value":"68%","progress":2,"color":"#34d399"}""").RootElement);
+        Assert.Equal(1, first.Progress);
+        var second = ConnectValidator.MergeState(first, JsonDocument.Parse("""{"value":null,"badge":"3"}""").RootElement);
+        Assert.Equal("Build", second.Title);
+        Assert.Null(second.Value);
+        Assert.Equal("3", second.Badge);
+        Assert.Throws<ConnectException>(() => ConnectValidator.MergeState(null, JsonDocument.Parse("""{"color":"red"}""").RootElement));
+        Assert.Throws<ConnectException>(() => ConnectValidator.MergeState(null, JsonDocument.Parse("""{"progress":"half"}""").RootElement));
+    }
+
+    [Theory]
+    [InlineData(@"""C:\Program Files\My Tool\tool.exe"" --background", @"C:\Program Files\My Tool\tool.exe", "--background")]
+    [InlineData("tool.exe --a --b", "tool.exe", "--a --b")]
+    [InlineData("tool.exe", "tool.exe", "")]
+    public void Launch_commands_are_split_into_program_and_arguments(string command, string file, string args) =>
+        Assert.Equal((file, args), ConnectHub.SplitCommand(command));
+
+    // ---- the HTTP interface ------------------------------------------------------------
+
+    [Fact]
+    public async Task An_app_registers_declares_actions_and_pushes_state()
+    {
+        var host = await StartAsync(Empty);
+        var server = Server(host);
+        var hub = host.Services.GetRequiredService<ConnectHub>();
+
+        // no token, no entry
+        Assert.Equal(401, (await server.HandleAsync(Req("PUT", "/v1/apps/demo/actions", Actions), 8766, default)).Status);
+
+        var registered = await server.HandleAsync(Req("POST", "/v1/apps", """{"app":"demo","name":"Demo","callback":"http://127.0.0.1:5123/hook"}"""), 8766, default);
+        Assert.Equal(200, registered.Status);
+        var token = Body(registered)["token"]!.GetValue<string>();
+        Assert.Single(_approval.Asked);
+        Assert.Equal("Demo", _approval.Asked[0].Name);
+
+        Assert.Equal(401, (await server.HandleAsync(Req("PUT", "/v1/apps/demo/actions", Actions, "wrong"), 8766, default)).Status);
+        Assert.Equal(401, (await server.HandleAsync(Req("PUT", "/v1/apps/other/actions", Actions, token), 8766, default)).Status); // a token opens only its own app
+
+        var put = await server.HandleAsync(Req("PUT", "/v1/apps/demo/actions", Actions, token), 8766, default);
+        Assert.Equal(200, put.Status);
+        var reg = hub.Actions.Single();
+        Assert.Equal("app.demo.start", reg.Id);
+        Assert.Equal("Demo", reg.Group);
+        Assert.Equal(4, reg.Fields!.Count);
+        Assert.Equal(SettingKind.Choice, reg.Fields[0].Kind);
+        Assert.Equal(["web", "api"], reg.Fields[0].Choices);
+
+        var bad = await server.HandleAsync(Req("PUT", "/v1/apps/demo/actions", """{"actions":[{"id":"x y","name":"x"}]}""", token), 8766, default);
+        Assert.Equal(400, bad.Status);
+        Assert.Equal("invalid", Body(bad)["error"]!["code"]!.GetValue<string>());
+        Assert.Single(hub.Actions); // the refused list changed nothing
+
+        Assert.Equal(200, (await server.HandleAsync(Req("PUT", "/v1/apps/demo/instances/main%3Akey0/state", """{"value":"68%","progress":0.68}""", token), 8766, default)).Status);
+        Assert.Equal("68%", hub.StateOf("demo", "main:key0")!.Value);
+        Assert.Equal(200, (await server.HandleAsync(Req("PUT", "/v1/apps/demo/state", """{"title":"All"}""", token), 8766, default)).Status);
+        Assert.Equal("All", hub.StateOf("demo", "main:key0")!.Title);
+    }
+
+    [Fact]
+    public async Task Browsers_and_foreign_hosts_are_kept_out()
+    {
+        var host = await StartAsync(Empty);
+        var server = Server(host);
+        Assert.Equal(403, (await server.HandleAsync(Req("GET", "/v1", origin: true), 8766, default)).Status);
+        Assert.Equal(403, (await server.HandleAsync(Req("GET", "/v1", host: "evil.example:8766"), 8766, default)).Status);
+        Assert.Equal(200, (await server.HandleAsync(Req("GET", "/v1", host: "localhost:8766"), 8766, default)).Status);
+        Assert.Equal(400, (await server.HandleAsync(Req("POST", "/v1/apps", """{"app":"demo","callback":"http://example.com/x"}"""), 8766, default)).Status);
+        Assert.Equal(400, (await server.HandleAsync(Req("POST", "/v1/apps", """{"app":"Not Valid"}"""), 8766, default)).Status);
+        Assert.Empty(_approval.Asked); // nothing invalid ever reaches the person
+    }
+
+    [Fact]
+    public async Task A_refused_app_is_not_asked_again_at_once_and_changed_details_ask_again()
+    {
+        var host = await StartAsync(Empty);
+        var server = Server(host);
+        _approval.Answer = false;
+        Assert.Equal(403, (await server.HandleAsync(Req("POST", "/v1/apps", """{"app":"demo"}"""), 8766, default)).Status);
+        Assert.Equal(403, (await server.HandleAsync(Req("POST", "/v1/apps", """{"app":"demo"}"""), 8766, default)).Status);
+        Assert.Single(_approval.Asked); // the second try did not bother the person
+
+        var allowed = new ConnectTests();
+        await using (allowed)
+        {
+            var host2 = await allowed.StartAsync(Empty);
+            var server2 = Server(host2);
+            var token = Body(await server2.HandleAsync(Req("POST", "/v1/apps", """{"app":"demo","launch":"C:\\a.exe"}"""), 8766, default))["token"]!.GetValue<string>();
+            // same details with the token: no question
+            Assert.Equal(200, (await server2.HandleAsync(Req("POST", "/v1/apps", """{"app":"demo","launch":"C:\\a.exe"}""", token), 8766, default)).Status);
+            Assert.Single(allowed._approval.Asked);
+            // a different launch command is a new deal
+            Assert.Equal(200, (await server2.HandleAsync(Req("POST", "/v1/apps", """{"app":"demo","launch":"C:\\other.exe"}""", token), 8766, default)).Status);
+            Assert.Equal(2, allowed._approval.Asked.Count);
+            Assert.True(allowed._approval.Asked[1].Replacing);
+        }
+    }
+
+    [Fact]
+    public async Task Tokens_survive_a_restart_and_can_be_revoked()
+    {
+        var host = await StartAsync(Empty);
+        var server = Server(host);
+        var token = Body(await server.HandleAsync(Req("POST", "/v1/apps", """{"app":"demo","name":"Demo"}"""), 8766, default))["token"]!.GetValue<string>();
+        await server.HandleAsync(Req("PUT", "/v1/apps/demo/actions", Actions, token), 8766, default);
+        var saved = File.ReadAllText(Path.Combine(_root, "data", "connect", "tokens.json"));
+        Assert.DoesNotContain(token, saved); // only a hash is kept
+
+        var again = new ConnectHub(new DeckPaths(Path.Combine(_root, "profile.json"), Path.Combine(_root, "data")), _approval, NullLogger<ConnectHub>.Instance);
+        Assert.True(again.Authenticate("demo", token));
+        Assert.False(again.Authenticate("demo", token + "x"));
+        Assert.Single(again.Actions);
+
+        Assert.True(again.Revoke("demo"));
+        Assert.False(again.Authenticate("demo", token));
+        Assert.Empty(again.Actions);
+        Assert.False(File.Exists(Path.Combine(_root, "data", "connect", "apps", "demo.json")));
+    }
+
+    // ---- keys on the deck ----------------------------------------------------------------
+
+    [Fact]
+    public async Task A_press_reaches_the_app_with_the_options_of_that_key()
+    {
+        var host = await StartAsync("""
+            { "pages": { "main": { "keys": [ { "action": "app.demo.start", "settings": { "project": "api", "timeout": 7 } } ] } } }
+            """);
+        var server = Server(host);
+        var hub = host.Services.GetRequiredService<ConnectHub>();
+        var token = Body(await server.HandleAsync(Req("POST", "/v1/apps", """{"app":"demo","name":"Demo"}"""), 8766, default))["token"]!.GetValue<string>();
+        var events = hub.Subscribe("demo", out var close);
+        await server.HandleAsync(Req("PUT", "/v1/apps/demo/actions", Actions, token), 8766, default);
+
+        async Task<JsonNode> Next(string kind)
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while (true)
+            {
+                var line = await events.ReadAsync(cts.Token);
+                var node = JsonNode.Parse(line)!;
+                if (node["event"]!.GetValue<string>() == kind)
+                    return node;
+            }
+        }
+
+        var appear = await Next("appear");
+        Assert.Equal("start", appear["action"]!.GetValue<string>());
+        Assert.Equal("main:key0", appear["instance"]!.GetValue<string>());
+        Assert.Equal("api", appear["options"]!["project"]!.GetValue<string>());
+
+        await Wait.Until(() => _device.Stream is not null);
+        _device.Stream!.Press(0x01);
+        var press = await Next("press");
+        Assert.Equal("api", press["options"]!["project"]!.GetValue<string>());
+        Assert.Equal(7, press["options"]!["timeout"]!.GetValue<long>());
+        Assert.Equal("key", press["control"]!["type"]!.GetValue<string>());
+        Assert.Equal(0, press["control"]!["index"]!.GetValue<int>());
+        close();
+    }
+
+    [Fact]
+    public async Task A_press_while_the_app_is_not_listening_does_nothing_but_alert()
+    {
+        var host = await StartAsync("""{ "pages": { "main": { "keys": [ { "action": "app.demo.start" } ] } } }""");
+        var server = Server(host);
+        var hub = host.Services.GetRequiredService<ConnectHub>();
+        var token = Body(await server.HandleAsync(Req("POST", "/v1/apps", """{"app":"demo"}"""), 8766, default))["token"]!.GetValue<string>();
+        await server.HandleAsync(Req("PUT", "/v1/apps/demo/actions", Actions, token), 8766, default);
+        Assert.False(hub.IsOnline("demo"));
+        Assert.False(await hub.EnsureOnlineAsync("demo", TimeSpan.FromMilliseconds(300)));
+    }
+
+    // ---- over a real socket --------------------------------------------------------------------
+
+    private static int FreePort()
+    {
+        var l = new TcpListener(IPAddress.Loopback, 0);
+        l.Start();
+        var port = ((IPEndPoint)l.LocalEndpoint).Port;
+        l.Stop();
+        return port;
+    }
+
+    [Fact]
+    public async Task The_server_speaks_http_and_streams_events()
+    {
+        var port = FreePort();
+        await StartAsync($$"""{ "connect": { "port": {{port}} }, "pages": { "main": { "keys": [] } } }""", port);
+        await Wait.Until(() => host_listening(port));
+        using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
+
+        var reg = await http.PostAsync("/v1/apps", new StringContent("""{"app":"demo","name":"Demo"}""", Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.OK, reg.StatusCode);
+        var token = JsonNode.Parse(await reg.Content.ReadAsStringAsync())!["token"]!.GetValue<string>();
+
+        var request = new HttpRequestMessage(HttpMethod.Get, "/v1/apps/demo/events");
+        request.Headers.Authorization = new("Bearer", token);
+        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+        Assert.Equal("text/event-stream", response.Content.Headers.ContentType!.MediaType);
+        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync());
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var line = await reader.ReadLineAsync(cts.Token);
+        Assert.StartsWith("data: ", line);
+        Assert.Equal("hello", JsonNode.Parse(line![6..])!["event"]!.GetValue<string>());
+
+        var browser = new HttpRequestMessage(HttpMethod.Get, "/v1");
+        browser.Headers.Add("Origin", "http://evil.example");
+        Assert.Equal(HttpStatusCode.Forbidden, (await http.SendAsync(browser)).StatusCode);
+
+        static bool host_listening(int p)
+        {
+            try
+            {
+                using var c = new TcpClient();
+                c.Connect(IPAddress.Loopback, p);
+                return true;
+            }
+            catch (SocketException)
+            {
+                return false;
+            }
+        }
+    }
+
+    // ---- the editor ----------------------------------------------------------------------------
+
+    [Fact]
+    public async Task The_editor_sees_app_actions_from_the_saved_files()
+    {
+        var host = await StartAsync(Empty);
+        var server = Server(host);
+        var token = Body(await server.HandleAsync(Req("POST", "/v1/apps", """{"app":"demo","name":"Demo"}"""), 8766, default))["token"]!.GetValue<string>();
+        await server.HandleAsync(Req("PUT", "/v1/apps/demo/actions", Actions, token), 8766, default);
+
+        using var catalog = new Dockhand.Editor.ActionCatalogView(connectDirectory: Path.Combine(_root, "data", "connect", "apps"));
+        var reg = catalog.Registry.Get("app.demo.start")!;
+        Assert.Equal("Start build", reg.DisplayName);
+        Assert.Contains(reg, catalog.For(Control.Key(0)));
+        Assert.Equal(4, catalog.Fields("app.demo.start").Count);
+        Assert.NotEmpty(catalog.Preview(new Slot { Action = "app.demo.start" })); // draws without the app running
+        Assert.NotNull(catalog.Registry.Find("app.demo.start"));
+        Assert.Null(catalog.Registry.Find("app.nobody.start"));
+    }
+}

@@ -29,6 +29,9 @@ public sealed class Profile
     /// <summary>Phone and browser remote on the local network.</summary>
     public RemoteSettings? Remote { get; set; }
 
+    /// <summary>Local interface for other apps (Dockhand Connect).</summary>
+    public ConnectSettings? Connect { get; set; }
+
     /// <summary>Automatic backups into a folder.</summary>
     public BackupSettings? Backup { get; set; }
 

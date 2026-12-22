@@ -1,5 +1,6 @@
 using Dockhand.Core.Actions;
 using Dockhand.Core.Configuration;
+using Dockhand.Core.Connect;
 using Dockhand.Core.Runtime;
 using Dockhand.Core.Security;
 using Dockhand.Core.Services;
@@ -22,6 +23,9 @@ public static class DeckServiceCollectionExtensions
         services.TryAddSingleton(sp => new FrameCache(sp.GetRequiredService<DeckPaths>().FramesDirectory));
         services.TryAddSingleton<ProfileStore>();
         services.TryAddSingleton(sp => new PressStats(sp.GetRequiredService<DeckPaths>().StatsPath));
+        services.TryAddSingleton<IConnectApproval, DenyConnectApproval>();
+        services.TryAddSingleton<ConnectHub>();
+        services.TryAddSingleton<IExternalActionSource>(sp => sp.GetRequiredService<ConnectHub>());
         services.TryAddSingleton<ActionRegistry>();
         services.TryAddSingleton<ISecretStore>(_ => SecretStore.CreateDefault());
         if (deviceSource is not null)

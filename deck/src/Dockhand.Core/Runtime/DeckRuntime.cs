@@ -99,6 +99,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         _watcher.Connected += OnConnected;
         _watcher.Disconnected += OnDisconnected;
         _profiles.Changed += OnProfileChanged;
+        _registry.Changed += OnRegistryChanged;
         foreach (var service in _supervisor.Services)
             service.StateChanged += OnServiceStateChanged;
 
@@ -114,6 +115,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         _watcher.Connected -= OnConnected;
         _watcher.Disconnected -= OnDisconnected;
         _profiles.Changed -= OnProfileChanged;
+        _registry.Changed -= OnRegistryChanged;
         foreach (var service in _supervisor.Services)
             service.StateChanged -= OnServiceStateChanged;
         List<Binding> bindings;
@@ -191,6 +193,15 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     }
 
     // ---- profile & pages ----
+
+    /// <summary>An app declared or dropped actions: keys that were unknown (or are now) are created again.</summary>
+    private void OnRegistryChanged() => ShowPage(CurrentPage, pushCached: false, onlyChanged: true);
+
+    /// <summary>True if a key's action was created without knowing the action (or an app's action that is gone since).</summary>
+    private bool IsStale(Binding? existing, Slot? slot) =>
+        existing is not null && slot is not null
+        && (existing.Action is MissingAction ? _registry.Find(slot.Action) is not null
+            : existing.Action is Connect.ExternalAction && _registry.Find(slot.Action) is null);
 
     private void OnProfileChanged(Profile profile)
     {
@@ -335,7 +346,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             {
                 var slot = definition.Get(control);
                 _bindings.TryGetValue(control, out var existing);
-                if (onlyChanged && !switching && existing?.Slot?.Fingerprint == slot?.Fingerprint)
+                if (onlyChanged && !switching && existing?.Slot?.Fingerprint == slot?.Fingerprint && !IsStale(existing, slot))
                     continue;
                 if (existing is not null)
                 {
@@ -382,6 +393,8 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
                 : (DeckAction)ActivatorUtilities.CreateInstance(_provider, type);
             action.Title = slot.Title;
             action.BindSettings(slot.Settings);
+            if (action is Connect.ExternalAction external)
+                external.Bind(slot.Action, _registry.Get(slot.Action));
         }
         catch (Exception ex)
         {
@@ -474,6 +487,8 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         var type = _registry.Find(actionId) ?? throw new InvalidOperationException($"Unknown action '{actionId}'");
         var action = (DeckAction)ActivatorUtilities.CreateInstance(_provider, type);
         action.BindSettings(settings);
+        if (action is Connect.ExternalAction external)
+            external.Bind(actionId, _registry.Get(actionId));
         action.Host = new DetachedHost(this, _loggers.CreateLogger(type));
         var deps = Dependencies.ServiceTypes(type).Select(t => _supervisor.Services.First(s => s.GetType() == t));
         await Task.WhenAll(deps.Select(d => d.EnsureStartedAsync())).WaitAsync(PressWaitLimit, cancellationToken);

@@ -21,7 +21,7 @@ public sealed class ActionCatalogView : IDisposable
 {
     private readonly ServiceProvider _provider;
 
-    public ActionCatalogView(Action<IServiceCollection>? extra = null, ISecretStore? secrets = null)
+    public ActionCatalogView(Action<IServiceCollection>? extra = null, ISecretStore? secrets = null, string? connectDirectory = null)
     {
         var services = new ServiceCollection();
         services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
@@ -30,7 +30,8 @@ public sealed class ActionCatalogView : IDisposable
         services.AddBuiltInActions();
         extra?.Invoke(services);
         _provider = services.BuildServiceProvider();
-        Registry = new ActionRegistry(_provider.GetServices<DeckActionRegistration>());
+        Registry = new ActionRegistry(_provider.GetServices<DeckActionRegistration>(),
+            connectDirectory is null ? null : new Dockhand.Core.Connect.FileExternalActions(connectDirectory));
     }
 
     public ActionRegistry Registry { get; }
@@ -48,7 +49,8 @@ public sealed class ActionCatalogView : IDisposable
     public IReadOnlyList<SettingField> ScreenFields { get; } = SettingsSchema.ForSettings(typeof(Dockhand.Core.Configuration.ScreenSettings));
 
     public IReadOnlyList<SettingField> Fields(string actionId) =>
-        Registry.Find(actionId) is { } type ? SettingsSchema.For(type) : [];
+        Registry.Get(actionId) is { Fields: { } fields } ? fields
+        : Registry.Find(actionId) is { } type ? SettingsSchema.For(type) : [];
 
     /// <summary>The source of a dropdown's choices, or null if the field has none.</summary>
     public ISettingOptions? Options(SettingField field) =>
@@ -66,6 +68,8 @@ public sealed class ActionCatalogView : IDisposable
             var action = (DeckAction)ActivatorUtilities.CreateInstance(_provider, type);
             action.Title = slot.Title;
             action.BindSettings(slot.Settings);
+            if (action is Dockhand.Core.Connect.ExternalAction external)
+                external.Bind(slot.Action, Registry.Get(slot.Action));
             var needsServices = Dependencies.ServiceTypes(type).Count > 0;
             return KeyRenderer.RenderPreviewPng(c =>
             {
