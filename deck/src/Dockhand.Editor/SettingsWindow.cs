@@ -1,0 +1,216 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Dockhand.Core.Actions;
+using KeyCanvas = Dockhand.Core.Rendering.KeyCanvas;
+using IconLibrary = Dockhand.Core.Rendering.IconLibrary;
+using Avalonia.Controls.Primitives;
+using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using Dockhand.Device;
+using DeckControl = Dockhand.Device.Control;
+using Dockhand.Core.Configuration;
+using Dockhand.Core.Remote;
+using Dockhand.Core.Runtime;
+
+namespace Dockhand.Editor;
+
+internal enum SettingsTab { Screen, Popup, Remote, Backup, Usage }
+
+/// <summary>Everything that isn't about one key or how keys look. Changes apply right away, like in the editor.</summary>
+internal sealed class SettingsWindow : Window
+{
+    private readonly SettingsPanel _content;
+    private readonly List<(SettingsTab Tab, Button Button)> _tabs = [];
+
+    public SettingsWindow(EditorSession session)
+    {
+        Title = "Dockhand settings";
+        Width = 760;
+        Height = 560;
+        MinWidth = 600;
+        MinHeight = 400;
+        Background = Ui.Bg;
+        ShowInTaskbar = false;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        _content = new SettingsPanel(session);
+
+        var nav = new StackPanel { Spacing = 4, Margin = new Thickness(12, 18) };
+        foreach (var (tab, name) in new[]
+        {
+            (SettingsTab.Screen, "Screensaver and sleep"), (SettingsTab.Popup, "On-screen deck"), (SettingsTab.Remote, "Phone remote"),
+            (SettingsTab.Backup, "Backups"), (SettingsTab.Usage, "Usage"),
+        })
+        {
+            var button = Ui.Button(name, "tab");
+            button.HorizontalAlignment = HorizontalAlignment.Stretch;
+            button.HorizontalContentAlignment = HorizontalAlignment.Left;
+            button.Click += (_, _) => Show(tab);
+            _tabs.Add((tab, button));
+            nav.Children.Add(button);
+        }
+        var side = new Border { Width = 216, Background = Ui.Surface, BorderBrush = Ui.LineSoft, BorderThickness = new Thickness(0, 0, 1, 0), Child = nav };
+        DockPanel.SetDock(side, Dock.Left);
+        Content = new DockPanel { Children = { side, _content } };
+        KeyDown += (_, e) =>
+        {
+            if (e.Key == Avalonia.Input.Key.Escape)
+                Close();
+        };
+        Show(SettingsTab.Screen);
+    }
+
+    public void Show(SettingsTab tab)
+    {
+        foreach (var (t, button) in _tabs)
+            button.Classes.Set("selected", t == tab);
+        _content.Show(tab);
+    }
+}
+
+/// <summary>The forms behind the settings window's tabs.</summary>
+internal sealed class SettingsPanel(EditorSession session) : FormPanel(session)
+{
+    public void Show(SettingsTab tab)
+    {
+        _building = true;
+        try
+        {
+            _panel.Children.Clear();
+            var profile = _session.Document.Profile;
+            switch (tab)
+            {
+                case SettingsTab.Screen: BuildScreen(); break;
+                case SettingsTab.Popup: BuildPopup(profile); break;
+                case SettingsTab.Remote: BuildRemote(profile); break;
+                case SettingsTab.Backup: BuildBackup(profile); break;
+                default: BuildUsage(profile); break;
+            }
+        }
+        finally
+        {
+            _building = false;
+        }
+    }
+
+    private void BuildScreen()
+    {
+        var screenCard = Section("Screensaver and sleep", "When nobody touches the deck. Any press ends the screensaver and does nothing else.");
+        var screen = new SettingsEditor(_session.Catalog.ScreenFields, _session.ScreenValues());
+        foreach (var field in _session.Catalog.ScreenFields)
+            screenCard.Children.Add(FieldEditor(screen, field, v => _session.SetScreen(v)));
+    }
+
+    private void BuildPopup(Profile profile) =>
+        SectionCard<PopupSettings>("On-screen deck", "Your keys in a small window, for when the deck is unplugged or out of reach. The tray icon opens it too.",
+            profile.Popup, (p, v) => p.Popup = v, v => v.IsDefault);
+
+    private void BuildRemote(Profile profile)
+    {
+        var shown = profile.Remote is { Enabled: true };
+        var remoteCard = SectionCard<RemoteSettings>("Phone remote", "Use the deck from a phone or another PC's browser on your home network.",
+            profile.Remote, (p, v) => p.Remote = v, v => v.IsDefault,
+            edited: () =>
+            {
+                // The link appears once the remote is on. Rebuild after the switch has finished its own event.
+                if (_session.Document.Profile.Remote is { Enabled: true } != shown)
+                    Dispatcher.UIThread.Post(() => Show(SettingsTab.Remote));
+            });
+        if (profile.Remote is { Enabled: true } remote)
+        {
+            var link = $"http://{RemoteServer.LanAddress() ?? "localhost"}:{remote.Port}/#{RemoteServer.LoadOrCreateToken(_session.Paths.DataDirectory)}";
+            var box = new TextBox { Text = link, IsReadOnly = true, FontSize = 12 };
+            var copy = Ui.Button("Copy link", "ghost", "Send it to your phone; anyone with this link on your network can press your keys");
+            copy.Click += async (_, _) =>
+            {
+                if (TopLevel.GetTopLevel(_panel)?.Clipboard is { } clipboard)
+                    await Avalonia.Input.Platform.ClipboardExtensions.SetTextAsync(clipboard, link);
+            };
+            remoteCard.Children.Add(Field("Link", box, "Keep it private: the part after # is the key. Saving turns the remote on within a second."));
+            remoteCard.Children.Add(copy);
+        }
+    }
+
+    private void BuildBackup(Profile profile)
+    {
+        var backupCard = SectionCard<BackupSettings>("Backups", "A copy of the profile and its images after every change. Secrets are never included.",
+            profile.Backup, (p, v) => p.Backup = v, v => v.IsDefault);
+        var transfer = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var export = Ui.Button("Export…", "ghost", "Save the profile and its images as one .dockhand file");
+        var import = Ui.Button("Import…", "ghost", "Replace the profile with a .dockhand file; the current one is kept as a .bak");
+        export.Click += async (_, _) => await ExportAsync();
+        import.Click += async (_, _) => await ImportAsync();
+        transfer.Children.Add(export);
+        transfer.Children.Add(import);
+        backupCard.Children.Add(transfer);
+    }
+
+    private StackPanel SectionCard<T>(string title, string note, T? current, Action<Profile, T?> assign, Func<T, bool> isDefault, Action? edited = null) where T : class, new()
+    {
+        var card = Section(title, note);
+        var fields = SettingsSchema.ForSettings(typeof(T));
+        var editor = new SettingsEditor(fields, EditorSession.SectionValues(current));
+        foreach (var field in fields)
+            card.Children.Add(FieldEditor(editor, field, v =>
+            {
+                _session.SetSection(v, assign, isDefault);
+                edited?.Invoke();
+            }));
+        return card;
+    }
+
+    private void BuildUsage(Profile profile)
+    {
+        var stats = _session.Stats;
+        var card = Section("Usage", stats is null
+            ? "Dockhand counts presses on this PC to show which keys you never use. Nothing counted yet."
+            : $"Presses counted since {stats.Since:d MMM yyyy}.");
+        if (stats is null)
+            return;
+        var top = stats.Keys.Values.Where(e => e.Count > 0).Sum(e => e.Count);
+        card.Children.Add(new TextBlock { Text = $"{top} presses in total", Foreground = Ui.Dim });
+        var unused = PressStats.Unused(profile, stats).ToList();
+        card.Children.Add(Ui.Label(unused.Count == 0 ? "Every key has been used" : $"Never pressed ({unused.Count})"));
+        foreach (var (page, control, action, title) in unused.Take(12))
+        {
+            var name = _session.Catalog.Registry.Get(action)?.DisplayName ?? action;
+            card.Children.Add(new TextBlock
+            {
+                Text = $"{page} · {Heading(control)} · {title ?? name}", Foreground = Ui.Text, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis,
+            });
+        }
+        if (unused.Count > 12)
+            card.Children.Add(new TextBlock { Text = $"and {unused.Count - 12} more (Dockhand stats lists them all)", Foreground = Ui.Faint, FontSize = 12 });
+    }
+
+    private async Task ExportAsync()
+    {
+        if (TopLevel.GetTopLevel(_panel)?.StorageProvider is not { } storage)
+            return;
+        _session.SaveIfDirty();
+        var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Export profile",
+            SuggestedFileName = $"dockhand-{DateTime.Now:yyyy-MM-dd}{ProfileArchive.Extension}",
+            DefaultExtension = ProfileArchive.Extension,
+            FileTypeChoices = [new FilePickerFileType("Dockhand profile") { Patterns = ["*" + ProfileArchive.Extension] }],
+        });
+        if (file?.TryGetLocalPath() is { } path)
+            ProfileArchive.Export(File.ReadAllText(_session.Document.Path), path);
+    }
+
+    private async Task ImportAsync()
+    {
+        if (TopLevel.GetTopLevel(_panel)?.StorageProvider is not { } storage)
+            return;
+        var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Import profile",
+            FileTypeFilter = [new FilePickerFileType("Dockhand profile") { Patterns = ["*" + ProfileArchive.Extension] }],
+        });
+        if (files.FirstOrDefault()?.TryGetLocalPath() is { } path)
+            _session.Import(path);
+    }
+}

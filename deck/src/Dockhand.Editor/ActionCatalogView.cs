@@ -36,7 +36,12 @@ public sealed class ActionCatalogView : IDisposable
     public ActionRegistry Registry { get; }
 
     public IEnumerable<DeckActionRegistration> For(Control control) =>
-        Registry.All.Where(r => control.Type == ControlType.Knob || r.Placement == ActionPlacement.Press);
+        Registry.All.Where(r => r.Placement switch
+        {
+            ActionPlacement.Knob => control.Type == ControlType.Knob,
+            ActionPlacement.Screen => control.HasDisplay,
+            _ => true,
+        });
 
     public IReadOnlyList<SettingField> StyleFields { get; } = SettingsSchema.ForSettings(typeof(KeyStyle));
 

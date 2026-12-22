@@ -167,6 +167,14 @@ public sealed class LiveEditorTests : IAsyncDisposable
             Save("editor-key-style.png");
             window.Close();
 
+            var settings = new SettingsWindow(session);
+            settings.Show();
+            settings.Show(SettingsTab.Backup);
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            settings.CaptureRenderedFrame()?.Save(Path.Combine(output, "settings.png"));
+            settings.Close();
+
             var popup = new PopupWindow();
             popup.Show();
             await Task.Delay(800);

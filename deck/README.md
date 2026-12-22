@@ -34,12 +34,14 @@ reasoning: [docs/DESIGN.md](docs/DESIGN.md).
   on the running deck, so you can try a page without the hardware plugged in.
   Drag a control onto another to move it (two used ones swap). Copy, cut, paste and clear with
   `Ctrl+C`, `Ctrl+X`, `Ctrl+V` and `Delete` or the right-click menu, also from one page to another.
+  `Ctrl+Z` and `Ctrl+Y` undo and redo any change. The gear opens the settings: screensaver and
+  sleep, on-screen deck, phone remote, backups, usage.
 - **Your own look.** Font, text colour, text size and background can be set for the whole deck
   and overridden per key, for every action, in the editor or in `profile.json`.
 - **No deck plugged in? Use it on screen.** `Ctrl+Alt+D` (changeable), or a left click on the tray
   icon while no deck is plugged in, opens a small window in the bottom right corner with the same keys, buttons and knobs; a
   click presses them. Press the hotkey again or Esc to close it.
-- **Phone remote.** Turn on *Phone remote* in the editor and open the link it shows on your phone
+- **Phone remote.** Turn on *Phone remote* in the editor's settings and open the link it shows on your phone
   (same Wi-Fi): the deck's pages and keys in the browser, no app to install. Off by default.
 - **Backups and moving to another PC.** *Export…* writes a `.dockhand` file with the profile and
   every picture it uses; *Import…* reads one back. Set a backup folder (e.g. in OneDrive) and every
@@ -260,6 +262,8 @@ Decisions that shape the code, and why. New ones get added here.
 | **Passwords from Credential Manager** | `system.password` types a secret saved with `Dockhand secret set`; nothing in the profile. | Passwords in profile.json. |
 | **Editor look: Fluent dark + brand amber**, styles in one file (`Ui.cs`) | Amber `#F59E0B` from the logo is the only accent (selection, toggles, primary buttons) on deep slate surfaces; pages are tabs, settings sit in cards. One palette file keeps it consistent and easy to change. | Per-control colours scattered through the code. |
 | **Copied keys stay inside the editor**, drag and drop uses plain pointer events | Copying a key never overwrites the text on your clipboard, and key settings never end up in another program. | The Windows clipboard and system drag and drop. |
+| **Undo keeps whole-profile snapshots** (last 100 edits, until the editor closes) | A profile is a few KB, and one mechanism covers every edit, including pages, settings and imports. Quick edits to one field count as one step. | An undo command per kind of edit, easy to forget for a new one. |
+| **Each control only offers actions that work on it** (`ActionPlacement`) | Volume needs a knob, a clock needs a screen. On a knob, actions that react to turning are listed first. | One long list for everything. |
 | **Editor is a separate process** (`Dockhand.exe edit`) | The always-running deck process never loads the UI framework, so it stays small (about 90 MB, no Avalonia). Closing or crashing the editor can't stop the deck. | Editor inside the background process. |
 | **Forms built from the settings classes** | `[Description]`, `[Choices]`, `[Color]`, `[Multiline]` on a settings property give it a form field; adding an action needs no UI code. | A hand-made form per action. |
 | **Tray icon in plain Win32** | A few API calls; no UI framework in the background process. | Avalonia or WinForms tray icon. |

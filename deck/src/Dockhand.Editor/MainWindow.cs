@@ -51,6 +51,8 @@ public sealed class MainWindow : Window
     private Point _pressedAt;
     private DeckControl? _dropTarget;
     private Control? _ghost;
+    private readonly Button _undo = IconButton("undo-2", "Undo (Ctrl+Z)");
+    private readonly Button _redo = IconButton("redo-2", "Redo (Ctrl+Y)");
     private bool _updatingHeader;
     private int _pollCount;
 
@@ -60,7 +62,7 @@ public sealed class MainWindow : Window
         Title = "Dockhand";
         Width = 1180;
         Height = 740;
-        MinWidth = 900;
+        MinWidth = 980;
         MinHeight = 620;
         Background = Ui.Bg;
         _startButton.IsVisible = false;
@@ -74,7 +76,7 @@ public sealed class MainWindow : Window
         _shownKeyImages = new byte[]?[session.Keys];
         _buttonLabels = new TextBlock[session.Buttons];
         _knobLabels = new TextBlock[session.Knobs];
-        _inspector = new Inspector(session, this);
+        _inspector = new Inspector(session);
 
         var root = new DockPanel();
         var header = BuildHeader();
@@ -164,6 +166,10 @@ public sealed class MainWindow : Window
         pageBar.Children.Add(new ScrollViewer { Content = tabs, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, MaxWidth = 420 });
         pageBar.Children.Add(add);
         pageBar.Children.Add(more);
+        _undo.Click += (_, _) => _session.Undo();
+        _redo.Click += (_, _) => _session.Redo();
+        pageBar.Children.Add(_undo);
+        pageBar.Children.Add(_redo);
 
         _startButton.Click += (_, _) => StartDockhand();
         var statusRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
@@ -202,8 +208,14 @@ public sealed class MainWindow : Window
         var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
         right.Children.Add(status);
         right.Children.Add(brightness);
-        right.Children.Add(deckStyle);
+        var settings = IconButton("settings", "Settings: screensaver, on-screen deck, phone remote, backups");
+        settings.Click += async (_, _) =>
+        {
+            await new SettingsWindow(_session).ShowDialog(this);
+            _inspector.Rebuild();
+        };
         right.Children.Add(test);
+        right.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { deckStyle, settings } });
 
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"), Margin = new Thickness(22, 12, 18, 12) };
         grid.Children.Add(title);
@@ -212,6 +224,14 @@ public sealed class MainWindow : Window
         Grid.SetColumn(right, 2);
         grid.Children.Add(right);
         return new Border { Child = grid, Background = Ui.Surface, BorderBrush = Ui.LineSoft, BorderThickness = new Thickness(0, 0, 0, 1) };
+    }
+
+    private static Button IconButton(string icon, string tip)
+    {
+        var button = Ui.Button("", "ghost", tip);
+        button.Content = FormPanel.IconView(icon, 16);
+        button.Padding = new Thickness(8, 6);
+        return button;
     }
 
     internal static Button SmallButton(string text, string? tip = null) => Ui.Button(text, "ghost", tip);
@@ -578,9 +598,26 @@ public sealed class MainWindow : Window
         };
     }
 
-    /// <summary>Ctrl+C, Ctrl+X, Ctrl+V and Delete act on the selected control, but only while the focus is on the deck.</summary>
+    /// <summary>
+    /// Undo and redo work everywhere except in a text box, which has its own. Ctrl+C, Ctrl+X, Ctrl+V
+    /// and Delete act on the selected control, but only while the focus is on the deck.
+    /// </summary>
     private void OnShortcut(object? sender, KeyEventArgs e)
     {
+        if (FocusManager?.GetFocusedElement() is not TextBox)
+        {
+            switch (e.Key, e.KeyModifiers)
+            {
+                case (Key.Z, KeyModifiers.Control):
+                    _session.Undo();
+                    e.Handled = true;
+                    return;
+                case (Key.Y, KeyModifiers.Control) or (Key.Z, KeyModifiers.Control | KeyModifiers.Shift):
+                    _session.Redo();
+                    e.Handled = true;
+                    return;
+            }
+        }
         if (TestMode || _session.EditingDeckStyle || !_controls.Any(c => c.Frame.IsFocused))
             return;
         var control = _session.Selected;
@@ -628,6 +665,11 @@ public sealed class MainWindow : Window
             _statusDot.Fill = Faint;
             _status.Text = "Not running";
             _startButton.IsVisible = true;
+        }
+        foreach (var (button, enabled) in new[] { (_undo, _session.Document.CanUndo), (_redo, _session.Document.CanRedo) })
+        {
+            button.IsEnabled = enabled;
+            button.Opacity = enabled ? 1 : 0.35;
         }
         _testMode.IsEnabled = _session.Live;
         if (!_session.Live && _testMode.IsChecked == true)

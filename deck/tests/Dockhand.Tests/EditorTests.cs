@@ -184,13 +184,113 @@ public sealed class EditorTests : IDisposable
     }
 
     [Fact]
+    public void Undo_and_redo_cover_every_kind_of_edit()
+    {
+        using var session = OfflineSession(Profile(Sample));
+        var original = session.Document.Serialize();
+        Assert.False(session.Document.CanUndo);
+
+        session.SelectPage("apps");
+        session.Move(Control.Key(1), Control.Key(4));      // 1 step, though two controls change
+        session.SetTitle(Control.Key(4), "M");             // 1 step: typing
+        session.SetTitle(Control.Key(4), "Mi");
+        session.SetTitle(Control.Key(4), "Mic");
+        session.Clear(Control.Key(4));                     // 1 step
+        session.RenamePage("launch");                      // 1 step
+        session.AddPage();                                 // 1 step, and shows the new page
+        session.SetBrightness(70);                         // 1 step
+        var final = session.Document.Serialize();
+
+        session.Undo();
+        Assert.Equal(40, session.Document.Profile.Brightness);
+        session.Undo();
+        Assert.Equal("launch", session.Page);              // the added page is gone
+        session.Undo();
+        Assert.Equal("apps", session.Page);
+        session.Undo();
+        Assert.Equal("Mic", session.SlotOf(Control.Key(4))!.Title);
+        session.SelectPage("main");
+        session.Undo();
+        Assert.Equal("apps", session.Page);                // goes to where the edit was
+        Assert.Equal("Mute", session.SlotOf(Control.Key(4))!.Title);
+        session.Undo();
+        Assert.Equal(original, session.Document.Serialize());
+        Assert.False(session.Document.CanUndo);
+        session.Undo();                                    // nothing left: no effect
+
+        while (session.Document.CanRedo)
+            session.Redo();
+        Assert.Equal(final, session.Document.Serialize());
+
+        session.Undo();
+        session.Clear(Control.Key(0));                     // empty key: not an edit
+        Assert.True(session.Document.CanRedo);
+        session.SetBrightness(10);
+        Assert.False(session.Document.CanRedo);            // a new edit drops the redo steps
+
+        session.SaveIfDirty();
+        session.Undo();
+        Assert.True(session.Document.Dirty, "an undo after saving is saved too");
+    }
+
+    [Fact]
+    public void Each_control_only_offers_actions_that_work_on_it()
+    {
+        using var catalog = new ActionCatalogView();
+        var key = catalog.For(Control.Key(0)).Select(r => r.Id).ToList();
+        var button = catalog.For(Control.Button(0)).Select(r => r.Id).ToList();
+        var knob = catalog.For(Control.Knob(0)).Select(r => r.Id).ToList();
+
+        Assert.Contains("info.clock", key);
+        Assert.DoesNotContain("info.clock", button);
+        Assert.DoesNotContain("info.stats", knob);
+        Assert.DoesNotContain("media.volume", key);
+        Assert.DoesNotContain("media.volume", button);
+        Assert.Contains("media.volume", knob);
+        Assert.All([key, button, knob], list => Assert.Contains("system.hotkey", list));
+
+        Assert.Equal(["deck.brightness", "info.timer", "knob.keys", "media.volume", "toggl.knob"],
+            catalog.For(Control.Knob(0)).Where(r => r.CanTurn).Select(r => r.Id).Where(id => id != "toggl.timer").Order());
+        Assert.All(catalog.Registry.All.Where(r => r.Placement == ActionPlacement.Knob), r => Assert.True(r.CanTurn, r.Id));
+    }
+
+    [Fact]
+    public async Task Settings_window_shows_every_tab_without_changing_anything()
+    {
+        var path = Profile(Sample);
+        await HeadlessApp.Session.Dispatch(() =>
+        {
+            using var session = OfflineSession(path);
+            var window = new SettingsWindow(session);
+            window.Show();
+            foreach (var tab in Enum.GetValues<SettingsTab>())
+            {
+                window.Show(tab);
+                Dispatcher.UIThread.RunJobs();
+            }
+            Assert.False(session.Document.Dirty);
+
+            // Turning the remote on shows its link right away.
+            window.Show(SettingsTab.Remote);
+            Dispatcher.UIThread.RunJobs();
+            window.GetLogicalDescendantsOfType<Avalonia.Controls.ToggleSwitch>().First().IsChecked = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(session.Document.Profile.Remote!.Enabled);
+            Assert.Contains(window.GetLogicalDescendantsOfType<Avalonia.Controls.TextBox>(), t => t.Text?.StartsWith("http://") == true);
+            session.Undo();
+            Assert.False(session.Document.Profile.Remote is { Enabled: true });
+            window.Close();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task Keys_can_be_dragged_and_pasted_and_the_action_picker_survives_an_empty_selection()
     {
         var path = Profile(Sample);
         await HeadlessApp.Session.Dispatch(() =>
         {
             using var session = OfflineSession(path);
-            var window = new MainWindow(session) { Width = 920 }; // narrow: the deck is drawn scaled down
+            var window = new MainWindow(session) { Width = 980 }; // narrow: the deck is drawn scaled down
             window.Show();
             session.SelectPage("apps");
             Dispatcher.UIThread.RunJobs();
@@ -221,6 +321,10 @@ public sealed class EditorTests : IDisposable
             window.KeyPress(Avalonia.Input.Key.V, Avalonia.Input.RawInputModifiers.Control, Avalonia.Input.PhysicalKey.V, "v");
             Assert.Equal("Mute", session.SlotOf(Control.Key(0))?.Title);
             window.KeyPress(Avalonia.Input.Key.Delete, Avalonia.Input.RawInputModifiers.None, Avalonia.Input.PhysicalKey.Delete, null);
+            Assert.Null(session.SlotOf(Control.Key(0)));
+            window.KeyPress(Avalonia.Input.Key.Z, Avalonia.Input.RawInputModifiers.Control, Avalonia.Input.PhysicalKey.Z, "z");
+            Assert.Equal("Mute", session.SlotOf(Control.Key(0))?.Title);
+            window.KeyPress(Avalonia.Input.Key.Y, Avalonia.Input.RawInputModifiers.Control, Avalonia.Input.PhysicalKey.Y, "y");
             Assert.Null(session.SlotOf(Control.Key(0)));
 
             // Crash reported on Windows: the picker's template was asked to draw no item.

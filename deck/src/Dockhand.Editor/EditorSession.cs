@@ -103,6 +103,29 @@ public sealed class EditorSession : IDisposable
     /// <summary>Counts changes that replace whole controls, so open forms know to reload.</summary>
     public int Revision { get; private set; }
 
+    public void Undo() => Travel(Document.CanUndo, Document.Undo);
+
+    public void Redo() => Travel(Document.CanRedo, Document.Redo);
+
+    private void Travel(bool possible, Func<string?> step)
+    {
+        if (!possible)
+            return;
+        var index = Document.Pages.ToList().FindIndex(p => string.Equals(p, Page, StringComparison.OrdinalIgnoreCase));
+        var brightness = Document.Profile.Brightness;
+        var page = step();
+        // Show the page the edit was on. If this page is gone or was renamed, stay at its position.
+        if (page is null || !Document.Profile.Pages.ContainsKey(page))
+            page = Document.Profile.Pages.ContainsKey(Page) ? Page : Document.Pages[Math.Clamp(index, 0, Document.Pages.Count - 1)];
+        if (Live && Document.Profile.Brightness != brightness)
+            _ = _client.SendAsync(new DeckRequest("brightness", Value: Document.Profile.Brightness));
+        Revision++;
+        if (page != Page)
+            SelectPage(page);
+        else
+            Changed?.Invoke();
+    }
+
     /// <summary>The control last copied or cut. Kept while the editor is open, across pages.</summary>
     public Slot? Copied { get; private set; }
 
@@ -151,8 +174,9 @@ public sealed class EditorSession : IDisposable
         if (!CanMove(from, to))
             return false;
         var (moved, other) = (SlotOf(from), SlotOf(to));
-        Document.Set(Page, from, other);
-        Document.Set(Page, to, moved);
+        var step = $"move{Revision}"; // both halves are one undo step
+        Document.Set(Page, from, other, step);
+        Document.Set(Page, to, moved, step);
         Revision++;
         Select(to);
         return true;
@@ -173,7 +197,7 @@ public sealed class EditorSession : IDisposable
         if (value == slot.Title)
             return; // controls echo their initial value; that is not an edit
         slot.Title = value;
-        Document.Set(Page, control, slot);
+        Document.Set(Page, control, slot, $"title {Page} {control}");
         Changed?.Invoke();
     }
 
@@ -184,7 +208,7 @@ public sealed class EditorSession : IDisposable
         if (Same(slot.Settings, settings))
             return;
         slot.Settings = settings;
-        Document.Set(Page, control, slot);
+        Document.Set(Page, control, slot, $"settings {Page} {control}");
         Changed?.Invoke();
     }
 
@@ -197,7 +221,7 @@ public sealed class EditorSession : IDisposable
         if (Slot.StyleKey(slot.Style) == Slot.StyleKey(style))
             return;
         slot.Style = style;
-        Document.Set(Page, control, slot);
+        Document.Set(Page, control, slot, $"style {Page} {control}");
         Changed?.Invoke();
     }
 
@@ -244,8 +268,9 @@ public sealed class EditorSession : IDisposable
         if (File.Exists(Document.Path))
             File.Copy(Document.Path, $"{Document.Path}.{DateTime.Now:yyyyMMdd-HHmmss}.bak");
         File.WriteAllText(Document.Path, json);
-        Document.Reload();
+        Document.Reload(undoable: true);
         Page = Document.Profile.FirstPage;
+        Revision++;
         Changed?.Invoke();
     }
 
