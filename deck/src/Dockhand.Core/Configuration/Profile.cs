@@ -49,6 +49,13 @@ public sealed class Profile
 
 public sealed class Page
 {
+    /// <summary>
+    /// Programs this page belongs to, e.g. "Code" or "chrome.exe": the deck shows it while one of
+    /// them is in front. null or empty = only by hand.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? Apps { get; set; }
+
     /// <summary>The six display keys, left to right, top to bottom. null = empty.</summary>
     public List<Slot?> Keys { get; set; } = [];
 

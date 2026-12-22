@@ -324,19 +324,90 @@ public sealed class KeyCanvas
         Canvas.DrawArc(new SKRect(cx - r, cy - r, cx + r, cy + r), startDeg, sweepDeg, useCenter: false, paint);
     }
 
-    /// <summary>Draws text centred on <paramref name="x"/> with its baseline at <paramref name="y"/>.</summary>
+    /// <summary>
+    /// Draws text centred on <paramref name="x"/> with its baseline at <paramref name="y"/>.
+    /// <paramref name="exactColor"/> ignores the style's text colour, for text on a picture.
+    /// </summary>
     public void Text(string text, float x, float y, float size, SKColor color, FontWeight weight = FontWeight.Regular,
-        SKTextAlign align = SKTextAlign.Center)
+        SKTextAlign align = SKTextAlign.Center, bool exactColor = false)
     {
         using var font = Font(size, weight);
-        using var paint = Fill(TextColor(color));
-        Canvas.DrawText(text, x, y, align, font, paint);
+        using var paint = Fill(exactColor ? color : TextColor(color));
+        if (font.ContainsGlyphs(text))
+        {
+            Canvas.DrawText(text, x, y, align, font, paint);
+            return;
+        }
+        var width = Measure(text, size, weight);
+        x -= align switch { SKTextAlign.Center => width / 2, SKTextAlign.Right => width, _ => 0 };
+        foreach (var (part, face) in Runs(text, font.Typeface))
+        {
+            using var partFont = new SKFont(face, font.Size) { Edging = SKFontEdging.Antialias, Subpixel = true };
+            Canvas.DrawText(part, x, y, SKTextAlign.Left, partFont, paint);
+            x += partFont.MeasureText(part);
+        }
     }
 
     public float Measure(string text, float size, FontWeight weight = FontWeight.Regular)
     {
         using var font = Font(size, weight);
-        return font.MeasureText(text);
+        if (font.ContainsGlyphs(text))
+            return font.MeasureText(text);
+        var width = 0f;
+        foreach (var (part, face) in Runs(text, font.Typeface))
+        {
+            using var partFont = new SKFont(face, font.Size) { Subpixel = true };
+            width += partFont.MeasureText(part);
+        }
+        return width;
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, SKTypeface?> Fallback = new();
+
+    /// <summary>
+    /// Splits text by the font that can draw it. Fonts such as Fredoka only know Latin letters;
+    /// symbols, Cyrillic or Japanese (song titles) come from a font that has them.
+    /// </summary>
+    private static List<(string Text, SKTypeface Face)> Runs(string text, SKTypeface main)
+    {
+        var runs = new List<(string, SKTypeface)>();
+        var part = new System.Text.StringBuilder();
+        var current = main;
+        foreach (var rune in text.EnumerateRunes())
+        {
+            var face = main.ContainsGlyph(rune.Value) ? main
+                : Fallback.GetOrAdd(rune.Value, static c => SKFontManager.Default.MatchCharacter(c)) ?? main;
+            if (!ReferenceEquals(face, current) && part.Length > 0)
+            {
+                runs.Add((part.ToString(), current));
+                part.Clear();
+            }
+            current = face;
+            part.Append(rune.ToString());
+        }
+        if (part.Length > 0)
+            runs.Add((part.ToString(), current));
+        return runs;
+    }
+
+    /// <summary>Shortens text with "…" until it fits.</summary>
+    public string Fit(string text, float maxWidth, float size, FontWeight weight = FontWeight.Regular)
+    {
+        if (Measure(text, size, weight) <= maxWidth)
+            return text;
+        while (text.Length > 1 && Measure(text + "…", size, weight) > maxWidth)
+            text = text[..(char.IsLowSurrogate(text[^1]) && text.Length > 2 ? ^2 : ^1)];
+        return text.TrimEnd() + "…";
+    }
+
+    /// <summary>A small centred status line with a dot in front, e.g. "● running". The dot is drawn, not a character.</summary>
+    public void Status(string text, float y, SKColor color, SKColor dot, float size = 15)
+    {
+        const float r = 4.5f, gap = 6;
+        var width = Measure(text, size, FontWeight.SemiBold);
+        var left = Center - (width + 2 * r + gap) / 2;
+        Circle(left + r, y - size * 0.33f * (Style?.Scale ?? 1f), r, dot);
+        Text(text, left + 2 * r + gap, y, size, color, FontWeight.SemiBold, SKTextAlign.Left);
     }
 
     /// <summary>Word-wraps to at most <paramref name="maxLines"/>, ending with "…" if it had to cut.</summary>
@@ -370,17 +441,23 @@ public sealed class KeyCanvas
         return lines;
     }
 
-    /// <summary>Draws wrapped, centred lines starting at baseline <paramref name="y"/>.</summary>
+    /// <summary>
+    /// Draws wrapped, centred lines starting at baseline <paramref name="y"/>. The line height
+    /// grows with the style's text size, so bigger text never runs into the next line.
+    /// </summary>
     public float TextBlock(string text, float y, float size, SKColor color, int maxLines, float lineHeight,
         FontWeight weight = FontWeight.Regular, float maxWidth = Size - 20)
     {
         foreach (var line in Wrap(text, maxWidth, size, maxLines, weight))
         {
             Text(line, Center, y, size, color, weight);
-            y += lineHeight;
+            y += lineHeight * LineScale;
         }
         return y;
     }
+
+    /// <summary>How much taller lines get with the style's text size; never less than 1.</summary>
+    public float LineScale => Math.Max(1f, Style?.Scale ?? 1f);
 
     /// <summary>An icon size with the style's icon size applied, for actions with their own layout.</summary>
     public float IconSize(float normal, float max) => Math.Min(normal * (Style?.IconScale ?? 1f), max);
@@ -389,20 +466,22 @@ public sealed class KeyCanvas
     /// The standard key layout: an icon above a label at the bottom, or a large icon if there is no
     /// label. Applies the style's icon size; the icon never grows into the label.
     /// <paramref name="drawIcon"/> gets the centre and size to draw at. <paramref name="top"/> is
-    /// the space kept free above the icon (more when an <see cref="AccentPill"/> is shown).
+    /// the space kept free above the icon (more when an <see cref="AccentPill"/> is shown) and
+    /// <paramref name="bottom"/> where the label ends (higher up to leave room for a status line).
     /// </summary>
-    public void IconAndLabel(Action<float, float, float> drawIcon, string label, SKColor textColor, int maxLines = 2, float top = 8)
+    public void IconAndLabel(Action<float, float, float> drawIcon, string label, SKColor textColor, int maxLines = 2, float top = 8,
+        float bottom = 136)
     {
         if (string.IsNullOrWhiteSpace(label))
         {
-            drawIcon(Center, Center, IconSize(104, Size - 2 * top));
+            drawIcon(Center, (top + Size - 8) / 2, IconSize(104, Size - 8 - top));
             return;
         }
-        const float textSize = 21, bottom = 138;
-        var lineHeight = 23 * (Style?.Scale ?? 1f);
-        var lines = Wrap(label, Size - 12, textSize, maxLines, FontWeight.SemiBold);
+        const float textSize = 21, gap = 8;
+        var lineHeight = 24 * (Style?.Scale ?? 1f);
+        var lines = Wrap(label, Size - 16, textSize, maxLines, FontWeight.SemiBold);
         var labelTop = bottom - lines.Count * lineHeight;
-        var room = labelTop - 4 - top;
+        var room = labelTop - gap - top;
         if (room >= 16)
             drawIcon(Center, top + room / 2, IconSize(74, room));
         for (var i = 0; i < lines.Count; i++)
@@ -433,6 +512,50 @@ public sealed class KeyCanvas
         if (tint is { } color)
             paint.ColorFilter = SKColorFilter.CreateBlendMode(color, SKBlendMode.SrcIn);
         Canvas.DrawImage(image, dest, new SKSamplingOptions(SKCubicResampler.Mitchell), paint);
+    }
+
+    /// <summary>Draws an image cropped to fill a rectangle with rounded corners.</summary>
+    public void Cover(SKImage image, SKRect area, float radius, SKPaint? paint = null)
+    {
+        var scale = Math.Max(area.Width / image.Width, area.Height / image.Height);
+        var (w, h) = (area.Width / scale, area.Height / scale);
+        var source = SKRect.Create((image.Width - w) / 2, (image.Height - h) / 2, w, h);
+        Canvas.Save();
+        using (var clip = new SKRoundRect(area, radius))
+            Canvas.ClipRoundRect(clip, antialias: true);
+        // Covers are ~300 px and drawn at a fraction of that: mipmaps keep them from shimmering.
+        Canvas.DrawImage(image, source, area, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear), paint);
+        Canvas.Restore();
+    }
+
+    /// <summary>
+    /// A picture as the whole key, in the frame of the current preset. Use it instead of
+    /// <see cref="Surface"/>; <paramref name="shade"/> (0–1) darkens the lower part for text on top.
+    /// </summary>
+    public void Photo(SKImage image, float shade = 0, SKPaint? paint = null)
+    {
+        var cartoon = Preset == KeyStyle.Cartoon;
+        var area = cartoon ? SKRect.Create(2, 2, Size - 7, Size - 7) : new SKRect(0, 0, Size, Size);
+        Canvas.Clear(cartoon ? Ink : SKColors.Black);
+        Cover(image, area, cartoon ? 18 : 0, paint);
+        if (shade > 0)
+        {
+            using var dark = new SKPaint { IsAntialias = true };
+            dark.Shader = SKShader.CreateLinearGradient(new SKPoint(0, 36), new SKPoint(0, area.Bottom),
+                [SKColors.Black.WithAlpha(0), SKColors.Black.WithAlpha((byte)(170 * shade)), SKColors.Black.WithAlpha((byte)(240 * shade))],
+                [0, 0.45f, 1], SKShaderTileMode.Clamp);
+            Canvas.DrawRoundRect(area, cartoon ? 18 : 0, cartoon ? 18 : 0, dark);
+        }
+        if (Preset == KeyStyle.Glass)
+        {
+            RoundRectOutline(2.75f, 2.75f, Size - 5.5f, Size - 5.5f, 17, 1.5f, SKColors.White.WithAlpha(90));
+        }
+        else if (cartoon)
+        {
+            RoundRectOutline(2, 2, Size - 7, Size - 7, 18, 4, Ink);
+            Canvas.Translate(2.1f, 2.1f);
+            Canvas.Scale(0.95f);
+        }
     }
 
     private SKFont Font(float size, FontWeight weight) =>

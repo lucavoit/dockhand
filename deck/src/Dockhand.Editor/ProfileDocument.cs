@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Dockhand.Core.Configuration;
+using Dockhand.Core.Runtime;
 using Dockhand.Device;
 
 namespace Dockhand.Editor;
@@ -218,6 +219,24 @@ public sealed class ProfileDocument
         if (string.Equals(Profile.StartPage, name, StringComparison.OrdinalIgnoreCase))
             Profile.StartPage = null;
         Changed();
+    }
+
+    /// <summary>
+    /// Sets the programs a page is shown for. A program belongs to one page, so it is taken off
+    /// any other.
+    /// </summary>
+    public void SetPageApps(string name, IEnumerable<string> apps)
+    {
+        var list = apps.Select(a => a.Trim()).Where(a => a.Length > 0).DistinctBy(DeckRuntime.AppKey).ToList();
+        var keys = list.Select(DeckRuntime.AppKey).ToHashSet();
+        foreach (var (other, page) in Profile.Pages)
+        {
+            if (string.Equals(other, name, StringComparison.OrdinalIgnoreCase))
+                page.Apps = list.Count > 0 ? list : null;
+            else if (page.Apps?.RemoveAll(a => keys.Contains(DeckRuntime.AppKey(a))) > 0 && page.Apps.Count == 0)
+                page.Apps = null;
+        }
+        Changed(page: name);
     }
 
     /// <summary>The page the "home" button goes to, and the first one shown.</summary>

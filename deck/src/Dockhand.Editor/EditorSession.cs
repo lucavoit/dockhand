@@ -324,6 +324,38 @@ public sealed class EditorSession : IDisposable
         Changed?.Invoke();
     }
 
+    /// <summary>Programs that bring this page up when they come to the front.</summary>
+    public IReadOnlyList<string> PageApps => Document.Profile.Pages.GetValueOrDefault(Page)?.Apps ?? [];
+
+    public void SetPageApps(IEnumerable<string> apps)
+    {
+        Document.SetPageApps(Page, apps);
+        Changed?.Invoke();
+    }
+
+    /// <summary>Programs with a window right now, for the dropdown.</summary>
+    public static IReadOnlyList<string> OpenPrograms()
+    {
+        var names = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var process in System.Diagnostics.Process.GetProcesses())
+        {
+            using (process)
+            {
+                try
+                {
+                    if (process.Id != Environment.ProcessId && process.MainWindowHandle != IntPtr.Zero && process.MainWindowTitle.Length > 0
+                        && process.ProcessName is not ("ApplicationFrameHost" or "TextInputHost" or "Dockhand"))
+                        names.Add(process.ProcessName);
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
+                {
+                    // Closed meanwhile, or not ours to look at.
+                }
+            }
+        }
+        return [.. names];
+    }
+
     public void DeletePage()
     {
         Document.DeletePage(Page);

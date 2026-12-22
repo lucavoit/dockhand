@@ -49,6 +49,9 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     private Timer? _saverTimer;
     private volatile bool _locked;
     private bool _sleptWhileLocked;
+    private string? _frontApp;
+    private string? _autoPage;   // the page shown because of the app in front
+    private string? _returnPage; // the page before that
 
     public DeckRuntime(DeviceWatcher watcher, ProfileStore profiles, ActionRegistry registry, ServiceSupervisor supervisor,
         FrameCache cache, IServiceProvider provider, ILoggerFactory loggers, PressStats? stats = null)
@@ -223,6 +226,52 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         ShowPage(page, pushCached: true);
     }
 
+    /// <summary>
+    /// Called when another program comes to the front: shows the page that belongs to it, or goes
+    /// back to the page from before once a program without one is in front. A page picked by hand
+    /// stays until the next program with a page.
+    /// </summary>
+    public void SetFrontApp(string? program)
+    {
+        if (string.IsNullOrWhiteSpace(program) || _locked)
+            return;
+        string show;
+        lock (_gate)
+        {
+            var app = AppKey(program);
+            if (app == _frontApp)
+                return;
+            _frontApp = app;
+            var match = _profile.Pages.FirstOrDefault(p => p.Value.Apps?.Any(a => AppKey(a) == app) == true).Key;
+            var onAutoPage = _autoPage is not null && string.Equals(_page, _autoPage, StringComparison.OrdinalIgnoreCase);
+            if (match is not null)
+            {
+                if (string.Equals(match, _page, StringComparison.OrdinalIgnoreCase))
+                    return;
+                if (!onAutoPage)
+                    _returnPage = _page;
+                _autoPage = show = match;
+            }
+            else
+            {
+                _autoPage = null;
+                if (!onAutoPage)
+                    return;
+                show = _returnPage is { } back && _profile.Pages.ContainsKey(back) ? back : _profile.FirstPage;
+            }
+        }
+        _log.LogDebug("{App} is in front: page '{Page}'", program, show);
+        ShowPage(show, pushCached: true);
+    }
+
+    /// <summary>"C:\…\Code.exe", "code.exe" and "Code" are the same program.</summary>
+    public static string AppKey(string program)
+    {
+        var name = program.Trim().Trim('"');
+        name = name[(name.LastIndexOfAny(['\\', '/']) + 1)..];
+        return (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name).ToLowerInvariant();
+    }
+
     public string HomePage
     {
         get
@@ -267,7 +316,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             _page = page;
 
             // Instant page switch: last frames of the new page go out before actions are created.
-            if (pushCached && session is not null)
+            if (pushCached && session is not null && !IsScreensaverOn)
             {
                 foreach (var (key, jpeg) in _cache.Load(session.Model, page))
                 {

@@ -153,9 +153,10 @@ public sealed class MainWindow : Window
         var add = Ui.Button("+", "ghost", "Add a page");
         add.Padding = new Thickness(10, 4);
         add.Click += (_, _) => _session.AddPage();
-        var more = Ui.Button("⋯", "ghost", "Rename or delete this page, or make it the home page");
+        var more = Ui.Button("⋯", "ghost", "Rename or delete this page, make it the home page, or show it for certain apps");
         more.Padding = new Thickness(10, 4);
         more.Flyout = PageFlyout();
+        more.Name = "PageMenu";
         var tabs = new Border
         {
             Background = Ui.Surface, BorderBrush = Ui.LineSoft, BorderThickness = new Thickness(1),
@@ -273,9 +274,56 @@ public sealed class MainWindow : Window
         panel.Children.Add(row);
         var home = Ui.Button("Make this the home page", "ghost", "Where a \"home\" button goes, and the first page shown");
         panel.Children.Add(home);
+        panel.Children.Add(Ui.Label("Show while in front"));
+        var apps = new WrapPanel { MaxWidth = 240 };
+        var pick = new ComboBox { Width = 220, PlaceholderText = "Add an open app…", Name = "PageAppPicker" };
+        var typed = new TextBox { Width = 220, PlaceholderText = "or type it: Code.exe", Name = "PageAppName" };
+        panel.Children.Add(apps);
+        panel.Children.Add(pick);
+        panel.Children.Add(typed);
+        panel.Children.Add(new TextBlock
+        {
+            Text = "The deck switches to this page when one of these apps comes to the front, and back when you leave it.",
+            Foreground = Ui.Faint, FontSize = 12, TextWrapping = TextWrapping.Wrap, MaxWidth = 220,
+        });
+        void ShowApps()
+        {
+            apps.Children.Clear();
+            foreach (var app in _session.PageApps)
+            {
+                var chip = Ui.Button(app + "  ✕", "ghost", "Remove");
+                chip.Margin = new Thickness(0, 0, 6, 6);
+                chip.Click += (_, _) =>
+                {
+                    _session.SetPageApps(_session.PageApps.Where(a => a != app));
+                    ShowApps();
+                };
+                apps.Children.Add(chip);
+            }
+            apps.IsVisible = apps.Children.Count > 0;
+            pick.ItemsSource = EditorSession.OpenPrograms().Except(_session.PageApps, StringComparer.OrdinalIgnoreCase).ToList();
+            pick.SelectedItem = null;
+        }
+        void AddApp(string? app)
+        {
+            if (string.IsNullOrWhiteSpace(app))
+                return;
+            _session.SetPageApps(_session.PageApps.Append(app));
+            ShowApps();
+        }
+        pick.SelectionChanged += (_, _) => AddApp(pick.SelectedItem as string);
+        typed.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Enter)
+                return;
+            AddApp(typed.Text);
+            typed.Text = "";
+        };
         var flyout = new Flyout { Content = panel };
         flyout.Opened += (_, _) =>
         {
+            ShowApps();
+            typed.Text = "";
             box.Text = _session.Page;
             error.Text = "";
             var isHome = string.Equals(_session.Page, _session.HomePage, StringComparison.OrdinalIgnoreCase);
