@@ -309,6 +309,27 @@ public sealed class MenuTests : IDisposable
     });
 
     [Fact]
+    public void Toggl_and_songs_are_there_from_the_start()
+    {
+        var path = Path.Combine(_dir, "seeded.json");
+        var fresh = new ProfileDocument(path);
+        Assert.Equal(["Songs=media", "Toggl=toggl"], Seen(fresh.Profile));
+
+        // An existing profile gets them too, but not a second menu of a kind it has, nor a taken name.
+        Assert.Equal(["Songs=media", "Work=toggl"], Seen(ProfileJson.Parse("""{ "menus": { "Work": { "show": "toggl" } } }""")));
+        Assert.Equal(["Songs=media", "Toggl 2=toggl", "toggl=own"], Seen(ProfileJson.Parse("""{ "menus": { "toggl": {} } }""")));
+
+        // A deleted one stays away.
+        File.WriteAllText(path, """{ "pages": { "main": {} } }""");
+        var document = new ProfileDocument(path);
+        document.DeleteMenu("Songs");
+        document.Save();
+        Assert.Equal(["Toggl=toggl"], Seen(new ProfileDocument(path).Profile));
+
+        static IEnumerable<string> Seen(Profile profile) => profile.Menus.Select(m => $"{m.Key}={m.Value.Show}").Order(StringComparer.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void Popups_of_the_first_version_become_menus()
     {
         var profile = ProfileJson.Parse("""
@@ -740,7 +761,7 @@ public sealed class MenuTests : IDisposable
         Assert.Equal("Menu", session.SlotOf(Control.Key(1))!.Menu);
         session.Undo();
         Assert.Null(session.SlotOf(Control.Key(1)));
-        Assert.Empty(session.Menus);
+        Assert.Equal(["Toggl", "Songs"], session.Menus); // the ready-made ones
         session.Redo();
         session.EditMenu("Menu");
         await settle();
