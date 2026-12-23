@@ -214,6 +214,35 @@ Microsoft Teams) asked Simple Icons to remove theirs, so use your own PNG for th
 | `toggl.knob` | knob | Turn to pick a project (shown on the Toggl timer key for 5 s), press to start it; press without a pick stops or resumes. |
 | `toggl.switch` | key | `projectId` (empty = stop key), `workspaceId`, `projectName`, `projectColor`, `description`, `label`, `icon`. In the editor, pick the project from a dropdown; it fills in the first four. |
 
+## Key groups
+
+Neighbouring display keys can show **one bigger picture** together while every key keeps its own
+action. Select a key in the editor and, under *Group keys*, pick a size that starts at it: 2 wide,
+3 wide, 2 tall, 2 × 2 or all six. A group is always a rectangle.
+
+![Key groups: clock, PC stats, now playing and text across keys](docs/images/groups.png)
+
+In `profile.json`:
+
+```json
+"main": {
+  "groups": [ { "column": 0, "row": 0, "columns": 3, "rows": 1, "show": "clock", "gap": 14, "indicator": "icon" } ],
+  "keys": [ { "action": "audio.mute" }, { "action": "system.screenshot", "indicator": "text" } ]
+}
+```
+
+- `show`: `clock`, `stats` (CPU, RAM, GPU, disk, temperature, network), `media` (the song that plays), `text`
+  (`text`, spread over the keys word by word) or `image` (`image`: a picture or an icon).
+- `layout`: made for the group's shape; empty takes the first that fits. Clock: `time` (hours and minutes, the
+  free keys show weekday and date), `digits` (2 × 2, one digit per key). Media: `side` (cover and title, one
+  row), `cover` (the cover as background, words on the bottom keys). Stats: `ring` or `bar`, one reading per key.
+- `gap`: the space between two keys as the picture sees it, 0–40. The real gap hides that much of the
+  picture, so shapes carry on across keys.
+- `indicator`: `off` (default), `icon`, `text` or `both` names each key's action at the bottom of its part of
+  the picture; `plain` drops the dark pill behind it. A key's own `indicator` wins over the group's.
+- Backgrounds and pictures run across the gaps, but every number, word and icon sits inside one key with a
+  margin, so a gap never cuts anything. A test checks this for every layout and shape.
+
 ## The editor's shelf
 
 Every action and menu is a tile under the deck that looks like the finished key. Round tiles need a
@@ -369,6 +398,9 @@ Decisions that shape the code, and why. New ones get added here.
 | **Press counts per page and control**, reset when the action changes | A key that got a new action starts at zero, so "never pressed" means the current action. Saved about once a minute, not on every press. | Counting per action type. |
 | **Vulnerable packages fail CI** (`security.yml`: NuGet audit on every PR and weekly) | Covers direct and indirect packages of the app, editor, tests and installer at every severity, with the tool that ships in the .NET SDK. | A third-party scanning service. |
 | **Dependabot proposes minor and patch updates only** (NuGet) | Major versions change APIs (SkiaSharp 4 breaks our build), so they are done by hand when there is a reason. The vulnerability check still covers the versions in use. | Weekly PRs that can't be merged. |
+| **Key groups are rectangles that only decide the picture** (`pages.*.groups`) | A group joins neighbouring display keys into one picture (clock, PC stats, now playing, text or an image) while every key keeps its own action, so a bigger display never costs a key. Rectangles only, because a picture needs straight edges to be cut cleanly. | Merging keys into one big key with one action. |
+| **Built-in group layouts keep every number and word inside one key** | Backgrounds and pictures run across the gaps between keys (the gap setting says how much of the picture the real gap hides), but text, numbers and icons never do. A test draws every layout on every shape and fails if anything reaches a key's edge. | Letting text run over several keys and trusting the margin. |
+| **An optional action indicator per key on a group's picture** | Off by default for a clean picture; icon, text or both, set for the group and overridable per key, so a key can still say what it does. | Always showing the action's own icon, which would cut up the picture. |
 | **MSI via InstallKit, for all users, autostart from Task Scheduler** | The installer adds a task that starts Dockhand when you sign in, without the Startup folder's delay. The deck itself runs without admin rights. | Startup folder shortcut. |
 
 ## Brand

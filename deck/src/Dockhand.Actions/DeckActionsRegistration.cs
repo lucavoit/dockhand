@@ -34,6 +34,7 @@ public static class DeckActionsRegistration
         services.AddDeckAction<MediaKeyAction>("media.key", "Media key", "Media", "Play/pause, next, previous, mute, volume.");
         services.AddDeckAction<AudioMuteAction>("audio.mute", "Mute toggle", "Media", "Mutes speakers or microphone and shows whether they are muted.");
         services.AddDeckService<NowPlayingService>();
+        services.AddSingleton<Dockhand.Core.Configuration.IGroupData, GroupData>();
         services.AddDeckAction<NowPlayingAction>("media.nowPlaying", "Now playing", "Media", "Cover and title of the current song, the app's logo when nothing plays. Press opens the app.", ActionPlacement.Screen);
         services.AddDeckAction<VolumeKnobAction>("media.volume", "Volume", "Media", "Turn for volume, press to mute.", ActionPlacement.Knob);
         services.AddDeckAction<KnobKeysAction>("knob.keys", "Knob hotkeys", "System", "A hotkey per turn direction and on press.", ActionPlacement.Knob);

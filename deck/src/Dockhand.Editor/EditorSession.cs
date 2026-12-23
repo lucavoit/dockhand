@@ -61,6 +61,12 @@ public sealed partial class EditorSession : IDisposable
         if (_live is { Frames: { } frames } live && string.Equals(live.Page, Page, StringComparison.OrdinalIgnoreCase)
             && frames.TryGetValue(index, out var png) && png is not null && !Document.Dirty)
             return png;
+        if (GroupCell(index) is { } member)
+        {
+            var slot = SlotOf(Control.Key(index));
+            return GroupPainter.Preview(member.Group, member.Column, member.Row, Catalog.GroupData,
+                GroupPainter.IndicatorOf(slot, member.Group, Catalog.Registry), KeyStyle.Merge(Document.Profile.Style, slot?.Style));
+        }
         return Catalog.Preview(SlotOf(Control.Key(index)), Document.Profile.Style, Document.Profile);
     }
 

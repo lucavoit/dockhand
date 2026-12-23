@@ -23,6 +23,9 @@ public sealed class ActionCatalogView : IDisposable
 {
     private readonly ServiceProvider _provider;
 
+    /// <summary>Live readings for previews of key groups; null if the host has none.</summary>
+    public Dockhand.Core.Configuration.IGroupData? GroupData => _provider.GetService<Dockhand.Core.Configuration.IGroupData>();
+
     public ActionCatalogView(Action<IServiceCollection>? extra = null, ISecretStore? secrets = null, string? connectDirectory = null)
     {
         var services = new ServiceCollection();

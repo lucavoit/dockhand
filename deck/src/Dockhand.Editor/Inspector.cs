@@ -29,7 +29,7 @@ internal sealed partial class Inspector : FormPanel
         _draggable = draggable;
     }
 
-    private string SelectionKey => $"{_session.EditingDeckStyle}|{_session.Page}|{_session.Selected}|{_session.SelectedSlot?.Action}|{_session.SelectedSlot?.Menu}|{_session.SelectedSlot?.Display?.Action}|{MenuKey}|{_session.Document.Pages.Count}|{_session.ActivePart}|{_session.Live}|{_session.Revision}";
+    private string SelectionKey => $"{_session.EditingDeckStyle}|{_session.Page}|{_session.Selected}|{_session.SelectedSlot?.Action}|{_session.SelectedSlot?.Menu}|{_session.SelectedSlot?.Display?.Action}|{MenuKey}|{_session.Document.Pages.Count}|{_session.ActivePart}|{_session.Live}|{_session.Revision}|{_session.GroupsKey}|{_session.SelectedSlot?.Indicator}";
 
     public void RebuildIfSelectionChanged()
     {
@@ -78,7 +78,10 @@ internal sealed partial class Inspector : FormPanel
             }
 
             if (whole is null)
+            {
+                BuildGroup(control);
                 return;
+            }
 
             // Title: actions with their own "label" setting use that instead, unless the profile already has a title.
             var fields = slot is null ? [] : _session.Catalog.Fields(slot.Action);
@@ -113,6 +116,8 @@ internal sealed partial class Inspector : FormPanel
                 foreach (var field in _session.Catalog.StyleFields)
                     appearance.Children.Add(FieldEditor(style, field, v => _session.SetStyle(control, v)));
             }
+
+            BuildGroup(control);
 
             // Actions
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 2, 0, 0) };

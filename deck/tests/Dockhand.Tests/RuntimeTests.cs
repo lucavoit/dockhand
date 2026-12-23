@@ -109,6 +109,29 @@ public sealed class RuntimeTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Grouped_keys_share_one_picture_and_keep_their_own_press()
+    {
+        CounterAction.Downs = CounterAction.Ups = 0;
+        Directory.CreateDirectory(_root);
+        File.WriteAllText(Path.Combine(_root, "profile.json"), """
+            { "pages": { "main": {
+                "groups": [ { "column": 0, "row": 0, "columns": 2, "rows": 1, "show": "text", "text": "Hello world" } ],
+                "keys": [ { "action": "test.counter" } ] } } }
+            """);
+        var host = await StartAsync();
+        host.Services.GetRequiredService<GateService>().Open();
+
+        // key 0 has an action, key 1 has none: both show their part of the group, not the action's red or the empty black
+        await Wait.Until(() => LastFrame(0) is not null && LastFrame(1) is not null && LastFrame(2) is { } black && IsColor(black, SKColors.Black));
+        Assert.False(IsColor(LastFrame(0)!, SKColors.Red));
+        Assert.False(IsColor(LastFrame(1)!, SKColors.Black));
+        Assert.NotEqual(LastFrame(0), LastFrame(1));
+
+        _device.Stream!.Press(0x01);
+        await Wait.Until(() => CounterAction.Downs == 1, because: "the grouped key still does its action");
+    }
+
+    [Fact]
     public async Task Unchanged_frames_are_not_resent()
     {
         var host = await StartAsync();

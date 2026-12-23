@@ -46,6 +46,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     private long _previewLeaseUntil;
     private static readonly TimeSpan PreviewLease = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan IdleCheck = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan GroupTick = TimeSpan.FromSeconds(1);
     private readonly object _saverGate = new();
     private readonly Stopwatch _saverClock = new();
     private Timer? _saverTimer;
@@ -56,6 +57,9 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     private string? _frontApp;
     private string? _autoPage;   // the page shown because of the app in front
     private string? _returnPage; // the page before that
+    private readonly Timer _groupTimer;
+    private readonly Dictionary<string, string> _groupStamps = new();
+    private IGroupData? _groupData;
 
     public DeckRuntime(DeviceWatcher watcher, ProfileStore profiles, ActionRegistry registry, ServiceSupervisor supervisor,
         FrameCache cache, IServiceProvider provider, ILoggerFactory loggers, PressStats? stats = null, PopupMenus? popups = null)
@@ -74,6 +78,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         _page = _profile.FirstPage;
         _idleTimer = new Timer(_ => CheckIdle(), null, IdleCheck, IdleCheck);
         _resumeTimer = new Timer(_ => ReconnectDeck());
+        _groupTimer = new Timer(_ => TickGroups(), null, GroupTick, GroupTick);
     }
 
     public string CurrentPage { get { lock (_gate) return _page; } }
@@ -367,6 +372,10 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         List<Binding> removed = [];
         List<Binding> added = [];
         _popups?.Cancel(); // it belongs to a control of the page before
+        lock (_groupStamps)
+            _groupStamps.Clear();
+        foreach (var kind in definition.Groups?.Select(g => g.Show).Distinct() ?? [])
+            Groups?.Prepare(kind);
 
         lock (_gate)
         {
@@ -498,6 +507,11 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
                 empty = !_bindings.ContainsKey(Control.Key(key));
             if (!empty)
                 continue;
+            if (session is not null && GroupOf(key, session.Model.DisplayKeys) is { } member)
+            {
+                RenderGroupKey(session, page, key, member);
+                continue;
+            }
             SetPreview(key, null);
             if (session is null)
                 continue;
@@ -819,6 +833,75 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             binding.RequestRedraw();
     }
 
+    // ---- key groups ----
+
+    private IGroupData? Groups => _groupData ??= _provider.GetService<IGroupData>();
+
+    private static int ColumnsOf(int displayKeys) => displayKeys <= 6 ? 3 : 5;
+
+    /// <summary>The group of the current page this key belongs to, with its cell in it.</summary>
+    private (KeyGroup Group, int Column, int Row)? GroupOf(int key, int displayKeys)
+    {
+        string page;
+        lock (_gate)
+            page = _page;
+        return _profile.Pages.GetValueOrDefault(page)?.GroupOf(key, ColumnsOf(displayKeys)) is { } member && member.Group.Keys(ColumnsOf(displayKeys)).All(k => k < displayKeys)
+            ? member : null;
+    }
+
+    /// <summary>Draws and sends a key of a group that has no action of its own.</summary>
+    private void RenderGroupKey(DeckSession session, string page, int key, (KeyGroup Group, int Column, int Row) member)
+    {
+        var frame = GroupFrame.Take(member.Group, Groups, DateTime.Now);
+        void Draw(KeyCanvas c) => GroupPainter.Draw(c, member.Group, member.Column, member.Row, frame);
+        SetPreview(key, KeyRenderer.RenderPreviewPng(Draw, style: _profile.Style));
+        Upload(session, page, key, KeyRenderer.Render(session.Model, Draw, _profile.Style), cache: false);
+    }
+
+    /// <summary>Once a second: draws a group again when what it shows has changed (the minute, a reading, the song).</summary>
+    private void TickGroups()
+    {
+        try
+        {
+            var session = _session;
+            if (IsAsleep || IsScreensaverOn || _locked || (session is null && !PreviewActive))
+                return;
+            string page;
+            lock (_gate)
+                page = _page;
+            if (_profile.Pages.GetValueOrDefault(page)?.Groups is not { Count: > 0 } groups)
+                return;
+            var displayKeys = session?.Model.DisplayKeys ?? KeysWithoutModel;
+            var columns = ColumnsOf(displayKeys);
+            var now = DateTime.Now;
+            for (var i = 0; i < groups.Count; i++)
+            {
+                var group = groups[i];
+                var stamp = GroupFrame.Take(group, Groups, now).Stamp(group);
+                lock (_groupStamps)
+                {
+                    if (_groupStamps.TryGetValue($"{page}#{i}", out var known) && known == stamp)
+                        continue;
+                    _groupStamps[$"{page}#{i}"] = stamp;
+                }
+                foreach (var key in group.Keys(columns).Where(k => k < displayKeys))
+                {
+                    Binding? binding;
+                    lock (_gate)
+                        _bindings.TryGetValue(Control.Key(key), out binding);
+                    if (binding is not null)
+                        binding.RequestRedraw();
+                    else if (session is not null && GroupOf(key, displayKeys) is { } member)
+                        RenderGroupKey(session, page, key, member);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Redrawing key groups failed");
+        }
+    }
+
     // ---- rendering ----
 
     private void Render(Binding binding)
@@ -843,10 +926,19 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     {
         if (IsScreensaverOn)
             return; // drawn again when the screensaver ends
-        var live = binding.ShownReady;
+        var grouped = GroupOf(control.Index, session?.Model.DisplayKeys ?? KeysWithoutModel);
+        var live = binding.ShownReady || grouped is not null;
         var style = KeyStyle.Merge(_profile.Style, binding.Slot.Style);
         Action<KeyCanvas> draw = canvas =>
         {
+            if (grouped is { } member)
+            {
+                // The group draws the picture; the key keeps its action, and can say which one on top.
+                GroupPainter.Draw(canvas, member.Group, member.Column, member.Row, GroupFrame.Take(member.Group, Groups, DateTime.Now),
+                    GroupPainter.IndicatorOf(binding.Slot, member.Group, _registry));
+                DrawStatus(canvas, binding, true);
+                return;
+            }
             if (live)
                 binding.Shown.Render(canvas);
             else
@@ -874,7 +966,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             live = false;
         }
         if (session is not null && jpeg is not null && !IsScreensaverOn && !KeepCachedFrame(session, binding, control.Index, live))
-            Upload(session, CurrentPage, control.Index, jpeg, cache: live && binding.Flash is null && !binding.Shown.IsAnimated);
+            Upload(session, CurrentPage, control.Index, jpeg, cache: grouped is null && live && binding.Flash is null && !binding.Shown.IsAnimated);
     }
 
     private bool KeepCachedFrame(DeckSession session, Binding binding, int key, bool live)
@@ -989,6 +1081,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     public void Dispose()
     {
         _idleTimer.Dispose();
+        _groupTimer.Dispose();
         _saverTimer?.Dispose();
     }
 
