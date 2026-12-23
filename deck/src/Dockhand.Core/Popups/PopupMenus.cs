@@ -60,21 +60,22 @@ public sealed class PopupMenus : IDisposable
     /// Handles an input if it belongs to a menu. False = the control does its normal job.
     /// <paramref name="name"/> and <paramref name="opens"/> are the menu this control opens, if any,
     /// and <paramref name="style"/> is how the control looks; the menu's own style wins over it.
+    /// A turn opens it only with <paramref name="onTurn"/>, and already moves the choice.
     /// </summary>
-    public bool Handle(InputEvent input, string? name, DeckMenu? opens, KeyStyle? style = null)
+    public bool Handle(InputEvent input, string? name, DeckMenu? opens, KeyStyle? style = null, bool onTurn = false)
     {
         lock (_gate)
         {
             if (input.Kind == InputKind.Up)
                 return _taken.Remove(input.Control);
-            var taken = HandleLocked(input, name, opens, style);
+            var taken = HandleLocked(input, name, opens, style, onTurn);
             if (input.Kind == InputKind.Down)
                 _ = taken ? _taken.Add(input.Control) : _taken.Remove(input.Control);
             return taken;
         }
     }
 
-    private bool HandleLocked(InputEvent input, string? name, DeckMenu? opens, KeyStyle? style)
+    private bool HandleLocked(InputEvent input, string? name, DeckMenu? opens, KeyStyle? style, bool onTurn)
     {
         if (_menu is { } menu)
         {
@@ -83,7 +84,10 @@ public sealed class PopupMenus : IDisposable
                 if (_confirmed)
                     return true; // still turning or pressing for the choice that was just taken
                 if (input.Kind == InputKind.Down)
+                {
+                    _log.LogInformation("Menu: {Knob} pressed after {Ms} ms, takes the choice", input.Control, Environment.TickCount64 - _openedAt);
                     Choose(pressed: true);
+                }
                 else
                 {
                     menu.Turn(input.Delta);
@@ -93,14 +97,25 @@ public sealed class PopupMenus : IDisposable
             }
             if (input.Kind == InputKind.Down && !_confirmed)
             {
+                _log.LogInformation("Menu closed by {Control} after {Ms} ms", input.Control, Environment.TickCount64 - _openedAt);
                 Close(); // something else was pressed: drop the choice
                 if (input.Control == _opener)
                     return true;
             }
         }
-        if (input.Kind != InputKind.Down || opens is null || !_display.IsAvailable || Kind(opens.Show) is not { } kind)
+        if (input.Kind != InputKind.Down && (!onTurn || IsOpen) || string.IsNullOrEmpty(name))
+            return false; // turning another knob must not replace an open menu
+        var kind = Kind(opens?.Show);
+        if (opens is null || kind is null || !_display.IsAvailable)
+        {
+            _log.LogWarning("{Control} can't open menu '{Menu}': {Reason}", input.Control, name,
+                opens is null ? "there is no menu with that name" : kind is null ? $"unknown kind '{opens.Show}'" : "menus can't be shown here");
             return false;
-        Open(input.Control, kind, name ?? "", opens, style);
+        }
+        _log.LogInformation("{Control} opens menu '{Menu}', turned with {Knob}", input.Control, name, Control.Knob(opens.Knob));
+        Open(input.Control, kind, name, opens, style);
+        if (input.Kind == InputKind.Turn && input.Control == _knob)
+            _menu!.Turn(input.Delta);
         return true;
     }
 

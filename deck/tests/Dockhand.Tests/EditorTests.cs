@@ -366,31 +366,6 @@ public sealed class EditorTests : IDisposable
             }
             Assert.False(session.Document.Dirty);
 
-            // The screensaver picture's placement, with a preview that follows.
-            window.Show(SettingsTab.Screen);
-            Dispatcher.UIThread.RunJobs();
-            var picture = Path.Combine(Path.GetDirectoryName(path)!, "picture.png");
-            using (var cover = NowPlayingTests.Cover(640, 300))
-            using (var png = cover.Encode())
-                File.WriteAllBytes(picture, png.ToArray());
-            session.SetScreen(JsonSerializer.SerializeToElement(new { screensaverImage = picture }));
-            window.Show(SettingsTab.Screen);
-            var preview = window.GetLogicalDescendantsOfType<Avalonia.Controls.Image>().Single(i => i.Name == "ScreensaverPreview");
-            var before = preview.Source;
-            window.GetLogicalDescendantsOfType<Avalonia.Controls.ComboBox>().Single().SelectedItem = ScreenSettings.Fit;
-            Dispatcher.UIThread.RunJobs();
-            Assert.Equal(ScreenSettings.Fit, session.Document.Profile.Screen!.ScreensaverFit);
-            Assert.NotSame(before, preview.Source);
-            if (Environment.GetEnvironmentVariable("DOCKHAND_SCREENSHOTS") is { Length: > 0 } output)
-            {
-                window.Height = 1250;
-                Dispatcher.UIThread.RunJobs();
-                Avalonia.Headless.AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-#pragma warning disable CS0618 // simplest way to write a PNG
-                Avalonia.Headless.HeadlessWindowExtensions.CaptureRenderedFrame(window)?.Save(Path.Combine(output, "settings-screensaver.png"));
-#pragma warning restore CS0618
-            }
-
             // Turning the remote on shows its link right away.
             window.Show(SettingsTab.Remote);
             Dispatcher.UIThread.RunJobs();

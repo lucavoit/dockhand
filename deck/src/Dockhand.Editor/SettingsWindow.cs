@@ -17,7 +17,7 @@ using Dockhand.Core.Runtime;
 
 namespace Dockhand.Editor;
 
-internal enum SettingsTab { Screen, Popup, Inputs, Remote, Apps, Backup, Usage }
+internal enum SettingsTab { Popup, Inputs, Remote, Apps, Backup, Usage }
 
 /// <summary>Everything that isn't about one key or how keys look. Changes apply right away, like in the editor.</summary>
 internal sealed class SettingsWindow : Window
@@ -40,7 +40,7 @@ internal sealed class SettingsWindow : Window
         var nav = new StackPanel { Spacing = 4, Margin = new Thickness(12, 18) };
         foreach (var (tab, name) in new[]
         {
-            (SettingsTab.Screen, "Screensaver and sleep"), (SettingsTab.Popup, "On-screen deck"), (SettingsTab.Inputs, "Other inputs"), (SettingsTab.Remote, "Phone remote"),
+            (SettingsTab.Popup, "On-screen deck"), (SettingsTab.Inputs, "Other inputs"), (SettingsTab.Remote, "Phone remote"),
             (SettingsTab.Apps, "Connected apps"), (SettingsTab.Backup, "Backups"), (SettingsTab.Usage, "Usage"),
         })
         {
@@ -65,7 +65,7 @@ internal sealed class SettingsWindow : Window
             if (e.Key == Avalonia.Input.Key.Escape)
                 Close();
         };
-        Show(SettingsTab.Screen);
+        Show(SettingsTab.Popup);
     }
 
     public void Show(SettingsTab tab)
@@ -90,7 +90,6 @@ internal sealed class SettingsPanel(EditorSession session) : FormPanel(session)
             var profile = _session.Document.Profile;
             switch (tab)
             {
-                case SettingsTab.Screen: BuildScreen(); break;
                 case SettingsTab.Popup: BuildPopup(profile); break;
                 case SettingsTab.Inputs: BuildInputs(profile); break;
                 case SettingsTab.Remote: BuildRemote(profile); break;
@@ -103,26 +102,6 @@ internal sealed class SettingsPanel(EditorSession session) : FormPanel(session)
         {
             _building = false;
         }
-    }
-
-    private void BuildScreen()
-    {
-        var screenCard = Section("Screensaver and sleep", "When nobody touches the deck. Any press ends the screensaver and does nothing else.");
-        var screen = new SettingsEditor(_session.Catalog.ScreenFields, _session.ScreenValues());
-        var preview = new Image { MaxWidth = 270, HorizontalAlignment = HorizontalAlignment.Center, Name = "ScreensaverPreview" };
-        void ShowPreview() => preview.Source = new Avalonia.Media.Imaging.Bitmap(new MemoryStream(
-            Dockhand.Core.Runtime.DeckRuntime.ScreensaverPreview(_session.Document.Profile.Screen ?? new ScreenSettings(), DateTime.Now)));
-        foreach (var field in _session.Catalog.ScreenFields)
-        {
-            if (field.Key == "screensaverImage")
-                screenCard.Children.Add(preview);
-            screenCard.Children.Add(FieldEditor(screen, field, v =>
-            {
-                _session.SetScreen(v);
-                ShowPreview();
-            }));
-        }
-        ShowPreview();
     }
 
     private void BuildPopup(Profile profile) =>
@@ -285,7 +264,7 @@ internal sealed class SettingsPanel(EditorSession session) : FormPanel(session)
     private void BuildApps(Profile profile)
     {
         SectionCard<ConnectSettings>("Connected apps",
-            "Other programs on this PC can add keys to your deck (see docs/CONNECT.md). They show up under their own name in the shelf, and each one needs your OK the first time.",
+            "Other programs on this PC can add keys to your deck with Dockhand Connect. They show up under their own name in the shelf, and each one needs your OK the first time.",
             profile.Connect, (p, v) => p.Connect = v, v => v.IsDefault);
         var list = Section("Allowed apps", "Removing an app takes its permission away at once. Its keys stay in your profile and show \u201CRemoved\u201D until you allow the app again.");
         list.Children.Add(new TextBlock { Text = "Asking Dockhand\u2026", Foreground = Ui.Dim });
@@ -352,7 +331,7 @@ internal sealed class SettingsPanel(EditorSession session) : FormPanel(session)
 
     private void BuildBackup(Profile profile)
     {
-        var backupCard = SectionCard<BackupSettings>("Backups", "A copy of the profile and its images after every change. Secrets are never included.",
+        var backupCard = SectionCard<BackupSettings>("Backups", "Dockhand saves a copy of your setup after every change. Passwords are never included.",
             profile.Backup, (p, v) => p.Backup = v, v => v.IsDefault);
         var transfer = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         var export = Ui.Button("Export…", "ghost", "Save the profile and its images as one .dockhand file");
@@ -369,12 +348,19 @@ internal sealed class SettingsPanel(EditorSession session) : FormPanel(session)
         var card = Section(title, note);
         var fields = SettingsSchema.ForSettings(typeof(T));
         var editor = new SettingsEditor(fields, EditorSession.SectionValues(current));
-        foreach (var field in fields)
-            card.Children.Add(FieldEditor(editor, field, v =>
-            {
-                _session.SetSection(v, assign, isDefault);
-                edited?.Invoke();
-            }));
+        void Add(StackPanel to, SettingField field) => to.Children.Add(FieldEditor(editor, field, v =>
+        {
+            _session.SetSection(v, assign, isDefault);
+            edited?.Invoke();
+        }));
+        foreach (var field in fields.Where(f => !f.Advanced))
+            Add(card, field);
+        if (fields.Any(f => f.Advanced))
+        {
+            var more = Folded("settings-" + typeof(T).Name, "More options");
+            foreach (var field in fields.Where(f => f.Advanced))
+                Add(more, field);
+        }
         return card;
     }
 

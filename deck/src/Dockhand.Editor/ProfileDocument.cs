@@ -40,7 +40,7 @@ public sealed class ProfileDocument
         if (!File.Exists(Path))
         {
             _lastWrite = DateTime.MinValue;
-            return new Profile { Pages = new(StringComparer.OrdinalIgnoreCase) { ["main"] = new Page() } };
+            return Parse("{}");
         }
         _lastWrite = File.GetLastWriteTimeUtc(Path);
         return Parse(File.ReadAllText(Path));
@@ -172,11 +172,14 @@ public sealed class ProfileDocument
         Changed("section");
     }
 
-    public void SetScreen(ScreenSettings? screen)
+    /// <summary>Stands for the screensaver where an undo step names its page; no page can be called that.</summary>
+    internal const string ScreensaverPage = "\0screensaver";
+
+    public void SetScreen(ScreenSettings? screen, string mergeKey = "screen")
     {
         Profile.Screen = screen;
         Profile.SleepAfterMinutes = 0; // moved into "screen"
-        Changed("screen");
+        Changed(mergeKey, ScreensaverPage);
     }
 
     public string AddPage(string? name = null)
@@ -268,6 +271,8 @@ public sealed class ProfileDocument
     /// <summary>Deletes a menu. Controls that opened it get their own press back, or become empty.</summary>
     public void DeleteMenu(string name)
     {
+        if (Profile.IsReadyMade(name))
+            throw new InvalidOperationException($"The menu '{name}' is always there.");
         var openers = OpenersOf(name);
         Profile.Menus = Profile.Menus.Where(m => !string.Equals(m.Key, name, StringComparison.OrdinalIgnoreCase)).ToDictionary(StringComparer.OrdinalIgnoreCase);
         foreach (var (page, control) in openers)

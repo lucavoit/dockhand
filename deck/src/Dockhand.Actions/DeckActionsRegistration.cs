@@ -22,21 +22,21 @@ public static class DeckActionsRegistration
     public static IServiceCollection AddBuiltInActions(this IServiceCollection services)
     {
         // System
-        services.AddDeckAction<HotkeyAction>("system.hotkey", "Hotkey", "System", "Sends one or more key chords to the focused window.");
-        services.AddDeckAction<TypeTextAction>("system.text", "Type text", "System", "Types a snippet, independent of keyboard layout.");
+        services.AddDeckAction<HotkeyAction>("system.hotkey", "Hotkey", "System", "Presses a shortcut in the window in front.");
+        services.AddDeckAction<TypeTextAction>("system.text", "Type text", "System", "Types a text for you.");
         services.AddDeckAction<LaunchAction>("system.launch", "Open app or file", "System", "Opens a program, document or folder.");
-        services.AddDeckAction<LaunchAction>("system.url", "Open website", "System", "Opens a URL in your default browser.");
+        services.AddDeckAction<WebsiteAction>("system.url", "Open website", "System", "Opens a page in your browser.");
         services.AddDeckAction<CloseAction>("system.close", "Close app", "System", "Closes the front window, or a program by name.");
         services.AddDeckAction<ScreenshotAction>("system.screenshot", "Screenshot", "System", "Snip an area, or capture the screen or window.");
-        services.AddDeckAction<PasswordAction>("system.password", "Password", "System", "Types a password saved in Windows Credential Manager.");
-        services.AddDeckAction<ScriptAction>("system.script", "PowerShell script", "System", "Runs a .ps1 file or an inline script and shows whether it worked.");
+        services.AddDeckAction<PasswordAction>("system.password", "Password", "System", "Types a password that Windows keeps safe.");
+        services.AddDeckAction<ScriptAction>("system.script", "PowerShell script", "System", "Runs a script and shows whether it worked.");
         services.AddDeckAction<MouseAction>("mouse.event", "Mouse", "System", "Clicks, scrolls or moves the pointer.");
         services.AddDeckAction<MediaKeyAction>("media.key", "Media key", "Media", "Play/pause, next, previous, mute, volume.");
         services.AddDeckAction<AudioMuteAction>("audio.mute", "Mute toggle", "Media", "Mutes speakers or microphone and shows whether they are muted.");
         services.AddDeckService<NowPlayingService>();
         services.AddDeckAction<NowPlayingAction>("media.nowPlaying", "Now playing", "Media", "Cover and title of the current song, the app's logo when nothing plays. Press opens the app.", ActionPlacement.Screen);
         services.AddDeckAction<VolumeKnobAction>("media.volume", "Volume", "Media", "Turn for volume, press to mute.", ActionPlacement.Knob);
-        services.AddDeckAction<KnobKeysAction>("knob.keys", "Knob hotkeys", "System", "A hotkey per turn direction and on press.", ActionPlacement.Knob);
+        services.AddDeckAction<KnobKeysAction>("knob.keys", "Knob hotkeys", "System", "A shortcut for each direction, and one for a press.", ActionPlacement.Knob);
 
         // Deck
         services.AddDeckAction<PageAction>("deck.page", "Go to page", "Deck", "Switch page, or go back from a folder.");
@@ -61,7 +61,7 @@ public static class DeckActionsRegistration
         services.AddSingleton<TogglProjectOptions>();
         services.AddDeckAction<TogglSwitchAction>("toggl.switch", "Toggl project", "Toggl", "Stop the running entry and start this project.");
         services.AddDeckAction<TogglTimerAction>("toggl.timer", "Toggl timer", "Toggl", "The running timer, live. Press stops it or resumes the last one.");
-        services.AddDeckAction<TogglKnobAction>("toggl.knob", "Toggl project picker", "Toggl", "Turn to pick a project (shown on the Toggl timer key), press to start it.", ActionPlacement.Knob);
+        services.AddDeckAction<TogglKnobAction>("toggl.knob", "Toggl project picker", "Toggl", "Turn or press to open your projects on the screen, turn to pick one, press to start it.", ActionPlacement.Knob, menu: "toggl");
 
         // Menus: what a key, button or knob can open on the screen
         PopupMenuLook[] looks = [new(ChoiceMenu.List, "List"), new(ChoiceMenu.Dial, "Dial")];

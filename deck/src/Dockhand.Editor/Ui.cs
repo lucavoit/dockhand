@@ -41,7 +41,7 @@ internal static class Ui
     // Text
     public static readonly IBrush Text = Brush.Parse("#E7EAF0");
     public static readonly IBrush Dim = Brush.Parse("#97A1B3");
-    public static readonly IBrush Faint = Brush.Parse("#5F6A7D");
+    public static readonly IBrush Faint = Brush.Parse("#8A94A8");
 
     // State
     public static readonly IBrush Ok = Brush.Parse("#34D399");
@@ -81,6 +81,11 @@ internal static class Ui
         r["ButtonBorderBrushPointerOver"] = Colors.Transparent;
         r["FlyoutPresenterBackground"] = Color.Parse("#151A25");
         r["FlyoutBorderThemeBrush"] = Color.Parse("#263044");
+        // Right-click menus: the same slate as everything else.
+        r["MenuFlyoutPresenterBackground"] = Color.Parse("#1B2130");
+        r["MenuFlyoutPresenterBorderBrush"] = Color.Parse("#263044");
+        r["MenuFlyoutItemBackgroundPointerOver"] = Color.Parse("#2A3346");
+        r["MenuFlyoutItemBackgroundPressed"] = Color.Parse("#232B3D");
         r["ToolTipBackground"] = Color.Parse("#1B2130");
         r["ToolTipBorderBrush"] = Color.Parse("#263044");
 
@@ -126,6 +131,11 @@ internal static class Ui
         {
             Setters = { new Setter(ContentPresenter.BackgroundProperty, pressed), new Setter(ContentPresenter.ForegroundProperty, fg) },
         });
+        if (classes is "ghost" or "tab") // the theme would give a quiet button a gray box while it is off
+            app.Styles.Add(new Style(x => Part(Base(x).Class(":disabled")))
+            {
+                Setters = { new Setter(ContentPresenter.BackgroundProperty, Brushes.Transparent), new Setter(ContentPresenter.BorderBrushProperty, Brushes.Transparent) },
+            });
     }
 
     public static Button Button(string text, string kind = "ghost", string? tip = null)
@@ -142,6 +152,17 @@ internal static class Ui
     {
         Text = text.ToUpperInvariant(), FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = Faint, LetterSpacing = 0.8,
     };
+
+    /// <summary>A link-like button for a small step inside a form.</summary>
+    public static Button Link(string text, string name, string? tip = null)
+    {
+        var b = Button(text, "ghost", tip);
+        b.Name = name;
+        b.Foreground = Amber;
+        b.Padding = new Thickness(8, 5);
+        b.HorizontalAlignment = HorizontalAlignment.Left;
+        return b;
+    }
 
     /// <summary>One of the two halves of a key in the inspector: a picture, what it is for, and a name.</summary>
     public static Button Half(string name, string label, string text, Control picture, bool active, string tip)

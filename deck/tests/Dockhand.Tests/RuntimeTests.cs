@@ -254,6 +254,27 @@ public sealed class RuntimeTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Screensaver_stays_while_the_editor_changes_it()
+    {
+        var host = await StartAsync();
+        var runtime = host.Services.GetRequiredService<DeckRuntime>();
+        host.Services.GetRequiredService<GateService>().Open();
+        await Wait.Until(() => LastFrame(0) is { } f && IsColor(f, SKColors.Red), because: "live render");
+        runtime.StartScreensaver();
+        Assert.True(runtime.Snapshot().Screensaver);
+        await Wait.Until(() => LastFrame(0) is { } f && IsColor(f, SKColors.Black), because: "screensaver frame");
+
+        // An action in "keys" is not something a screensaver key can show.
+        File.WriteAllText(Path.Combine(_root, "profile.json"),
+            ProfileJson.Replace("\"brightness\": 33,", "\"brightness\": 33, \"screen\": { \"screensaverBackground\": \"#0000ff\", \"keys\": [ { \"action\": \"test.counter\", \"show\": \"test.counter\" } ] },"));
+        await Wait.Until(() => LastFrame(0) is { } f && IsColor(f, SKColors.Blue), because: "new background");
+        Assert.True(runtime.IsScreensaverOn);
+        runtime.StopScreensaver();
+        Assert.False(runtime.Snapshot().Screensaver);
+        await Wait.Until(() => LastFrame(0) is { } f && IsColor(f, SKColors.Red), because: "keys are back");
+    }
+
+    [Fact]
     public async Task Locked_pc_shows_the_screensaver_until_unlock()
     {
         var host = await StartAsync();

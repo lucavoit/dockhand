@@ -17,9 +17,10 @@ using Dockhand.Core.Runtime;
 namespace Dockhand.Editor;
 
 /// <summary>A scrolling form made of cards: what the inspector and the settings window share.</summary>
-internal abstract class FormPanel : UserControl
+internal abstract partial class FormPanel : UserControl
 {
-    private static readonly string[] Swatches = ["#f59e0b", "#38bdf8", "#34d399", "#a78bfa", "#ef4444", "#f472b6", "#e5e7eb", "#64748b"];
+    private static readonly (string Hex, string Name)[] Swatches =
+        [("#f59e0b", "Amber"), ("#38bdf8", "Blue"), ("#34d399", "Green"), ("#a78bfa", "Violet"), ("#ef4444", "Red"), ("#f472b6", "Pink"), ("#e5e7eb", "White"), ("#64748b", "Gray")];
 
     protected readonly EditorSession _session;
     protected readonly StackPanel _panel = new() { Spacing = 14, Margin = new Thickness(22, 22, 22, 28) };
@@ -49,7 +50,7 @@ internal abstract class FormPanel : UserControl
     /// <summary>Adds a card to the panel and returns the stack to put its fields in.</summary>
     protected StackPanel Section(string? title, string? note = null)
     {
-        var inner = new StackPanel { Spacing = 14 };
+        var inner = new StackPanel { Spacing = 12 };
         if (title is not null || note is not null)
         {
             var head = new StackPanel { Spacing = 3, Margin = new Thickness(0, 0, 0, 2) };
@@ -81,6 +82,12 @@ internal abstract class FormPanel : UserControl
         Avalonia.Controls.Control input;
         switch (field.Kind)
         {
+            case SettingKind.Text or SettingKind.List when field.Format == SettingFormat.Shortcut:
+                input = ShortcutInput(editor.GetText(field), several: field.Kind == SettingKind.List, Apply);
+                break;
+            case SettingKind.Text when field.Format is SettingFormat.Folder or SettingFormat.File:
+                input = PathInput(field, editor.GetText(field), Apply);
+                break;
             case SettingKind.Toggle:
                 var toggle = new ToggleSwitch { IsChecked = editor.GetBool(field), OnContent = "On", OffContent = "Off" };
                 toggle.IsCheckedChanged += (_, _) =>
@@ -122,15 +129,15 @@ internal abstract class FormPanel : UserControl
                 input = combo;
                 break;
             case SettingKind.Color:
-                var box = new TextBox { Text = editor.GetText(field), PlaceholderText = "#rrggbb", Width = 110, HorizontalAlignment = HorizontalAlignment.Left };
+                var box = new TextBox { Text = editor.GetText(field), PlaceholderText = "#rrggbb", Width = 92, HorizontalAlignment = HorizontalAlignment.Left };
                 var swatch = new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(8), BorderBrush = Brush.Parse("#334059"), BorderThickness = new Thickness(1) };
                 void Paint() => swatch.Background = Color.TryParse(box.Text, out var c) ? new SolidColorBrush(c) : Brushes.Transparent;
                 Paint();
                 box.TextChanged += (_, _) => { Paint(); Apply(box.Text); };
-                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7 };
                 row.Children.Add(swatch);
                 row.Children.Add(box);
-                foreach (var hex in Swatches)
+                foreach (var (hex, name) in Swatches)
                 {
                     var preset = new Border
                     {
@@ -138,7 +145,7 @@ internal abstract class FormPanel : UserControl
                         BorderBrush = Brush.Parse("#33FFFFFF"), BorderThickness = new Thickness(1),
                         VerticalAlignment = VerticalAlignment.Center, Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
                     };
-                    ToolTip.SetTip(preset, hex);
+                    ToolTip.SetTip(preset, name);
                     preset.PointerReleased += (_, _) => box.Text = hex;
                     row.Children.Add(preset);
                 }
@@ -176,6 +183,7 @@ internal abstract class FormPanel : UserControl
                 input = text;
                 break;
         }
+        input.Name ??= "Field_" + field.Key;
         var stack = (StackPanel)Field(field.Label, input, field.Description);
         stack.Children.Add(error);
         return stack;

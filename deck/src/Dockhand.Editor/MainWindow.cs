@@ -27,13 +27,16 @@ public sealed partial class MainWindow : Window
     internal static IBrush Ok => Ui.Ok;
     internal static IBrush Warn => Ui.Error;
 
+    private static readonly IBrush EmptyMark = Brush.Parse("#2E3748");
+
     private readonly EditorSession _session;
     private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private readonly DispatcherTimer _pollTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private readonly StackPanel _pageTabs = new() { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
-    private readonly ToggleSwitch _testMode = new() { OnContent = null, OffContent = null, MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
-    private readonly Slider _brightness = new() { Minimum = 0, Maximum = 100, Width = 96, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Button _deckButton = Ui.Button("", "tab", "Brightness, the look of all keys, and trying them out");
     private readonly TextBlock _status = new() { VerticalAlignment = VerticalAlignment.Center, FontSize = 12.5, Foreground = Ui.Dim };
+    private readonly Button _saverTab = Ui.Button("", "tab", "What the deck shows when nobody uses it, or while Windows is locked");
+    private readonly List<Control> _unused = [];
     private readonly Ellipse _statusDot = new() { Width = 8, Height = 8, VerticalAlignment = VerticalAlignment.Center };
     private readonly Button _startButton = Ui.Button("Start", "primary", "Start Dockhand in the background");
     private readonly TextBlock _saved = new() { Foreground = Ui.Faint, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
@@ -54,7 +57,7 @@ public sealed partial class MainWindow : Window
     private readonly Button _undo = IconButton("undo-2", "Undo (Ctrl+Z)");
     private readonly Button _redo = IconButton("redo-2", "Redo (Ctrl+Y)");
     private readonly Shelf _shelf;
-    private bool _updatingHeader;
+    private bool _byKeyboard;
     private int _pollCount;
 
     public MainWindow(EditorSession session)
@@ -81,21 +84,22 @@ public sealed partial class MainWindow : Window
         _shelf = new Shelf(session, MakeDraggable, Pick) { Name = "Shelf" };
         _edgeScroll.Tick += (_, _) => ScrollAtEdge();
 
-        var root = new DockPanel();
+        // The sidebar runs down the whole window: a key's settings need the height more than the shelf needs the width.
+        var root = new Grid { ColumnDefinitions = new ColumnDefinitions("*,400"), RowDefinitions = new RowDefinitions("Auto,*,Auto") };
         var header = BuildHeader();
-        DockPanel.SetDock(header, Dock.Top);
+        Grid.SetColumnSpan(header, 2);
         root.Children.Add(header);
-
-        DockPanel.SetDock(_shelf, Dock.Bottom);
-        root.Children.Add(_shelf);
-
-        var body = new Grid { ColumnDefinitions = new ColumnDefinitions("*,440") };
         var deck = BuildDeck();
-        body.Children.Add(deck);
+        Grid.SetRow(deck, 1);
+        root.Children.Add(deck);
+        Grid.SetRow(_shelf, 2);
+        root.Children.Add(_shelf);
         var inspectorHost = new Border { Background = Ui.Surface, Child = _inspector, BorderBrush = Ui.LineSoft, BorderThickness = new Thickness(1, 0, 0, 0) };
         Grid.SetColumn(inspectorHost, 1);
-        body.Children.Add(inspectorHost);
-        root.Children.Add(body);
+        Grid.SetRow(inspectorHost, 1);
+        Grid.SetRowSpan(inspectorHost, 2);
+        root.Children.Add(inspectorHost);
+        SizeChanged += (_, e) => _shelf.SetRows(e.NewSize.Height < 760 ? 1 : 2);
         Content = new Panel { Children = { root, _dragLayer } };
         KeyDown += OnShortcut;
 
@@ -135,7 +139,7 @@ public sealed partial class MainWindow : Window
 
     internal Border FrameOf(DeckControl control) => _controls.First(c => c.Control == control).Frame;
 
-    internal bool TestMode => _testMode.IsChecked == true;
+    internal bool TestMode => _session.TryKeys;
 
     private void OnSessionChanged()
     {
@@ -162,10 +166,6 @@ public sealed partial class MainWindow : Window
         var add = Ui.Button("+", "ghost", "Add a page");
         add.Padding = new Thickness(10, 4);
         add.Click += (_, _) => _session.AddPage();
-        var more = Ui.Button("⋯", "ghost", "Rename or delete this page, make it the home page, or show it for certain apps");
-        more.Padding = new Thickness(10, 4);
-        more.Flyout = PageFlyout();
-        more.Name = "PageMenu";
         var tabs = new Border
         {
             Background = Ui.Surface, BorderBrush = Ui.LineSoft, BorderThickness = new Thickness(1),
@@ -175,7 +175,13 @@ public sealed partial class MainWindow : Window
         var pageBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(28, 0, 0, 0) };
         pageBar.Children.Add(new ScrollViewer { Content = tabs, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, MaxWidth = 420 });
         pageBar.Children.Add(add);
-        pageBar.Children.Add(more);
+        _saverTab.Name = "SaverTab";
+        _saverTab.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { FormPanel.IconView("moon", 14)!, new TextBlock { Text = "Screensaver", VerticalAlignment = VerticalAlignment.Center } } };
+        _saverTab.Padding = new Thickness(12, 5);
+        _saverTab.VerticalAlignment = VerticalAlignment.Center;
+        _saverTab.Click += (_, _) => _session.SelectSaver();
+        pageBar.Children.Add(new Border { Width = 1, Height = 20, Background = Ui.Line, Margin = new Thickness(4, 0), VerticalAlignment = VerticalAlignment.Center });
+        pageBar.Children.Add(_saverTab);
         _undo.Click += (_, _) => _session.Undo();
         _redo.Click += (_, _) => _session.Redo();
         pageBar.Children.Add(_undo);
@@ -192,40 +198,25 @@ public sealed partial class MainWindow : Window
             CornerRadius = new CornerRadius(999), Padding = new Thickness(12, 5), Child = statusRow, VerticalAlignment = VerticalAlignment.Center,
         };
 
-        _brightness.Value = _session.Document.Profile.Brightness;
-        _brightness.ValueChanged += (_, e) =>
+        _deckButton.Name = "DeckButton";
+        _deckButton.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, Children = { FormPanel.IconView("sliders-horizontal", 15)!, new TextBlock { Text = "Deck", VerticalAlignment = VerticalAlignment.Center } } };
+        _deckButton.Click += (_, _) =>
         {
-            if (!_updatingHeader && (int)Math.Round(e.NewValue) != _session.Document.Profile.Brightness)
-            {
-                _session.SetBrightness((int)Math.Round(e.NewValue));
-                OnSessionChanged();
-            }
+            if (_session.EditingDeckStyle)
+                _session.CloseDeckStyle();
+            else
+                _session.EditDeckStyle();
         };
-        ToolTip.SetTip(_brightness, "Screen brightness");
-        var brightness = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-        brightness.Children.Add(new TextBlock { Text = "☀", Foreground = Ui.Faint, VerticalAlignment = VerticalAlignment.Center, FontSize = 14 });
-        brightness.Children.Add(_brightness);
 
-        _testMode.IsCheckedChanged += (_, _) => Refresh();
-        var test = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-        test.Children.Add(new TextBlock { Text = "Test", Foreground = Ui.Dim, FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
-        test.Children.Add(_testMode);
-        ToolTip.SetTip(test, "Clicks press the control on the running deck instead of selecting it");
-
-        var deckStyle = Ui.Button("Deck style", "ghost", "Font, text colour and size, and background for all keys");
-        deckStyle.Click += (_, _) => _session.EditDeckStyle();
-
-        var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
+        var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
         right.Children.Add(status);
-        right.Children.Add(brightness);
-        var settings = IconButton("settings", "Settings: screensaver, on-screen deck, phone remote, backups");
+        var settings = IconButton("settings", "Settings: on-screen deck, phone remote, backups");
         settings.Click += async (_, _) =>
         {
             await new SettingsWindow(_session).ShowDialog(this);
             _inspector.Rebuild();
         };
-        right.Children.Add(test);
-        right.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { deckStyle, settings } });
+        right.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { _deckButton, settings } });
 
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"), Margin = new Thickness(22, 12, 18, 12) };
         grid.Children.Add(title);
@@ -255,34 +246,103 @@ public sealed partial class MainWindow : Window
             _pageTabs.Children.Clear();
             foreach (var page in pages)
             {
-                var tab = Ui.Button(page, "tab");
-                tab.Padding = new Thickness(14, 5);
+                var home = new ContentControl { Content = FormPanel.IconView("house", 13), Tag = "home", VerticalAlignment = VerticalAlignment.Center };
+                var tab = Ui.Button("", "tab", "Right-click for what you can do with this page");
+                tab.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { home, new TextBlock { Text = page, VerticalAlignment = VerticalAlignment.Center } } };
+                tab.Padding = new Thickness(12, 5);
                 tab.Tag = page;
+                Avalonia.Automation.AutomationProperties.SetName(tab, page);
+                var more = Ui.Button("", "tab", "Rename, home page, apps, delete");
+                more.Name = "PageMenu";
+                more.Content = FormPanel.IconView("chevron-down", 14);
+                more.Padding = new Thickness(6, 5);
+                more.VerticalAlignment = VerticalAlignment.Stretch;
+                Avalonia.Automation.AutomationProperties.SetName(more, $"What you can do with {page}");
+                more.Click += (_, _) => PageMenu(tab).ShowAt(tab);
                 tab.Click += (_, _) => _session.SelectPage(page);
-                _pageTabs.Children.Add(tab);
+                tab.ContextRequested += (_, e) =>
+                {
+                    e.Handled = true;
+                    _session.SelectPage(page); // what the menu does happens to the page in view
+                    PageMenu(tab).ShowAt(tab, showAtPointer: true);
+                };
+                _pageTabs.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { tab, more } });
             }
         }
-        foreach (var tab in _pageTabs.Children.OfType<Button>())
-            tab.Classes.Set("selected", string.Equals((string?)tab.Tag, _session.Page, StringComparison.OrdinalIgnoreCase));
+        _saverTab.Classes.Set("selected", _session.OnSaver);
+        foreach (var pair in _pageTabs.Children.OfType<StackPanel>())
+        {
+            var (tab, more) = ((Button)pair.Children[0], (Button)pair.Children[1]);
+            var selected = !_session.OnSaver && string.Equals((string?)tab.Tag, _session.Page, StringComparison.OrdinalIgnoreCase);
+            tab.Classes.Set("selected", selected);
+            more.Classes.Set("selected", selected);
+            more.IsVisible = selected;
+            // One shape for the two while the arrow is there.
+            (tab.CornerRadius, more.CornerRadius) = (selected ? new CornerRadius(8, 0, 0, 8) : new CornerRadius(8), new CornerRadius(0, 8, 8, 0));
+            ((StackPanel)tab.Content!).Children[0].IsVisible = pages.Count > 1 && string.Equals((string?)tab.Tag, _session.HomePage, StringComparison.OrdinalIgnoreCase);
+        }
     }
 
-    private Flyout PageFlyout()
+    /// <summary>What can be done with a page; opens on a right-click on its tab.</summary>
+    internal MenuFlyout PageMenu(Button tab)
     {
-        var box = new TextBox { Width = 220 };
-        var rename = Ui.Button("Rename", "primary");
-        var delete = Ui.Button("Delete page", "ghost");
+        MenuItem Item(string text, bool enabled, Action run)
+        {
+            var item = new MenuItem { Header = text, IsEnabled = enabled };
+            item.Click += (_, _) => run();
+            return item;
+        }
+        // The menu has to be closed before something else can open in its place.
+        void Then(Func<Flyout> flyout) => Dispatcher.UIThread.Post(() => flyout().ShowAt(tab));
+        var isHome = string.Equals(_session.Page, _session.HomePage, StringComparison.OrdinalIgnoreCase);
+        var delete = Item("Delete page", _session.Document.Pages.Count > 1, _session.DeletePage); // Undo brings it back
         delete.Foreground = Ui.Error;
-        var error = new TextBlock { Foreground = Ui.Error, FontSize = 12, TextWrapping = TextWrapping.Wrap, MaxWidth = 220 };
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        row.Children.Add(rename);
-        row.Children.Add(delete);
+        return new MenuFlyout
+        {
+            Items =
+            {
+                Item("Rename\u2026", true, () => Then(RenameFlyout)),
+                Item(isHome ? "This is the home page" : "Make this the home page", !isHome, _session.SetHomePage),
+                Item("Show for apps\u2026", true, () => Then(PageAppsFlyout)),
+                new Separator(),
+                delete,
+            },
+        };
+    }
+
+    internal Flyout RenameFlyout()
+    {
+        var box = new TextBox { Width = 220, Text = _session.Page, Name = "PageName" };
+        var rename = Ui.Button("Rename", "primary");
+        var error = new TextBlock { Foreground = Ui.Error, FontSize = 12, TextWrapping = TextWrapping.Wrap, MaxWidth = 220, IsVisible = false };
+        var flyout = new Flyout { Content = new StackPanel { Spacing = 10, Margin = new Thickness(4), Children = { Ui.Label("Page name"), box, error, rename } } };
+        void Apply()
+        {
+            try
+            {
+                _session.RenamePage(box.Text ?? "");
+                flyout.Hide();
+            }
+            catch (InvalidOperationException ex)
+            {
+                error.Text = ex.Message;
+                error.IsVisible = true;
+            }
+        }
+        rename.Click += (_, _) => Apply();
+        box.KeyDown += (_, e) => { if (e.Key == Key.Enter) Apply(); };
+        flyout.Opened += (_, _) =>
+        {
+            box.Focus();
+            box.SelectAll();
+        };
+        return flyout;
+    }
+
+    /// <summary>The programs that bring the page up when they come to the front.</summary>
+    internal Flyout PageAppsFlyout()
+    {
         var panel = new StackPanel { Spacing = 10, Margin = new Thickness(4) };
-        panel.Children.Add(Ui.Label("Page name"));
-        panel.Children.Add(box);
-        panel.Children.Add(error);
-        panel.Children.Add(row);
-        var home = Ui.Button("Make this the home page", "ghost", "Where a \"home\" button goes, and the first page shown");
-        panel.Children.Add(home);
         panel.Children.Add(Ui.Label("Show while in front"));
         var apps = new WrapPanel { MaxWidth = 240 };
         var pick = new ComboBox { Width = 220, PlaceholderText = "Add an open app…", Name = "PageAppPicker" };
@@ -328,56 +388,8 @@ public sealed partial class MainWindow : Window
             AddApp(typed.Text);
             typed.Text = "";
         };
-        var flyout = new Flyout { Content = panel };
-        flyout.Opened += (_, _) =>
-        {
-            ShowApps();
-            typed.Text = "";
-            box.Text = _session.Page;
-            error.Text = "";
-            var isHome = string.Equals(_session.Page, _session.HomePage, StringComparison.OrdinalIgnoreCase);
-            home.IsEnabled = !isHome;
-            home.Content = isHome ? "This is the home page" : "Make this the home page";
-            delete.IsEnabled = _session.Document.Pages.Count > 1;
-            ToolTip.SetTip(delete, delete.IsEnabled ? "Delete this page and everything on it" : "The last page cannot be deleted");
-            box.Focus();
-            box.SelectAll();
-        };
-        void Apply()
-        {
-            try
-            {
-                _session.RenamePage(box.Text ?? "");
-                flyout.Hide();
-            }
-            catch (InvalidOperationException ex)
-            {
-                error.Text = ex.Message;
-            }
-        }
-        rename.Click += (_, _) => Apply();
-        home.Click += (_, _) =>
-        {
-            _session.SetHomePage();
-            flyout.Hide();
-        };
-        box.KeyDown += (_, e) => { if (e.Key == Key.Enter) Apply(); };
-        var armed = false;
-        delete.Click += (_, _) =>
-        {
-            if (!armed)
-            {
-                armed = true;
-                delete.Content = "Click again to delete";
-                return;
-            }
-            armed = false;
-            delete.Content = "Delete page";
-            _session.DeletePage();
-            flyout.Hide();
-        };
-        flyout.Closed += (_, _) => { armed = false; delete.Content = "Delete page"; };
-        return flyout;
+        ShowApps();
+        return new Flyout { Content = panel };
     }
 
     private static void StartDockhand()
@@ -401,11 +413,13 @@ public sealed partial class MainWindow : Window
         {
             var image = new Image { Width = key, Height = key, Stretch = Stretch.UniformToFill };
             _keyImages[i] = image;
-            var plus = new TextBlock { Text = "+", FontSize = 30, FontWeight = FontWeight.Light, Foreground = Brush.Parse("#2E3748"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+            var plus = new TextBlock { Text = "+", FontSize = 30, FontWeight = FontWeight.Light, Foreground = EmptyMark, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
             _emptyMarks[i] = plus;
             var layers = new Grid();
             layers.Children.Add(image);
             layers.Children.Add(plus);
+            layers.PointerEntered += (_, _) => RefreshMarks();
+            layers.PointerExited += (_, _) => RefreshMarks();
             var clip = new Border { CornerRadius = new CornerRadius(12), ClipToBounds = true, Child = layers };
             var frame = Selectable(DeckControl.Key(i), clip, new CornerRadius(16), new Thickness(gap / 2));
             Grid.SetColumn(frame, i % 3);
@@ -477,6 +491,7 @@ public sealed partial class MainWindow : Window
                 column.Margin = new Thickness(14, 0, 0, 0);
                 Grid.SetColumn(column, 1);
                 body.Children.Add(column);
+                _unused.Add(column);
             }
             else
             {
@@ -484,6 +499,8 @@ public sealed partial class MainWindow : Window
             }
         }
 
+        _unused.Add(buttons);
+        _unused.Add(smallKnobs);
         Grid.SetRow(buttons, 1);
         Grid.SetRow(smallKnobs, 1);
         Grid.SetColumn(smallKnobs, 1);
@@ -550,9 +567,18 @@ public sealed partial class MainWindow : Window
             Margin = margin,
             Cursor = new Cursor(StandardCursorType.Hand),
             Focusable = true, // takes the focus away from text boxes, so the shortcuts mean this control
-            FocusAdorner = null,
+            FocusAdorner = null, // the selection says where the focus is
         };
-        KeyboardNavigation.SetIsTabStop(frame, false);
+        frame.GotFocus += (_, e) =>
+        {
+            _byKeyboard = e.NavigationMethod is NavigationMethod.Tab or NavigationMethod.Directional;
+            RefreshSelection();
+        };
+        frame.LostFocus += (_, _) =>
+        {
+            _byKeyboard = false;
+            RefreshSelection();
+        };
         frame.PointerPressed += (_, e) =>
         {
             var point = e.GetCurrentPoint(this);
@@ -601,7 +627,7 @@ public sealed partial class MainWindow : Window
         if (_ghost is null)
         {
             var moved = at - _pressedAt;
-            if (Math.Abs(moved.X) + Math.Abs(moved.Y) < 8 || _session.SlotOf(from) is null)
+            if (Math.Abs(moved.X) + Math.Abs(moved.Y) < 8 || !_session.IsUsed(from))
                 return;
             _ghost = Ghost(from);
             _dragLayer.Children.Add(_ghost);
@@ -649,7 +675,7 @@ public sealed partial class MainWindow : Window
 
     private MenuFlyout ControlMenu(DeckControl control)
     {
-        var used = _session.SlotOf(control) is not null;
+        var used = _session.IsUsed(control);
         MenuItem Item(string text, Key key, KeyModifiers modifiers, bool enabled, Action run)
         {
             var item = new MenuItem { Header = text, InputGesture = new KeyGesture(key, modifiers), IsEnabled = enabled };
@@ -694,7 +720,24 @@ public sealed partial class MainWindow : Window
                     return;
             }
         }
-        if (TestMode || _session.EditingDeckStyle || _session.EditingMenu is not null || !_controls.Any(c => c.Frame.IsFocused))
+        if (_controls.FirstOrDefault(c => c.Frame.IsFocused) is not { Frame: { } focused } at)
+            return;
+        if (Neighbour(at.Control, e) is { } next)
+        {
+            e.Handled = true;
+            if (!TestMode)
+                _session.Select(next);
+            FrameOf(next).Focus(NavigationMethod.Directional);
+            return;
+        }
+        if (TestMode && e.Key is Key.Enter or Key.Space)
+        {
+            e.Handled = true;
+            Flash(focused);
+            _ = _session.PressAsync(at.Control);
+            return;
+        }
+        if (TestMode || _session.EditingDeckStyle || _session.EditingMenu is not null)
             return;
         var control = _session.Selected;
         switch (e.Key, e.KeyModifiers)
@@ -708,6 +751,34 @@ public sealed partial class MainWindow : Window
         e.Handled = true;
     }
 
+    /// <summary>The control an arrow key leads to from this one, by where they are on the deck; null for other keys and at the edge.</summary>
+    private DeckControl? Neighbour(DeckControl from, KeyEventArgs e)
+    {
+        var way = (e.Key, e.KeyModifiers) switch
+        {
+            (Key.Left, KeyModifiers.None) => new Vector(-1, 0),
+            (Key.Right, KeyModifiers.None) => new Vector(1, 0),
+            (Key.Up, KeyModifiers.None) => new Vector(0, -1),
+            (Key.Down, KeyModifiers.None) => new Vector(0, 1),
+            _ => default,
+        };
+        if (way == default || AreaOf(FrameOf(from)) is not { } start)
+            return null;
+        (DeckControl Control, double Distance)? best = null;
+        foreach (var (control, frame) in _controls)
+        {
+            if (control == from || (_session.OnSaver && !control.HasDisplay) || AreaOf(frame) is not { } area)
+                continue;
+            var gap = area.Center - start.Center;
+            var ahead = gap.X * way.X + gap.Y * way.Y;
+            var aside = Math.Abs(gap.X * way.Y) + Math.Abs(gap.Y * way.X);
+            var distance = ahead + 2 * aside;
+            if (ahead > 8 && aside < 2.5 * ahead && (best is not { } b || distance < b.Distance))
+                best = (control, distance);
+        }
+        return best?.Control;
+    }
+
     private static async void Flash(Border frame)
     {
         frame.BorderBrush = Ok;
@@ -719,16 +790,8 @@ public sealed partial class MainWindow : Window
 
     private void Refresh()
     {
-        _updatingHeader = true;
-        try
-        {
-            RefreshTabs();
-            _brightness.Value = _session.Document.Profile.Brightness;
-        }
-        finally
-        {
-            _updatingHeader = false;
-        }
+        RefreshTabs();
+        _deckButton.Classes.Set("selected", _session.EditingDeckStyle);
 
         if (_session.Live)
         {
@@ -747,18 +810,17 @@ public sealed partial class MainWindow : Window
             button.IsEnabled = enabled;
             button.Opacity = enabled ? 1 : 0.35;
         }
-        _testMode.IsEnabled = _session.Live;
-        if (!_session.Live && _testMode.IsChecked == true)
-            _testMode.IsChecked = false;
-        _hint.Text = TestMode
-            ? "Test mode: clicks press the control on the running deck. Knob arrows turn it."
+        foreach (var part in _unused)
+            (part.IsEnabled, part.Opacity) = (!_session.OnSaver, _session.OnSaver ? 0.38 : 1);
+        _hint.Text = _session.OnSaver ? "Nothing here can be pressed. Any press only ends the screensaver."
+            : TestMode
+            ? "You are trying the keys: a click presses, and the arrows under a knob turn it. Close Deck to go back."
             : _session.Live
-                ? "Drag a tile onto a key: top for its picture, bottom for its press, middle for both. Changes save by themselves and show on the deck right away."
-                : "Drag a tile onto a key: top for its picture, bottom for its press, middle for both. Dockhand isn't running, so live values are missing here.";
+                ? "Drag a tile onto a key: top for its picture, bottom for its press, middle for both."
+                : "Drag a tile onto a key: top for its picture, bottom for its press, middle for both. Dockhand isn't running, so live values are missing.";
 
         for (var i = 0; i < _keyImages.Length; i++)
         {
-            _emptyMarks[i].IsVisible = _session.SlotOf(DeckControl.Key(i)) is null;
             var png = _session.KeyImage(i);
             if (ReferenceEquals(png, _shownKeyImages[i]) || (_shownKeyImages[i] is { } old && old.AsSpan().SequenceEqual(png)))
                 continue;
@@ -769,10 +831,23 @@ public sealed partial class MainWindow : Window
             _buttonLabels[i].Text = Describe(DeckControl.Button(i));
         for (var i = 0; i < _knobLabels.Length; i++)
             _knobLabels[i].Text = Describe(DeckControl.Knob(i));
+        RefreshMarks();
         RefreshSelection();
         _shelf.Refresh();
         foreach (var turn in this.GetLogicalDescendants().OfType<Button>().Where(b => b.Classes.Contains("turn")))
             turn.IsVisible = TestMode;
+    }
+
+    /// <summary>The plus on empty keys. On the screensaver, only where it helps: it would spoil the picture.</summary>
+    private void RefreshMarks()
+    {
+        for (var i = 0; i < _emptyMarks.Length; i++)
+        {
+            var key = DeckControl.Key(i);
+            _emptyMarks[i].IsVisible = !_session.IsUsed(key) && (!_session.OnSaver
+                || (key == _session.Selected && !_session.EditingDeckStyle) || ((Control)_emptyMarks[i].Parent!).IsPointerOver);
+            _emptyMarks[i].Foreground = _session.OnSaver ? Brushes.White : EmptyMark;
+        }
     }
 
     private void RefreshSelection()
@@ -786,7 +861,11 @@ public sealed partial class MainWindow : Window
                 continue;
             }
             var selected = !TestMode && !_session.EditingDeckStyle && _session.EditingMenu is null && control == _session.Selected;
-            frame.BorderBrush = selected ? Ui.Amber : Brushes.Transparent;
+            // With the keyboard, the ring is white: the arrow keys move it.
+            var focused = _byKeyboard && frame.IsFocused;
+            frame.BorderBrush = focused ? Ui.Text : selected ? Ui.Amber : Brushes.Transparent;
+            // Tab reaches the deck once, at the selected control.
+            KeyboardNavigation.SetIsTabStop(frame, control == _session.Selected);
             frame.BoxShadow = selected ? BoxShadows.Parse("0 0 22 0 #59F59E0B") : default;
         }
     }
@@ -800,7 +879,7 @@ public sealed partial class MainWindow : Window
     {
         var slot = session.SlotOf(control);
         if (slot is null)
-            return "empty";
+            return "Empty";
         string? Setting(string key) =>
             slot.Settings is { ValueKind: System.Text.Json.JsonValueKind.Object } s && s.TryGetProperty(key, out var v)
                 && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() : null;

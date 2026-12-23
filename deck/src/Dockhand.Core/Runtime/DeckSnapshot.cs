@@ -11,4 +11,5 @@ public sealed record DeckSnapshot(
     int Keys,
     int Buttons,
     int Knobs,
-    IReadOnlyDictionary<int, byte[]?>? Frames);
+    IReadOnlyDictionary<int, byte[]?>? Frames,
+    bool Screensaver = false);
