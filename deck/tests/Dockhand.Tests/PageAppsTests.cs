@@ -1,4 +1,5 @@
 #pragma warning disable CS0618 // Bitmap.Save(string): the simple overload is enough for test screenshots
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -9,7 +10,7 @@ using Dockhand.Editor;
 
 namespace Dockhand.Tests;
 
-/// <summary>"Show while in front" in the editor's page menu.</summary>
+/// <summary>"Show while in front" and the other items of a page's right-click menu.</summary>
 public sealed class PageAppsTests : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("dockhand-pages").FullName;
@@ -37,9 +38,9 @@ public sealed class PageAppsTests : IDisposable
                 Dispatcher.UIThread.RunJobs();
             }
             await Settle();
-            var menu = window.GetLogicalDescendants().OfType<Button>().Single(b => b.Name == "PageMenu");
-            var flyout = (Flyout)menu.Flyout!;
-            flyout.ShowAt(menu);
+            Button Tab(string page) => window.GetLogicalDescendants().OfType<Button>().Single(b => b.Tag is string t && t == page);
+            var flyout = window.PageAppsFlyout();
+            flyout.ShowAt(Tab("code"));
             await Settle();
             var panel = (Panel)flyout.Content!;
             var typed = panel.Children.OfType<TextBox>().Single(t => t.Name == "PageAppName");
@@ -57,6 +58,45 @@ public sealed class PageAppsTests : IDisposable
             var chips = panel.Children.OfType<WrapPanel>().Single();
             chips.Children.OfType<Button>().First().RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(["chrome.exe"], session.PageApps);
+            flyout.Hide();
+            await Settle();
+
+            // A right-click on a tab brings that page up with its menu.
+            var at = Tab("main").TranslatePoint(new Avalonia.Point(10, 10), window)!.Value;
+            window.MouseDown(at, MouseButton.Right);
+            window.MouseUp(at, MouseButton.Right);
+            await Settle();
+            Assert.Equal("main", session.Page);
+            if (Environment.GetEnvironmentVariable("DOCKHAND_SCREENSHOTS") is { Length: > 0 } folder)
+                window.CaptureRenderedFrame()!.Save(Path.Combine(folder, "editor-page-context.png"));
+
+            MenuItem Item(string page, string text) => window.PageMenu(Tab(page)).Items.OfType<MenuItem>().Single(i => ((string)i.Header!).StartsWith(text, StringComparison.Ordinal));
+            void Choose(MenuItem item) => item.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.False(Item("main", "This is the home page").IsEnabled);
+            session.SelectPage("code");
+            Choose(Item("code", "Make this the home page"));
+            Assert.Equal("code", session.HomePage);
+
+            var rename = window.RenameFlyout();
+            rename.ShowAt(Tab("code"));
+            await Settle();
+            var name = ((Panel)rename.Content!).Children.OfType<TextBox>().Single();
+            void Enter() => name.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            name.Text = "main"; // taken
+            Enter();
+            Assert.True(rename.IsOpen);
+            name.Text = "work";
+            Enter();
+            await Settle();
+            Assert.False(rename.IsOpen);
+            Assert.Equal(["main", "work"], session.Document.Pages);
+
+            Choose(Item("work", "Delete page"));
+            await Settle();
+            Assert.Equal(["main"], session.Document.Pages);
+            Assert.False(Item("main", "Delete page").IsEnabled); // the last one stays
+            session.Undo();
+            Assert.Equal(["main", "work"], session.Document.Pages);
             window.Close();
             return true; // makes this Dispatch<T>, which waits for the async body
         }, CancellationToken.None);

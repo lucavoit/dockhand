@@ -146,8 +146,8 @@ file and keeps the newest `keep`; identical saves are skipped. `connect` (`enabl
 A key can show another action's picture than the one it does when pressed: `"display": { "action": "info.clock" }` next to its `action`. `"display": { "action": "" }` means the action's own picture even if an app gave it a default one.
 
 A page can belong to programs: `"code": { "apps": ["Code.exe", "devenv"], "keys": [ … ] }`. The deck
-shows it when one of them comes to the front and goes back when you leave it. In the editor: the ⋯
-menu next to the page tabs, *Show while in front*.
+shows it when one of them comes to the front and goes back when you leave it. In the editor:
+right-click the page, *Show for apps…*. The same menu renames, deletes and sets the home page.
 
 **Menus** open on the PC's screen. Any key, button or knob opens one with `"menu": "<name>"`; one knob
 then turns and chooses, and does its normal job again once the menu is closed.
@@ -202,7 +202,7 @@ Microsoft Teams) asked Simple Icons to remove theirs, so use your own PNG for th
 | `media.nowPlaying` | key | `look`: title, cover, progress, ring, vinyl, card, blur, ticker, bars, text. `app` (what a press opens: a program or a link, default `spotify:`; other players such as Spotifast work too), `onlyThisApp`, `press` (open, playPause, next), `showPaused`, `icon`, `label`, `color`. Shows the app's logo while nothing plays. |
 | `media.volume` | knob | `step`; press mutes |
 | `knob.keys` | knob | `clockwise`, `counterClockwise`, `press` (hotkeys) |
-| `deck.page` | key/button | `page`: a name, `next`, `previous`, `home` (the profile's `startPage`; set it with ⋯ next to the pages), `back` |
+| `deck.page` | key/button | `page`: a name, `next`, `previous`, `home` (the profile's `startPage`; set it by right-clicking the page), `back` |
 | `deck.brightness` | knob | `step`; press turns the screen off/on |
 | `deck.multi` | key/button | `steps: [{ action, settings, delayMs }]` |
 | `deck.toggle` | key/button | `on`, `off` (each `{ action, settings }`), `onLabel`, `offLabel`, `onIcon`, `offIcon` |

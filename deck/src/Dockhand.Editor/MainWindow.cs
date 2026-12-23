@@ -162,10 +162,6 @@ public sealed partial class MainWindow : Window
         var add = Ui.Button("+", "ghost", "Add a page");
         add.Padding = new Thickness(10, 4);
         add.Click += (_, _) => _session.AddPage();
-        var more = Ui.Button("⋯", "ghost", "Rename or delete this page, make it the home page, or show it for certain apps");
-        more.Padding = new Thickness(10, 4);
-        more.Flyout = PageFlyout();
-        more.Name = "PageMenu";
         var tabs = new Border
         {
             Background = Ui.Surface, BorderBrush = Ui.LineSoft, BorderThickness = new Thickness(1),
@@ -175,7 +171,6 @@ public sealed partial class MainWindow : Window
         var pageBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(28, 0, 0, 0) };
         pageBar.Children.Add(new ScrollViewer { Content = tabs, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, MaxWidth = 420 });
         pageBar.Children.Add(add);
-        pageBar.Children.Add(more);
         _undo.Click += (_, _) => _session.Undo();
         _redo.Click += (_, _) => _session.Redo();
         pageBar.Children.Add(_undo);
@@ -255,10 +250,16 @@ public sealed partial class MainWindow : Window
             _pageTabs.Children.Clear();
             foreach (var page in pages)
             {
-                var tab = Ui.Button(page, "tab");
+                var tab = Ui.Button(page, "tab", "Right-click to rename or delete this page, make it the home page, or show it for certain apps");
                 tab.Padding = new Thickness(14, 5);
                 tab.Tag = page;
                 tab.Click += (_, _) => _session.SelectPage(page);
+                tab.ContextRequested += (_, e) =>
+                {
+                    e.Handled = true;
+                    _session.SelectPage(page); // what the menu does happens to the page in view
+                    PageMenu(tab).ShowAt(tab, showAtPointer: true);
+                };
                 _pageTabs.Children.Add(tab);
             }
         }
@@ -266,23 +267,66 @@ public sealed partial class MainWindow : Window
             tab.Classes.Set("selected", string.Equals((string?)tab.Tag, _session.Page, StringComparison.OrdinalIgnoreCase));
     }
 
-    private Flyout PageFlyout()
+    /// <summary>What can be done with a page; opens on a right-click on its tab.</summary>
+    internal MenuFlyout PageMenu(Button tab)
     {
-        var box = new TextBox { Width = 220 };
-        var rename = Ui.Button("Rename", "primary");
-        var delete = Ui.Button("Delete page", "ghost");
+        MenuItem Item(string text, bool enabled, Action run)
+        {
+            var item = new MenuItem { Header = text, IsEnabled = enabled };
+            item.Click += (_, _) => run();
+            return item;
+        }
+        // The menu has to be closed before something else can open in its place.
+        void Then(Func<Flyout> flyout) => Dispatcher.UIThread.Post(() => flyout().ShowAt(tab));
+        var isHome = string.Equals(_session.Page, _session.HomePage, StringComparison.OrdinalIgnoreCase);
+        var delete = Item("Delete page", _session.Document.Pages.Count > 1, _session.DeletePage); // Undo brings it back
         delete.Foreground = Ui.Error;
-        var error = new TextBlock { Foreground = Ui.Error, FontSize = 12, TextWrapping = TextWrapping.Wrap, MaxWidth = 220 };
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        row.Children.Add(rename);
-        row.Children.Add(delete);
+        return new MenuFlyout
+        {
+            Items =
+            {
+                Item("Rename\u2026", true, () => Then(RenameFlyout)),
+                Item(isHome ? "This is the home page" : "Make this the home page", !isHome, _session.SetHomePage),
+                Item("Show for apps\u2026", true, () => Then(PageAppsFlyout)),
+                new Separator(),
+                delete,
+            },
+        };
+    }
+
+    internal Flyout RenameFlyout()
+    {
+        var box = new TextBox { Width = 220, Text = _session.Page, Name = "PageName" };
+        var rename = Ui.Button("Rename", "primary");
+        var error = new TextBlock { Foreground = Ui.Error, FontSize = 12, TextWrapping = TextWrapping.Wrap, MaxWidth = 220, IsVisible = false };
+        var flyout = new Flyout { Content = new StackPanel { Spacing = 10, Margin = new Thickness(4), Children = { Ui.Label("Page name"), box, error, rename } } };
+        void Apply()
+        {
+            try
+            {
+                _session.RenamePage(box.Text ?? "");
+                flyout.Hide();
+            }
+            catch (InvalidOperationException ex)
+            {
+                error.Text = ex.Message;
+                error.IsVisible = true;
+            }
+        }
+        rename.Click += (_, _) => Apply();
+        box.KeyDown += (_, e) => { if (e.Key == Key.Enter) Apply(); };
+        flyout.Opened += (_, _) =>
+        {
+            box.Focus();
+            box.SelectAll();
+        };
+        return flyout;
+    }
+
+    /// <summary>The programs that bring the page up when they come to the front.</summary>
+    internal Flyout PageAppsFlyout()
+    {
         var panel = new StackPanel { Spacing = 10, Margin = new Thickness(4) };
-        panel.Children.Add(Ui.Label("Page name"));
-        panel.Children.Add(box);
-        panel.Children.Add(error);
-        panel.Children.Add(row);
-        var home = Ui.Button("Make this the home page", "ghost", "Where a \"home\" button goes, and the first page shown");
-        panel.Children.Add(home);
         panel.Children.Add(Ui.Label("Show while in front"));
         var apps = new WrapPanel { MaxWidth = 240 };
         var pick = new ComboBox { Width = 220, PlaceholderText = "Add an open app…", Name = "PageAppPicker" };
@@ -328,56 +372,8 @@ public sealed partial class MainWindow : Window
             AddApp(typed.Text);
             typed.Text = "";
         };
-        var flyout = new Flyout { Content = panel };
-        flyout.Opened += (_, _) =>
-        {
-            ShowApps();
-            typed.Text = "";
-            box.Text = _session.Page;
-            error.Text = "";
-            var isHome = string.Equals(_session.Page, _session.HomePage, StringComparison.OrdinalIgnoreCase);
-            home.IsEnabled = !isHome;
-            home.Content = isHome ? "This is the home page" : "Make this the home page";
-            delete.IsEnabled = _session.Document.Pages.Count > 1;
-            ToolTip.SetTip(delete, delete.IsEnabled ? "Delete this page and everything on it" : "The last page cannot be deleted");
-            box.Focus();
-            box.SelectAll();
-        };
-        void Apply()
-        {
-            try
-            {
-                _session.RenamePage(box.Text ?? "");
-                flyout.Hide();
-            }
-            catch (InvalidOperationException ex)
-            {
-                error.Text = ex.Message;
-            }
-        }
-        rename.Click += (_, _) => Apply();
-        home.Click += (_, _) =>
-        {
-            _session.SetHomePage();
-            flyout.Hide();
-        };
-        box.KeyDown += (_, e) => { if (e.Key == Key.Enter) Apply(); };
-        var armed = false;
-        delete.Click += (_, _) =>
-        {
-            if (!armed)
-            {
-                armed = true;
-                delete.Content = "Click again to delete";
-                return;
-            }
-            armed = false;
-            delete.Content = "Delete page";
-            _session.DeletePage();
-            flyout.Hide();
-        };
-        flyout.Closed += (_, _) => { armed = false; delete.Content = "Delete page"; };
-        return flyout;
+        ShowApps();
+        return new Flyout { Content = panel };
     }
 
     private static void StartDockhand()
