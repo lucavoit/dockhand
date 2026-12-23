@@ -21,7 +21,7 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore 
     private const int CallbackMessage = WmApp + 1;
     private const int UpdateMessage = WmApp + 2;
     private const int HotkeyMessage = WmApp + 3;
-    private const int CmdOpenEditor = 1, CmdScreen = 2, CmdProfileFolder = 3, CmdLogs = 4, CmdQuit = 5, CmdPopup = 6, CmdRemote = 7, CmdPageBase = 100;
+    private const int CmdOpenEditor = 1, CmdScreen = 2, CmdProfileFolder = 3, CmdLogs = 4, CmdQuit = 5, CmdPopup = 6, CmdRemote = 7, CmdReconnect = 8, CmdPageBase = 100;
     private const int PopupHotkeyId = 1;
     private string? _hotkey;
 
@@ -34,6 +34,11 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore 
 
     /// <summary>True once Windows reports locking and unlocking to this window.</summary>
     internal bool WatchesLock { get; private set; }
+
+    /// <summary>True once Windows reports the display turning on and off.</summary>
+    internal bool WatchesDisplay => _displayHook != IntPtr.Zero;
+    private IntPtr _displayHook;
+    private bool _displayOff;
     private IntPtr _icon;
     private int _taskbarCreated;
     private WinEventProc? _frontChanged; // kept alive for the native callback, like _proc
@@ -148,6 +153,11 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore 
             WatchesLock = WTSRegisterSessionNotification(_hwnd, 0);
             if (!WatchesLock)
                 log.LogWarning("Windows won't report locking (error {Error}); no screensaver while locked", Marshal.GetLastWin32Error());
+            // Modern standby often shows only as the display turning off and on.
+            var display = DisplayState;
+            _displayHook = RegisterPowerSettingNotification(_hwnd, ref display, 0);
+            if (!WatchesDisplay)
+                log.LogWarning("Windows won't report the display turning on (error {Error})", Marshal.GetLastWin32Error());
             // Runs on this thread, between messages. Switching passes through other windows (Alt+Tab,
             // the taskbar), so wait until it settles before looking.
             _frontChanged = (_, _, _, _, _, _, _) => SetTimer(_hwnd, FrontTimer, 200, IntPtr.Zero);
@@ -234,6 +244,26 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore 
                 }
                 return IntPtr.Zero;
             }
+            if (msg == WmPowerBroadcast)
+            {
+                switch (wParam.ToInt32())
+                {
+                    case ResumeAutomatic or ResumeSuspend:
+                        log.LogInformation("The PC woke up");
+                        runtime.OnPcResumed();
+                        break;
+                    case PowerSettingChange when lParam != IntPtr.Zero && Marshal.PtrToStructure<Guid>(lParam) == DisplayState:
+                        var state = Marshal.ReadInt32(lParam, 20); // after the GUID and the length: 0 off, 1 on, 2 dimmed
+                        if (state == 1 && _displayOff)
+                        {
+                            log.LogInformation("The display turned on");
+                            runtime.OnPcResumed();
+                        }
+                        _displayOff = state == 0 || (_displayOff && state != 1);
+                        break;
+                }
+                return 1;
+            }
             if (msg == WmTimer && wParam == FrontTimer)
             {
                 KillTimer(_hwnd, FrontTimer);
@@ -250,6 +280,8 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore 
             {
                 WTSUnRegisterSessionNotification(_hwnd);
                 UnhookWinEvent(_frontHook);
+                if (_displayHook != IntPtr.Zero)
+                    UnregisterPowerSettingNotification(_displayHook);
                 UnregisterHotKey(_hwnd, PopupHotkeyId);
                 Notify(NimDelete);
                 PostQuitMessage(0);
@@ -314,6 +346,7 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore 
                 AppendMenuW(pages, MfString | (list[i] == runtime.CurrentPage ? MfChecked : 0), CmdPageBase + i, list[i]);
             AppendMenuW(menu, MfPopup | (list.Count == 0 ? MfGrayed : 0), (int)pages, "Page");
             AppendMenuW(menu, MfString | (runtime.IsAsleep ? MfChecked : 0), CmdScreen, "Screen off");
+            AppendMenuW(menu, MfString, CmdReconnect, "Reconnect deck");
             AppendMenuW(menu, MfSeparator, 0, null);
             AppendMenuW(menu, MfString, CmdProfileFolder, "Open profile folder");
             AppendMenuW(menu, MfString, CmdLogs, "Open logs");
@@ -348,6 +381,9 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore 
                 break;
             case CmdScreen:
                 if (runtime.IsAsleep) runtime.Wake(); else runtime.Sleep();
+                break;
+            case CmdReconnect:
+                runtime.ReconnectDeck();
                 break;
             case CmdProfileFolder:
                 Shell(paths.ConfigDirectory);
@@ -394,6 +430,8 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore 
     private const int TpmReturnCmd = 0x100, TpmRightButton = 0x2;
     private const int WmSessionChange = 0x02B1, SessionLock = 7, SessionUnlock = 8;
     private const int WmTimer = 0x0113, EventForeground = 0x0003;
+    private const int WmPowerBroadcast = 0x0218, ResumeSuspend = 0x7, ResumeAutomatic = 0x12, PowerSettingChange = 0x8013;
+    private static readonly Guid DisplayState = new("6fe69556-704a-47a0-8f24-c28d936fda47"); // GUID_CONSOLE_DISPLAY_STATE
     private const nint FrontTimer = 1;
     private const int WsPopup = unchecked((int)0x80000000), WsExToolWindow = 0x80;
 
@@ -473,6 +511,8 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandleW(string? name);
     [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr hwnd, int id, int modifiers, int key);
     [DllImport("wtsapi32.dll", SetLastError = true)] private static extern bool WTSRegisterSessionNotification(IntPtr hwnd, int flags);
+    [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr RegisterPowerSettingNotification(IntPtr recipient, ref Guid setting, int flags);
+    [DllImport("user32.dll")] private static extern bool UnregisterPowerSettingNotification(IntPtr handle);
     [DllImport("wtsapi32.dll")] private static extern bool WTSUnRegisterSessionNotification(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern IntPtr SetWinEventHook(int min, int max, IntPtr module, WinEventProc proc, int process, int thread, int flags);
     [DllImport("user32.dll")] private static extern bool UnhookWinEvent(IntPtr hook);
