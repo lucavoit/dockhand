@@ -120,10 +120,11 @@ Replaces the whole list; call it whenever the list changes (also while running).
 | Field | |
 |---|---|
 | `id` | Required, unique in your app: lowercase letters, digits, `.`, `-`, `_` (max 64). **Never reuse an id for something else:** keys in the user's profile refer to it as `app.<app>.<id>`. |
-| `name` | Required. Shown in the editor's action list. |
-| `description`, `group` | Help text; the group in the list (default: the app's name). |
+| `name` | Required. Shown under the action's tile on the editor's shelf. |
+| `description`, `group` | Help text (the tile's tooltip) and a group name. On the shelf, all actions of an app stand together under the app's name. |
 | `placement` | `press` (any control, default), `knob` (knobs only; you also get `turn` events), `screen` (keys with a screen only, nothing to press). |
 | `live` | `true` if you push this key's content with `state`. Informative; pushing always works. |
+| `display` | Id of another action of yours whose picture keys with this action show by default, see [Picture and press are separate](#picture-and-press-are-separate). |
 | `icon` | Default icon: a Lucide name (`play`), `brand:slug` (Simple Icons) or nothing. The user can change it with an option of type `icon`. |
 | `options` | The key's settings, see [Option types](#option-types). |
 
@@ -149,7 +150,36 @@ Server-sent events; see [Events](#events).
 
 ### `DELETE /v1/apps/{app}`
 
-Forgets the app: its token stops working and its actions leave the editor. Keys already in a profile stay and show as unknown until the app is allowed again. The person can do the same with `Dockhand ctl connect revoke <app>`.
+Forgets the app: its token stops working and its actions leave the editor. Keys already in a profile stay and show "Removed" until the app is allowed again. The person can do the same with `Dockhand ctl connect revoke <app>`.
+
+## Picture and press are separate
+
+On the deck, what a key **shows** and what it **does** are two settings. By default a key shows its action's own picture, but in the editor any action's picture can be put on any key (drop a tile on the key's top third), e.g. a connected app's live value on a key that starts something else. The picture and the press can be changed independently at any time.
+
+An app can ship the two **preconfigured together**: give an action a `display` pointing at another of its actions, usually one with `"placement": "screen"` (a picture only, nothing to press):
+
+```json
+{ "actions": [
+  { "id": "start-build", "name": "Start build", "display": "build-status",
+    "options": [ { "key": "project", "label": "Project", "type": "choice", "choices": [{ "value": "web" }, { "value": "api" }] } ] },
+  { "id": "build-status", "name": "Build status", "placement": "screen", "live": true,
+    "options": [ { "key": "project", "label": "Project", "type": "choice", "choices": [{ "value": "web" }, { "value": "api" }] } ] } ] }
+```
+
+Putting *Start build* on a key now shows the *Build status* picture, and pressing it starts the build. What the person can still do on their own:
+
+- change the **action** (the press) and keep the picture: drop a tile on the bottom third of the key, or
+- change the **picture** and keep the action: drop a tile on the top third.
+
+In the sidebar, the link between *Shows* and *Does when pressed* tells whether they belong together. Closing the link brings your preset back.
+
+## How your app looks in the editor
+
+Your actions are tiles on the shelf under the deck, drawn like the finished key, so give each action an `icon`. Every tile has a small badge: your app's `icon` from `POST /v1/apps`, or the initials of its name. Actions with `"placement": "knob"` are round. Your app also gets its own group with a card that shows its state and a *Remove app* button. While your app isn't connected, its tiles are grey with a plug; they can still be put on keys. If you gave a `launch` command, pressing such a key starts your app.
+
+The picture's options that have the **same name** as the key's own options get the key's values, so one *Project* choice drives both. A picture picked by hand can have its own options too.
+
+In `profile.json` this is the key's `display`: `{ "action": "app.mytool.build-status", "settings": { … } }`; `{ "action": "" }` means "the action itself"; no `display` means the default. For your app the key's two actions are simply two actions on one key: both get `appear` and `disappear` events with the **same `instance`**, so push state for that instance and the picture updates, while presses (`press`) arrive for the action.
 
 ## Option types
 
@@ -243,7 +273,7 @@ The editor offers the list's values in the dropdown and Dockhand validates the s
 
 ### Lists as knob menus on the deck
 
-Any list can also be shown as a **menu on the deck**: a key or button opens it, a knob turns through the entries and pressing the knob (or a short wait) chooses. In the editor, make a menu (a key's *Press opens* > *New menu…*), set *Shows* to **App list** and pick the app's list. Items show their `label` and `icon`. What you pick arrives as a `pick` event:
+Any list can also be shown as a **menu on the deck**: a key or button opens it, a knob turns through the entries and pressing the knob (or a short wait) chooses. In the editor, the shelf's *Menus* tab offers each list as a ready-made menu: drag it onto the control that should open it. Items show their `label` and `icon`. What you pick arrives as a `pick` event:
 
 ```json
 { "event": "pick", "list": "scenes", "value": "movie", "label": "Movie", "menu": "Scenes" }
@@ -305,6 +335,6 @@ curl -s -X PUT http://127.0.0.1:8766/v1/apps/demo/state -H "Authorization: Beare
 | `403 browser` | The call came from a web page (an `Origin` header was sent). Make the call from a program, not from the page. |
 | `403 host` | You used another host name. Use `127.0.0.1` or `localhost` (and the right port). |
 | `401` after a restart | The token was lost or revoked: register again without a token and approve it. |
-| My action is not in the editor | The editor reads saved files: declare actions with a `200` answer, then reopen the action list (it rechecks about every second). Check `Dockhand ctl connect list`. |
+| My action is not in the editor | The editor reads saved files: declare actions with a `200` answer, the shelf follows within a few seconds. Check `Dockhand ctl connect list`. |
 | The key says "offline" | No event stream is open and the callback does not answer. Start the app (or add `launch`). |
 | The key says "set up" | A `required` option has no value; open the key in the editor and fill it in. |

@@ -33,6 +33,16 @@ public static class ConnectCatalog
         return dot <= 0 || dot == rest.Length - 1 ? null : (rest[..dot], rest[(dot + 1)..]);
     }
 
+    /// <summary>
+    /// The picture of a key whose app was removed, or whose app no longer offers the action. The key
+    /// keeps its settings and works again once the app is back.
+    /// </summary>
+    public static void DrawRemoved(Rendering.KeyCanvas canvas, string? title)
+    {
+        canvas.Surface();
+        canvas.IconAndLabel((x, y, size) => canvas.Icon("unplug", x, y, size, Theme.Dim), string.IsNullOrWhiteSpace(title) ? "Removed" : $"{title}: removed", Theme.Dim);
+    }
+
     public static IEnumerable<DeckActionRegistration> Registrations(ConnectAppFile app) =>
         app.Actions.Select(a => new DeckActionRegistration(
             ActionId(app.Id, a.Id),

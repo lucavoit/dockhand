@@ -149,9 +149,9 @@ internal sealed class SettingsPanel(EditorSession session) : FormPanel(session)
     private void BuildApps(Profile profile)
     {
         SectionCard<ConnectSettings>("Connected apps",
-            "Other programs on this PC can add keys to your deck (see docs/CONNECT.md). They show up under their own name in the action list, and each one needs your OK the first time.",
+            "Other programs on this PC can add keys to your deck (see docs/CONNECT.md). They show up under their own name in the shelf, and each one needs your OK the first time.",
             profile.Connect, (p, v) => p.Connect = v, v => v.IsDefault);
-        var list = Section("Allowed apps", "Removing an app takes its permission away at once. Its keys stay in your profile and show as unknown until you allow the app again.");
+        var list = Section("Allowed apps", "Removing an app takes its permission away at once. Its keys stay in your profile and show \u201CRemoved\u201D until you allow the app again.");
         list.Children.Add(new TextBlock { Text = "Asking Dockhand\u2026", Foreground = Ui.Dim });
         _ = FillAppsAsync(list);
     }

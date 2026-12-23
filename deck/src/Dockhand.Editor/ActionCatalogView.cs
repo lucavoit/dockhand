@@ -130,6 +130,11 @@ public sealed class ActionCatalogView : IDisposable
     public ISettingOptions? Options(PopupMenuRegistration menu) =>
         menu.Options is { } source ? (ISettingOptions?)_provider.GetService(source) : null;
 
+    private static readonly Dictionary<string, string> KnobIcons = new()
+    {
+        ["media.volume"] = "volume-2", ["deck.brightness"] = "sun", ["knob.keys"] = "keyboard", ["toggl.knob"] = "list-video",
+    };
+
     /// <summary>A 144×144 PNG of the slot as the deck would show it before live data arrives.</summary>
     public byte[] Preview(Slot? slot, KeyStyle? deckStyle = null, Profile? profile = null)
     {
@@ -138,18 +143,29 @@ public sealed class ActionCatalogView : IDisposable
             return KeyRenderer.RenderPreviewPng(c => c.Clear(SkiaSharp.SKColors.Black));
         try
         {
-            if (slot is { Action.Length: 0, Menu: { } name })
+            var shown = Registry.DisplayOf(slot); // a picture of its own: the preset of the action or the key's choice
+            if (slot is { Action.Length: 0, Menu: { } name } && shown is null)
             {
                 var menu = profile?.FindMenu(name);
                 var key = new MenuKeyAction(name, menu, MenuKinds.FirstOrDefault(k => k.Id == menu?.Show)) { Title = slot.Title };
                 return KeyRenderer.RenderPreviewPng(c => { key.Render(c); MenuKeyAction.DrawSign(c); }, style: style);
             }
-            var type = Registry.Find(slot.Action) ?? throw new InvalidOperationException($"Unknown action '{slot.Action}'");
+            var (shownId, shownSettings) = shown is null ? (slot.Action, slot.Settings) : (shown.Action, shown.Settings);
+            if (Registry.Find(shownId) is null && Dockhand.Core.Connect.ConnectCatalog.Split(shownId) is not null)
+                return KeyRenderer.RenderPreviewPng(c => Dockhand.Core.Connect.ConnectCatalog.DrawRemoved(c, slot.Title), style: style);
+            // Knobs have no screen, so their actions draw nothing of their own.
+            if (Registry.Get(shownId) is { Placement: ActionPlacement.Knob, AppId: null })
+                return KeyRenderer.RenderPreviewPng(c =>
+                {
+                    c.Surface();
+                    c.Icon(KnobIcons.GetValueOrDefault(shownId, "rotate-cw"), KeyCanvas.Center, KeyCanvas.Center, 72, Theme.Accent);
+                }, style: style);
+            var type = Registry.Find(shownId) ?? throw new InvalidOperationException($"Unknown action '{shownId}'");
             var action = (DeckAction)ActivatorUtilities.CreateInstance(_provider, type);
             action.Title = slot.Title;
-            action.BindSettings(slot.Settings);
+            action.BindSettings(shownSettings);
             if (action is Dockhand.Core.Connect.ExternalAction external)
-                external.Bind(slot.Action, Registry.Get(slot.Action));
+                external.Bind(shownId, Registry.Get(shownId));
             var needsServices = Dependencies.ServiceTypes(type).Count > 0;
             return KeyRenderer.RenderPreviewPng(c =>
             {

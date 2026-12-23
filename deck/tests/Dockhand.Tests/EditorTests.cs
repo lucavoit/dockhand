@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Avalonia;
-using ComboBox = Avalonia.Controls.ComboBox;
 using Avalonia.Headless;
 using Avalonia.Threading;
 using Dockhand.Core.Actions;
@@ -128,9 +127,7 @@ public sealed class EditorTests : IDisposable
             Dispatcher.UIThread.RunJobs();
             Assert.False(session.Document.Dirty, "just looking must not change the profile");
             Assert.Equal(before, File.ReadAllText(path));
-            var pickers = window.GetLogicalDescendantsOfType<ComboBox>().ToList();
-            Assert.Contains(pickers, p => p.ItemsSource is System.Collections.IEnumerable items
-                && items.Cast<object>().Any(i => i.ToString() == "Volume"));
+            Assert.Contains(window.GetLogicalDescendantsOfType<Avalonia.Controls.Button>(), b => b.Name == "Tile_Action_media.volume");
 
             session.SetAction(Control.Knob(0), "media.volume");
             session.SaveIfDirty();
@@ -346,7 +343,7 @@ public sealed class EditorTests : IDisposable
     }
 
     [Fact]
-    public async Task Keys_can_be_dragged_and_pasted_and_the_action_picker_survives_an_empty_selection()
+    public async Task Keys_can_be_dragged_and_pasted()
     {
         var path = Profile(Sample);
         await HeadlessApp.Session.Dispatch(() =>
@@ -389,10 +386,6 @@ public sealed class EditorTests : IDisposable
             window.KeyPress(Avalonia.Input.Key.Y, Avalonia.Input.RawInputModifiers.Control, Avalonia.Input.PhysicalKey.Y, "y");
             Assert.Null(session.SlotOf(Control.Key(0)));
 
-            // Crash reported on Windows: the picker's template was asked to draw no item.
-            var picker = window.GetLogicalDescendantsOfType<ComboBox>().First(p => p.ItemsSource is System.Collections.IEnumerable items
-                && items.Cast<object>().Any(i => i.ToString() == "Hotkey"));
-            Assert.NotNull(picker.ItemTemplate!.Build(null));
             window.Close();
         }, CancellationToken.None);
     }

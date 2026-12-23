@@ -12,7 +12,7 @@ namespace Dockhand.Editor;
 /// Everything the editor window shows, without any UI code: the profile being edited, the
 /// selected page and control, and key images (live from the running deck, or drawn locally).
 /// </summary>
-public sealed class EditorSession : IDisposable
+public sealed partial class EditorSession : IDisposable
 {
     private readonly DeckClient _client;
     private DeckSnapshot? _live;
@@ -96,10 +96,12 @@ public sealed class EditorSession : IDisposable
     {
         var current = SlotOf(control);
         // The menu a press opens doesn't belong to the action, so it survives a new one.
+        // The picture the key shows is its own choice too, so it survives a new action.
         if (actionId is null)
-            Document.Set(Page, control, current?.Menu is { } menu ? new Slot { Menu = menu, Title = current.Title, Style = current.Style } : null);
+            Document.Set(Page, control, current is { Menu: not null } or { Display: not null }
+                ? new Slot { Menu = current.Menu, Title = current.Title, Style = current.Style, Display = current.Display } : null);
         else if (current?.Action != actionId)
-            Document.Set(Page, control, new Slot { Action = actionId, Title = current?.Title, Menu = current?.Menu });
+            Document.Set(Page, control, new Slot { Action = actionId, Title = current?.Title, Menu = current?.Menu, Display = current?.Display });
         Changed?.Invoke();
     }
 
@@ -230,6 +232,33 @@ public sealed class EditorSession : IDisposable
         Changed?.Invoke();
     }
 
+    /// <summary>
+    /// What the key shows: null = the default (the picture its action's app gave it, else the action
+    /// itself), "" = the action itself even if it has a default, or another action's picture.
+    /// </summary>
+    public void SetDisplay(Control control, string? actionId)
+    {
+        var slot = SlotOf(control);
+        if (slot is null && actionId is null)
+            return;
+        if (slot?.Display?.Action == actionId || (slot?.Display is null && actionId is null))
+            return;
+        slot = slot is null ? new Slot() : Clone(slot);
+        slot.Display = actionId is null ? null : new SlotDisplay { Action = actionId };
+        Document.Set(Page, control, slot.Action.Length == 0 && slot.Menu is null && slot.Display is null ? null : slot);
+        Changed?.Invoke();
+    }
+
+    /// <summary>The settings of the picture's action (when it is the key's own choice).</summary>
+    public void SetDisplaySettings(Control control, JsonElement? settings)
+    {
+        if (SlotOf(control) is not { Display: { } display } slot || Same(display.Settings, settings))
+            return;
+        display.Settings = settings;
+        Document.Set(Page, control, slot, $"display settings {Page} {control}");
+        Changed?.Invoke();
+    }
+
     /// <summary>Sets the menu a control's press opens; null = the action's own press.</summary>
     public void SetMenu(Control control, string? menu)
     {
@@ -238,7 +267,7 @@ public sealed class EditorSession : IDisposable
             return;
         slot = slot is null ? new Slot() : Clone(slot);
         slot.Menu = menu;
-        Document.Set(Page, control, slot.Action.Length == 0 && menu is null ? null : slot);
+        Document.Set(Page, control, slot.Action.Length == 0 && menu is null && slot.Display is null or { Action.Length: 0 } ? null : slot);
         Changed?.Invoke();
     }
 
@@ -261,11 +290,11 @@ public sealed class EditorSession : IDisposable
     }
 
     /// <summary>Makes an empty menu and shows it. With <paramref name="opener"/>, that control opens it.</summary>
-    public string AddMenu(Control? opener = null)
+    public string AddMenu(Control? opener = null, string stem = "Menu", DeckMenu? menu = null)
     {
-        var name = Document.Profile.NewMenuName("Menu");
+        var name = Document.Profile.NewMenuName(stem);
         var step = $"menu{++Revision}"; // one undo step
-        Document.SetMenu(name, new DeckMenu(), step);
+        Document.SetMenu(name, menu ?? new DeckMenu(), step);
         if (opener is { } control)
         {
             var slot = SlotOf(control) is { } old ? Clone(old) : new Slot();

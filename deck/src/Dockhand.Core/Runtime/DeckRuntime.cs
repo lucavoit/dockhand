@@ -414,7 +414,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         foreach (var binding in added)
         {
             binding.RequestRedraw();
-            binding.Enqueue(() => binding.Action.OnAppearAsync());
+            binding.Enqueue(binding.AppearAsync);
         }
         RenderEmptyKeys();
     }
@@ -431,38 +431,55 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
 
     /// <summary>A key that only opens a menu shows the menu's icon, so it changes with the menu.</summary>
     private string? FingerprintOf(Slot? slot) => slot is null ? null
-        : slot.Fingerprint + (slot.Action.Length == 0 && _profile.FindMenu(slot.Menu) is { } menu ? $"\u0001{menu.Show}|{menu.Icon}|{menu.Color}" : "");
+        : slot.Fingerprint + (_registry.DisplayOf(slot) is { } shown ? $"\u0001shows {shown.Fingerprint}" : "") + (slot.Action.Length == 0 && _profile.FindMenu(slot.Menu) is { } menu ? $"\u0001{menu.Show}|{menu.Icon}|{menu.Color}" : "");
 
     private Binding CreateBinding(Control control, Slot slot)
     {
+        Binding binding;
         if (slot is { Action.Length: 0, Menu: { } name })
         {
             var menu = _profile.FindMenu(name);
-            return new Binding(this, control, slot, new MenuKeyAction(name, menu, _popups?.Kind(menu?.Show)) { Title = slot.Title }, [], _log) { Fingerprint = FingerprintOf(slot) };
+            binding = new Binding(this, control, slot, new MenuKeyAction(name, menu, _popups?.Kind(menu?.Show)) { Title = slot.Title }, [], _log) { Fingerprint = FingerprintOf(slot) };
         }
-        var type = _registry.Find(slot.Action);
+        else if (slot.Action.Length == 0 && _registry.DisplayOf(slot) is not null)
+            binding = new Binding(this, control, slot, new DisplayOnlyAction(), [], _log) { Fingerprint = FingerprintOf(slot) };
+        else
+        {
+            var (action, type, deps) = MakeAction(control, slot.Action, slot.Settings, slot.Title);
+            binding = new Binding(this, control, slot, action, deps, _loggers.CreateLogger(type ?? typeof(MissingAction))) { Fingerprint = FingerprintOf(slot) };
+        }
+        if (_registry.DisplayOf(slot) is { } display)
+        {
+            var (shown, _, deps) = MakeAction(control, display.Action, display.Settings, slot.Title);
+            binding.ShowWith(shown, deps);
+        }
+        return binding;
+    }
+
+    /// <summary>An action instance for an id, or a stand-in that tells what is wrong; with the services it needs.</summary>
+    private (DeckAction Action, Type? Type, DeckService[] Services) MakeAction(Control control, string id, JsonElement? settings, string? title)
+    {
+        var type = _registry.Find(id);
         DeckAction action;
         try
         {
             action = type is null
-                ? new MissingAction($"Unknown action '{slot.Action}'")
+                ? new MissingAction($"Unknown action '{id}'", Connect.ConnectCatalog.Split(id) is not null)
                 : (DeckAction)ActivatorUtilities.CreateInstance(_provider, type);
-            action.Title = slot.Title;
-            action.BindSettings(slot.Settings);
+            action.Title = title;
+            action.BindSettings(settings);
             if (action is Connect.ExternalAction external)
-                external.Bind(slot.Action, _registry.Get(slot.Action));
+                external.Bind(id, _registry.Get(id));
         }
         catch (Exception ex)
         {
-            _log.LogError(ex, "Could not create {Action} on {Control}", slot.Action, control);
-            action = new MissingAction($"{slot.Action}: {ex.GetBaseException().Message}");
+            _log.LogError(ex, "Could not create {Action} on {Control}", id, control);
+            action = new MissingAction($"{id}: {ex.GetBaseException().Message}");
         }
-
-        var deps = type is null ? [] : Dependencies.ServiceTypes(type)
+        DeckService[] deps = type is null ? [] : [.. Dependencies.ServiceTypes(type)
             .Select(t => _supervisor.Services.FirstOrDefault(s => s.GetType() == t))
-            .OfType<DeckService>()
-            .ToArray();
-        return new Binding(this, control, slot, action, deps, _loggers.CreateLogger(type ?? typeof(MissingAction))) { Fingerprint = FingerprintOf(slot) };
+            .OfType<DeckService>()];
+        return (action, type, deps);
     }
 
     /// <summary>Keys with nothing on them are drawn black, so stale cached images never linger.</summary>
@@ -826,14 +843,14 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     {
         if (IsScreensaverOn)
             return; // drawn again when the screensaver ends
-        var live = binding.DependenciesReady;
+        var live = binding.ShownReady;
         var style = KeyStyle.Merge(_profile.Style, binding.Slot.Style);
         Action<KeyCanvas> draw = canvas =>
         {
             if (live)
-                binding.Action.Render(canvas);
+                binding.Shown.Render(canvas);
             else
-                binding.Action.RenderPlaceholder(canvas);
+                binding.Shown.RenderPlaceholder(canvas);
             if (live && binding.Slot.Menu is not null && binding.Flash is null)
                 MenuKeyAction.DrawSign(canvas);
             DrawStatus(canvas, binding, live);
@@ -857,12 +874,12 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             live = false;
         }
         if (session is not null && jpeg is not null && !IsScreensaverOn && !KeepCachedFrame(session, binding, control.Index, live))
-            Upload(session, CurrentPage, control.Index, jpeg, cache: live && binding.Flash is null && !binding.Action.IsAnimated);
+            Upload(session, CurrentPage, control.Index, jpeg, cache: live && binding.Flash is null && !binding.Shown.IsAnimated);
     }
 
     private bool KeepCachedFrame(DeckSession session, Binding binding, int key, bool live)
     {
-        if (live || binding.Flash is not null || binding.Dependencies.Any(d => d.State == ServiceState.Unhealthy))
+        if (live || binding.Flash is not null || binding.ShownDependencies.Any(d => d.State == ServiceState.Unhealthy))
             return false;
         lock (_gate)
             return session.CachedKeys.Contains(key);
@@ -937,7 +954,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         }
         if (live)
             return;
-        var unhealthy = binding.Dependencies.Any(d => d.State == ServiceState.Unhealthy);
+        var unhealthy = binding.ShownDependencies.Any(d => d.State == ServiceState.Unhealthy);
         canvas.Circle(128, 16, 9, unhealthy ? Theme.Error : Theme.Warn);
     }
 
@@ -1004,6 +1021,34 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         public Slot Slot { get; }
         public string? Fingerprint { get; init; }
         public DeckAction Action { get; }
+
+        /// <summary>The action whose picture the key shows, if it is not <see cref="Action"/>.</summary>
+        public DeckAction? Display { get; private set; }
+
+        public DeckService[] DisplayDependencies { get; private set; } = [];
+
+        /// <summary>What draws the key, and the services it needs to be ready.</summary>
+        public DeckAction Shown => Display ?? Action;
+
+        public DeckService[] ShownDependencies => Display is null ? Dependencies : DisplayDependencies;
+        public bool ShownReady => ShownDependencies.All(d => d.IsReady);
+
+        public void ShowWith(DeckAction display, DeckService[] dependencies)
+        {
+            Display = display;
+            DisplayDependencies = dependencies;
+            display.Host = this;
+            foreach (var dep in dependencies.Where(d => !d.StartOnFirstUse))
+                _ = dep.EnsureStartedAsync();
+        }
+
+        public async Task AppearAsync()
+        {
+            await Action.OnAppearAsync();
+            if (Display is not null)
+                await Display.OnAppearAsync();
+        }
+
         public DeckService[] Dependencies { get; }
         public ILogger Log { get; }
         public IDeckController Deck => _runtime;
@@ -1112,12 +1157,15 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             {
                 await tail;
                 await Action.OnDisappearAsync();
+                if (Display is not null)
+                    await Display.OnDisappearAsync();
             }
             catch (Exception ex)
             {
                 Log.LogWarning(ex, "{Action} on {Control} failed to clean up", Action.GetType().Name, Control);
             }
             (Action as IDisposable)?.Dispose();
+            (Display as IDisposable)?.Dispose();
         }
     }
 
@@ -1131,9 +1179,18 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         public void Flash(bool success) => flash?.Invoke(success);
     }
 
+    /// <summary>A key with a picture of its own and nothing to do when pressed.</summary>
+    private sealed class DisplayOnlyAction : DeckAction;
+
     /// <summary>Stands in for an action id that is not registered or failed to construct.</summary>
-    private sealed class MissingAction(string message) : DeckAction
+    private sealed class MissingAction(string message, bool appRemoved = false) : DeckAction
     {
-        public override void RenderPlaceholder(KeyCanvas canvas) => ErrorFrame(canvas, message);
+        public override void RenderPlaceholder(KeyCanvas canvas)
+        {
+            if (appRemoved)
+                Connect.ConnectCatalog.DrawRemoved(canvas, Title);
+            else
+                ErrorFrame(canvas, message);
+        }
     }
 }

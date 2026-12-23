@@ -19,7 +19,7 @@ namespace Dockhand.Editor;
 /// selected control's action and settings on the right. Every change is saved to profile.json
 /// within half a second, and the running deck applies it live.
 /// </summary>
-public sealed class MainWindow : Window
+public sealed partial class MainWindow : Window
 {
     internal static IBrush Accent => Ui.Amber;
     internal static IBrush Dim => Ui.Dim;
@@ -37,7 +37,7 @@ public sealed class MainWindow : Window
     private readonly Ellipse _statusDot = new() { Width = 8, Height = 8, VerticalAlignment = VerticalAlignment.Center };
     private readonly Button _startButton = Ui.Button("Start", "primary", "Start Dockhand in the background");
     private readonly TextBlock _saved = new() { Foreground = Ui.Faint, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
-    private readonly TextBlock _hint = new() { Foreground = Ui.Faint, FontSize = 12.5, TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 16, 0, 0), MaxWidth = 460 };
+    private readonly TextBlock _hint = new() { Foreground = Ui.Faint, FontSize = 12.5, TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 10, 0, 0), MaxWidth = 560 };
     private IReadOnlyList<string> _shownTabs = [];
     private readonly List<(DeckControl Control, Border Frame)> _controls = [];
     private readonly Image[] _keyImages;
@@ -53,8 +53,7 @@ public sealed class MainWindow : Window
     private Control? _ghost;
     private readonly Button _undo = IconButton("undo-2", "Undo (Ctrl+Z)");
     private readonly Button _redo = IconButton("redo-2", "Redo (Ctrl+Y)");
-    private readonly WrapPanel _menus = new() { MaxWidth = 480, Name = "Menus" };
-    private string? _shownMenus;
+    private readonly Shelf _shelf;
     private bool _updatingHeader;
     private int _pollCount;
 
@@ -63,7 +62,7 @@ public sealed class MainWindow : Window
         _session = session;
         Title = "Dockhand";
         Width = 1180;
-        Height = 740;
+        Height = 860;
         MinWidth = 980;
         MinHeight = 620;
         Background = Ui.Bg;
@@ -78,12 +77,17 @@ public sealed class MainWindow : Window
         _shownKeyImages = new byte[]?[session.Keys];
         _buttonLabels = new TextBlock[session.Buttons];
         _knobLabels = new TextBlock[session.Knobs];
-        _inspector = new Inspector(session);
+        _inspector = new Inspector(session, MakeDraggable);
+        _shelf = new Shelf(session, MakeDraggable, Pick) { Name = "Shelf" };
+        _edgeScroll.Tick += (_, _) => ScrollAtEdge();
 
         var root = new DockPanel();
         var header = BuildHeader();
         DockPanel.SetDock(header, Dock.Top);
         root.Children.Add(header);
+
+        DockPanel.SetDock(_shelf, Dock.Bottom);
+        root.Children.Add(_shelf);
 
         var body = new Grid { ColumnDefinitions = new ColumnDefinitions("*,440") };
         var deck = BuildDeck();
@@ -114,6 +118,8 @@ public sealed class MainWindow : Window
             if (++_pollCount % 4 == 0)
                 _session.ReloadIfChangedOnDisk();
             await _session.PollAsync();
+            if (_pollCount % 8 == 1)
+                await _session.RefreshAppsAsync();
         };
 
         Refresh();
@@ -122,6 +128,7 @@ public sealed class MainWindow : Window
         Closing += (_, _) =>
         {
             _pollTimer.Stop();
+            _edgeScroll.Stop();
             _session.SaveIfDirty();
         };
     }
@@ -257,44 +264,6 @@ public sealed class MainWindow : Window
         }
         foreach (var tab in _pageTabs.Children.OfType<Button>())
             tab.Classes.Set("selected", string.Equals((string?)tab.Tag, _session.Page, StringComparison.OrdinalIgnoreCase));
-    }
-
-    private static Control WithMargin(Control control, Thickness margin)
-    {
-        control.Margin = margin;
-        control.VerticalAlignment = VerticalAlignment.Center;
-        return control;
-    }
-
-    /// <summary>The menus below the deck; a click opens one in the inspector.</summary>
-    private void RefreshMenus()
-    {
-        var menus = _session.Menus.Select(name => (Name: name, Menu: _session.MenuOf(name)!)).ToList();
-        var shown = string.Join('\n', menus.Select(m => $"{m.Name}|{m.Menu.Show}|{m.Menu.Icon}|{m.Menu.Color}"));
-        if (shown != _shownMenus)
-        {
-            _shownMenus = shown;
-            _menus.Children.Clear();
-            foreach (var (name, menu) in menus)
-            {
-                var icon = menu.Icon is { Length: > 0 } own ? own : _session.Catalog.MenuKinds.FirstOrDefault(k => k.Id == menu.Show)?.Icon ?? "list";
-                var chip = Ui.Button(name, "tab", "Edit this menu");
-                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7 };
-                if (FormPanel.IconView(icon, 14) is { } view)
-                    row.Children.Add(view);
-                row.Children.Add(new TextBlock { Text = name, MaxWidth = 140, TextTrimming = TextTrimming.CharacterEllipsis });
-                chip.Content = row;
-                chip.Tag = name;
-                chip.Click += (_, _) => _session.EditMenu(name);
-                _menus.Children.Add(chip);
-            }
-            var add = Ui.Button("+ New menu", "ghost", "A small window on your screen: a key opens it, a knob turns and chooses");
-            add.Name = "NewMenu";
-            add.Click += (_, _) => _session.AddMenu();
-            _menus.Children.Add(add);
-        }
-        foreach (var chip in _menus.Children.OfType<Button>())
-            chip.Classes.Set("selected", chip.Tag is string name && name == _session.EditingMenu);
     }
 
     private Flyout PageFlyout()
@@ -533,17 +502,15 @@ public sealed class MainWindow : Window
             HorizontalAlignment = HorizontalAlignment.Center,
             BoxShadow = BoxShadows.Parse("0 30 60 -10 #CC000000"),
         };
-        var column2 = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16) };
-        // Shrinks to fit a narrow window instead of scrolling sideways.
+        // Shrinks to fit a small window instead of scrolling: tiles are dropped on it.
+        var column2 = new Grid { RowDefinitions = new RowDefinitions("*,Auto,Auto"), Margin = new Thickness(16, 14, 16, 8) };
         column2.Children.Add(new Viewbox { Child = device, StretchDirection = StretchDirection.DownOnly });
-        column2.Children.Add(new StackPanel
-        {
-            Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 20, 0, 0),
-            Children = { WithMargin(Ui.Label("Menus"), new Thickness(0, 0, 4, 0)), _menus },
-        });
+        Grid.SetRow(_hint, 1);
         column2.Children.Add(_hint);
         _saved.HorizontalAlignment = HorizontalAlignment.Center;
-        _saved.Margin = new Thickness(0, 6, 0, 0);
+        _saved.Margin = new Thickness(0, 3, 0, 0);
+        _saved.Height = 16;
+        Grid.SetRow(_saved, 2);
         column2.Children.Add(_saved);
         // A faint amber glow behind the deck.
         return new Border
@@ -556,7 +523,7 @@ public sealed class MainWindow : Window
                 RadiusY = new RelativeScalar(0.6, RelativeUnit.Relative),
                 GradientStops = { new GradientStop(Color.Parse("#14F59E0B"), 0), new GradientStop(Color.Parse("#00F59E0B"), 1) },
             },
-            Child = new ScrollViewer { Content = column2 },
+            Child = column2,
         };
     }
 
@@ -707,6 +674,12 @@ public sealed class MainWindow : Window
     /// </summary>
     private void OnShortcut(object? sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && _itemMoved)
+        {
+            EndItemDrag(drop: false);
+            e.Handled = true;
+            return;
+        }
         if (FocusManager?.GetFocusedElement() is not TextBox)
         {
             switch (e.Key, e.KeyModifiers)
@@ -750,7 +723,6 @@ public sealed class MainWindow : Window
         try
         {
             RefreshTabs();
-            RefreshMenus();
             _brightness.Value = _session.Document.Profile.Brightness;
         }
         finally
@@ -781,8 +753,8 @@ public sealed class MainWindow : Window
         _hint.Text = TestMode
             ? "Test mode: clicks press the control on the running deck. Knob arrows turn it."
             : _session.Live
-                ? "Click a key, button or knob to edit it, drag to move it, right-click to copy. Changes save automatically and show up on the deck right away."
-                : "Click a key, button or knob to edit it, drag to move it, right-click to copy. Previews are drawn locally until Dockhand runs.";
+                ? "Drag a tile onto a key: top for its picture, bottom for its press, middle for both. Changes save by themselves and show on the deck right away."
+                : "Drag a tile onto a key: top for its picture, bottom for its press, middle for both. Dockhand isn't running, so live values are missing here.";
 
         for (var i = 0; i < _keyImages.Length; i++)
         {
@@ -798,6 +770,7 @@ public sealed class MainWindow : Window
         for (var i = 0; i < _knobLabels.Length; i++)
             _knobLabels[i].Text = Describe(DeckControl.Knob(i));
         RefreshSelection();
+        _shelf.Refresh();
         foreach (var turn in this.GetLogicalDescendants().OfType<Button>().Where(b => b.Classes.Contains("turn")))
             turn.IsVisible = TestMode;
     }
@@ -806,7 +779,7 @@ public sealed class MainWindow : Window
     {
         foreach (var (control, frame) in _controls)
         {
-            if (control == _dropTarget)
+            if (control == _dropTarget || control == _itemTarget?.Control)
             {
                 frame.BorderBrush = Ok;
                 frame.BoxShadow = default;
