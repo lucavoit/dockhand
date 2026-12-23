@@ -110,10 +110,18 @@ public abstract class DeckAction<TSettings> : DeckAction where TSettings : class
 {
     public TSettings Settings { get; private set; } = new();
 
-    internal override void BindSettings(JsonElement? settings) =>
+    internal override void BindSettings(JsonElement? settings)
+    {
         Settings = settings is { ValueKind: JsonValueKind.Object } element
             ? element.Deserialize<TSettings>(ProfileJson.Options) ?? new TSettings()
             : new TSettings();
+        OnSettings();
+    }
+
+    /// <summary>The settings were read; an action can fill in here what they leave open.</summary>
+    protected virtual void OnSettings()
+    {
+    }
 }
 
 /// <summary>Shared colours so built-in keys look consistent.</summary>

@@ -18,7 +18,7 @@ namespace Dockhand.Core.Runtime;
 /// The router: binds the current page's actions to controls, delivers input, renders keys and
 /// uploads only frames that changed. Also implements page switching, brightness and sleep.
 /// </summary>
-public sealed partial class DeckRuntime : IHostedService, IDeckController, IDisposable
+public sealed partial class DeckRuntime : IHostedService, IDeckController, IDeckPages, IDisposable
 {
     private static readonly TimeSpan PressWaitLimit = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan FlashDuration = TimeSpan.FromMilliseconds(600);
@@ -95,6 +95,7 @@ public sealed partial class DeckRuntime : IHostedService, IDeckController, IDisp
     /// <summary>Press counts per key, for finding keys that are never used.</summary>
     public PressStats Stats { get; }
     public IReadOnlyList<string> Pages => [.. _profile.Pages.Where(p => p.Value.Pad is null).Select(p => p.Key)];
+    public Page? FindPage(string name) => _profile.Pages.GetValueOrDefault(name) is { Pad: null } page ? page : null;
     public int Brightness { get; private set; }
     public bool IsAsleep { get; private set; }
 
@@ -516,7 +517,12 @@ public sealed partial class DeckRuntime : IHostedService, IDeckController, IDisp
     /// <summary>A key that only opens a menu shows the menu's icon, so it changes with the menu.</summary>
     private string? FingerprintOf(Slot? slot) => slot is null ? null
         : slot.Fingerprint + (_registry.DisplayOf(slot) is { } shown ? $"\u0001shows {shown.Fingerprint}" : "") + (slot.Action.Length == 0 && _profile.FindMenu(slot.Menu) is { } menu ? $"\u0001{menu.Show}|{menu.Icon}|{menu.Color}" : "")
-        + (PressMarks.Shows(slot, _profile.Presses) ? "\u0001marks" : "");
+        + (PressMarks.Shows(slot, _profile.Presses) ? "\u0001marks" : "") + PageLookOf(slot.Action, slot.Settings) + PageLookOf(slot.Display?.Action, slot.Display?.Settings);
+
+    /// <summary>A "Go to page" key takes on the page's icon and color, so it changes with them.</summary>
+    private string PageLookOf(string? action, JsonElement? settings) =>
+        action == "deck.page" && settings is { ValueKind: JsonValueKind.Object } s && s.TryGetProperty("page", out var name) && name.ValueKind == JsonValueKind.String
+            && FindPage(name.GetString()!) is { } page ? $"\u0001page {page.Icon}|{page.Color}" : "";
 
     private Binding CreateBinding(Control control, Slot slot)
     {

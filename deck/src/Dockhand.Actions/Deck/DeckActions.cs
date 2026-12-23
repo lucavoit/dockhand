@@ -15,8 +15,18 @@ public sealed class PageSettings : LabelSettings
 }
 
 /// <summary>deck.page: switch page, or go back from a folder.</summary>
-public sealed class PageAction : LabelledAction<PageSettings>
+public sealed class PageAction(IDeckPages? pages = null) : LabelledAction<PageSettings>
 {
+    /// <summary>Without an icon of its own, the key looks like the page it leads to.</summary>
+    protected override void OnSettings()
+    {
+        if (!string.IsNullOrEmpty(Settings.Icon) || pages?.FindPage(Settings.Page) is not { } page)
+            return;
+        Settings.Icon = page.Icon;
+        if (string.IsNullOrEmpty(Settings.Color))
+            Settings.Color = page.Color;
+    }
+
     protected override string DefaultLabel => Settings.Page switch
     {
         "next" => "Next page",

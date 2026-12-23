@@ -22,6 +22,20 @@ namespace Dockhand.Editor;
 public sealed class ActionCatalogView : IDisposable
 {
     private readonly ServiceProvider _provider;
+    private readonly ProfilePages _pages = new();
+
+    /// <summary>Where previews find the pages' icons and colors.</summary>
+    public void UseProfile(Func<Profile> profile) => _pages.Profile = profile;
+
+    /// <summary>The pages of the profile being edited; nothing here switches the deck.</summary>
+    private sealed class ProfilePages : IDeckPages
+    {
+        public Func<Profile> Profile { get; set; } = () => new Profile();
+        public IReadOnlyList<string> Pages => [.. Profile().Pages.Where(p => p.Value.Pad is null).Select(p => p.Key)];
+        public string CurrentPage => Profile().FirstPage;
+        public Page? FindPage(string name) => Profile().Pages.GetValueOrDefault(name) is { Pad: null } page ? page : null;
+        public void GoToPage(string page) { }
+    }
 
     /// <summary>Live readings for previews of key groups; null if the host has none.</summary>
     public Dockhand.Core.Configuration.IGroupData? GroupData => _provider.GetService<Dockhand.Core.Configuration.IGroupData>();
@@ -37,6 +51,7 @@ public sealed class ActionCatalogView : IDisposable
         if (connectDirectory is not null)
             services.AddSingleton<Dockhand.Core.Connect.IExternalActionSource>(new Dockhand.Core.Connect.FileExternalActions(connectDirectory));
         services.AddSingleton<ActionRegistry>();
+        services.AddSingleton<IDeckPages>(_pages);
         extra?.Invoke(services);
         _provider = services.BuildServiceProvider();
         Registry = _provider.GetRequiredService<ActionRegistry>();
@@ -74,6 +89,9 @@ public sealed class ActionCatalogView : IDisposable
             "background" => f with { Description = "The background of the menu." },
             _ => f,
         })];
+
+    /// <summary>The icon and color of a page.</summary>
+    public IReadOnlyList<SettingField> PageFields { get; } = [.. SettingsSchema.ForSettings(typeof(Page)).Where(f => f.Kind is SettingKind.Icon or SettingKind.Color)];
 
     /// <summary>A menu entry's name, colour and icon, and the name of its action.</summary>
     public (ActionFace Face, string Kind) FaceOf(Slot entry) => OwnMenu.FaceOf(entry, Registry, _provider);

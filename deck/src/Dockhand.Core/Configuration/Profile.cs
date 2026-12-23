@@ -103,7 +103,7 @@ public sealed class Profile
         name is null ? null : Menus.GetValueOrDefault(name) ?? Menus.FirstOrDefault(m => string.Equals(m.Key, name, StringComparison.OrdinalIgnoreCase)).Value;
 
     /// <summary>The menus every profile has: kind and first name. They can be renamed, but not deleted.</summary>
-    private static readonly (string Show, string Name)[] ReadyMade = [("toggl", "Toggl"), ("media", "Songs"), ("capture", "Capture"), ("latestCapture", "Latest capture")];
+    private static readonly (string Show, string Name)[] ReadyMade = [("toggl", "Toggl"), ("media", "Songs"), ("capture", "Capture"), ("latestCapture", "Latest capture"), ("pages", "Pages")];
 
     private string? FirstOfKind(string show) =>
         Menus.FirstOrDefault(m => string.Equals(m.Value?.Show, show, StringComparison.OrdinalIgnoreCase)).Key;
@@ -146,6 +146,17 @@ public sealed class Page
     /// <summary>Set for a pad's page: its shape. The deck never shows such a page; the pad's shortcuts press its keys.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PadShape? Pad { get; set; }
+
+    /// <summary>Shown on the page's tab, in the menu of pages, and on "Go to page" keys without an icon of their own.</summary>
+    [Description("Shown in the Pages menu, and on \u201CGo to page\u201D keys that have no icon of their own.")]
+    [Icon]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Icon { get; set; }
+
+    /// <summary>#rrggbb, for the same places.</summary>
+    [Color]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Color { get; set; }
 
     /// <summary>The six display keys, left to right, top to bottom. null = empty.</summary>
     public List<Slot?> Keys { get; set; } = [];
@@ -322,7 +333,7 @@ public sealed record DeckMenu
     /// <summary>The kind whose entries are written in the profile.</summary>
     public const string Own = "own";
 
-    /// <summary>What it offers: "own" (<see cref="Entries"/>), "toggl" (projects), "media" (previous and next song), "capture" or "latestCapture".</summary>
+    /// <summary>What it offers: "own" (<see cref="Entries"/>), "toggl" (projects), "media" (previous and next song), "capture", "latestCapture" or "pages" (the deck's pages).</summary>
     public string Show { get; init; } = Own;
 
     /// <summary>How it looks, e.g. "list" or "dial"; empty = the first one.</summary>

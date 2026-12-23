@@ -551,7 +551,7 @@ internal sealed partial class Inspector
         }
         Avalonia.Controls.Control Image(MenuEntry entry) => new Image
         {
-            Source = new Bitmap(new MemoryStream(_session.Catalog.EntryIcon(new ActionFace(entry.Name, entry.Color, (c, x, y, size) => c.Icon(entry.Icon, x, y, size, entry.Color))))),
+            Source = new Bitmap(new MemoryStream(_session.Catalog.EntryIcon(new ActionFace(entry.Name, entry.Color, entry.Icon.Length == 0 ? null : ActionFaces.IconOf(entry.Icon, entry.Color))))),
             Width = 20, Height = 20,
         };
         void Save(List<MenuPick> picks, string? field)
