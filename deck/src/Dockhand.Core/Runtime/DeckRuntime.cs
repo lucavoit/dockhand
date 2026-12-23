@@ -885,10 +885,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         }
         session.Connection.QueueFrame(key, jpeg);
         if (cache)
-        {
-            try { _cache.Save(session.Model, page, key, jpeg); }
-            catch (IOException ex) { _log.LogDebug("Frame cache write failed: {Message}", ex.Message); }
-        }
+            _cache.Save(session.Model, page, key, jpeg);
     }
 
     private static void DrawStatus(KeyCanvas canvas, Binding binding, bool live)

@@ -9,6 +9,9 @@ namespace Dockhand.Device;
 /// </summary>
 public sealed class FrameCache(string root)
 {
+    /// <summary>One file operation at a time: Windows refuses to replace a file that is being read.</summary>
+    private readonly object _gate = new();
+
     public string Root { get; } = root;
 
     public static string Hash(ReadOnlySpan<byte> jpeg) => Convert.ToHexString(SHA256.HashData(jpeg));
@@ -24,10 +27,13 @@ public sealed class FrameCache(string root)
             var file = Path.Combine(dir, FileName(key));
             try
             {
-                if (File.Exists(file))
-                    result[key] = File.ReadAllBytes(file);
+                lock (_gate)
+                {
+                    if (File.Exists(file))
+                        result[key] = File.ReadAllBytes(file);
+                }
             }
-            catch (IOException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // a half-written or locked file only costs us the instant frame for that key
             }
@@ -38,27 +44,36 @@ public sealed class FrameCache(string root)
     public void Save(DeviceModel model, string page, int key, byte[] jpeg)
     {
         var dir = PageDir(model, page);
-        Directory.CreateDirectory(dir);
         WriteAtomic(Path.Combine(dir, FileName(key)), jpeg);
     }
 
     public void Delete(DeviceModel model, string page, int key)
     {
         var file = Path.Combine(PageDir(model, page), FileName(key));
-        if (File.Exists(file))
-            File.Delete(file);
+        try
+        {
+            lock (_gate)
+            {
+                if (File.Exists(file))
+                    File.Delete(file);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // held by another program: the next start shows this key's old picture for a moment
+        }
     }
 
     /// <summary>The page that was showing when the app last ran, so the first frames match it.</summary>
     public string? LoadLastPage(DeviceModel model)
     {
         var file = Path.Combine(Root, model.Id, "last-page.txt");
-        return File.Exists(file) ? File.ReadAllText(file).Trim() : null;
+        lock (_gate)
+            return File.Exists(file) ? File.ReadAllText(file).Trim() : null;
     }
 
     public void SaveLastPage(DeviceModel model, string page)
     {
-        Directory.CreateDirectory(Path.Combine(Root, model.Id));
         WriteAtomic(Path.Combine(Root, model.Id, "last-page.txt"), System.Text.Encoding.UTF8.GetBytes(page));
     }
 
@@ -72,10 +87,29 @@ public sealed class FrameCache(string root)
         return new string(page.Select(c => invalid.Contains(c) || c is '/' or '\\' ? '_' : c).ToArray());
     }
 
-    private static void WriteAtomic(string path, byte[] bytes)
+    /// <summary>
+    /// Replaces a file in one step. Another program (a virus scanner, a backup) can hold it for a moment,
+    /// so it tries a few times and then leaves the old file: this is only a cache and must never stop the deck.
+    /// </summary>
+    private void WriteAtomic(string path, byte[] bytes)
     {
-        var tmp = path + ".tmp";
-        File.WriteAllBytes(tmp, bytes);
-        File.Move(tmp, path, overwrite: true);
+        for (var attempt = 1; attempt <= 5; attempt++)
+        {
+            try
+            {
+                lock (_gate)
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                    var tmp = path + ".tmp";
+                    File.WriteAllBytes(tmp, bytes);
+                    File.Move(tmp, path, overwrite: true);
+                }
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Thread.Sleep(5 * attempt);
+            }
+        }
     }
 }
