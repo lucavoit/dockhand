@@ -447,7 +447,7 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore 
         }
     }
 
-    private static void OpenEditor()
+    internal static void OpenEditor()
     {
         if (Environment.ProcessPath is { } exe)
             Process.Start(new ProcessStartInfo(exe, "edit") { UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory })?.Dispose();

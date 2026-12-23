@@ -69,6 +69,7 @@ public abstract class EditorWindowTests : IDisposable
     private protected sealed class Driver(MainWindow window, EditorSession session)
     {
         public MainWindow Window => window;
+        public EditorSession Session => session;
 
         public async Task Settle()
         {

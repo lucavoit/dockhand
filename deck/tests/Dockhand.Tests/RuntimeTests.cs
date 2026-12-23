@@ -302,6 +302,24 @@ public sealed class RuntimeTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Light_test_covers_every_key_and_then_the_page_comes_back()
+    {
+        var host = await StartAsync();
+        var runtime = host.Services.GetRequiredService<DeckRuntime>();
+        host.Services.GetRequiredService<GateService>().Open();
+        await Wait.Until(() => LastFrame(0) is { } f && IsColor(f, SKColors.Red), because: "live render");
+        var page = LastFrame(0)!;
+
+        Assert.True(runtime.LightTest(TimeSpan.FromMilliseconds(400)));
+        await Wait.Until(() => Enumerable.Range(0, 6).All(k => LastFrame(k) is not null) && !LastFrame(0)!.SequenceEqual(page), because: "numbers on all keys");
+        var numbers = LastFrame(0)!;
+        runtime.RedrawAll(); // what an action draws meanwhile must not show
+        await Task.Delay(100);
+        Assert.Equal(numbers, LastFrame(0));
+        await Wait.Until(() => LastFrame(0)!.SequenceEqual(page), because: "the page is back");
+    }
+
+    [Fact]
     public async Task Screensaver_stays_while_the_editor_changes_it()
     {
         var host = await StartAsync();

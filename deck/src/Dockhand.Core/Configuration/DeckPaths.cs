@@ -17,6 +17,9 @@ public sealed class DeckPaths
     public string LogsDirectory => Path.Combine(DataDirectory, "logs");
     public string StatsPath => Path.Combine(DataDirectory, "stats.json");
 
+    /// <summary>Exists from the very first start until the getting-started wizard was shown (see <see cref="FirstRun"/>).</summary>
+    public string FirstRunPath => Path.Combine(DataDirectory, "first-run");
+
     /// <summary>Dockhand Connect: allowed apps (tokens as hashes) and what each app offers.</summary>
     public string ConnectDirectory => Path.Combine(DataDirectory, "connect");
 

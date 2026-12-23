@@ -125,6 +125,11 @@ public sealed class ControlPipe(DeckRuntime runtime, ProfileStore profiles, Dock
                 else
                     runtime.StartScreensaver();
                 return new DeckReply(true);
+            case "test":
+                return runtime.LightTest() ? new DeckReply(true) : new DeckReply(false, "No deck connected");
+            case "reconnect":
+                runtime.ReconnectDeck();
+                return new DeckReply(true);
             case "connect.list":
                 return new DeckReply(true, Apps: connect.Connected());
             case "connect.revoke":

@@ -20,7 +20,7 @@ public static class DeckProtocol
     };
 }
 
-/// <summary>One editor request. <see cref="Cmd"/>: snapshot, input, page, brightness, screensaver (Value 1 = show, 0 = end), connect.list, connect.revoke (Name = app).</summary>
+/// <summary>One editor request. <see cref="Cmd"/>: snapshot, input, page, brightness, screensaver (Value 1 = show, 0 = end), test (light every key for a moment), reconnect, connect.list, connect.revoke (Name = app).</summary>
 public sealed record DeckRequest(
     string Cmd,
     long? Since = null,

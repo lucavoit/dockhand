@@ -1167,8 +1167,40 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             OnInput(input);
     }
 
+    private volatile bool _testing;
+
+    /// <summary>
+    /// Lights every key of the connected deck with its number for a moment, then shows the page again.
+    /// False if no deck is connected.
+    /// </summary>
+    public bool LightTest(TimeSpan? time = null)
+    {
+        if (_session is not { } session)
+            return false;
+        if (_testing)
+            return true;
+        StopScreensaver(resync: false);
+        if (IsAsleep)
+            Wake();
+        _testing = true; // what the actions draw meanwhile is dropped; Resync draws it all again
+        for (var key = 0; key < session.Model.DisplayKeys; key++)
+        {
+            var k = key;
+            session.Connection.QueueFrame(k, KeyRenderer.Render(session.Model, c => TestPattern.Draw(c, k)));
+        }
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(time ?? TimeSpan.FromSeconds(3));
+            _testing = false;
+            Resync("light test");
+        });
+        return true;
+    }
+
     private void Upload(DeckSession session, string page, int key, byte[] jpeg, bool cache)
     {
+        if (_testing)
+            return;
         var hash = FrameCache.Hash(jpeg);
         lock (_gate)
         {
