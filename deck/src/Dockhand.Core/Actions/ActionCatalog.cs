@@ -25,12 +25,23 @@ public sealed record DeckActionRegistration(
     string? Name = null,
     string? Group = null,
     string? Description = null,
-    ActionPlacement Placement = ActionPlacement.Press)
+    ActionPlacement Placement = ActionPlacement.Press,
+    IReadOnlyList<SettingField>? Fields = null,
+    Connect.ConnectActionDef? External = null,
+    string? AppId = null)
 {
     public string DisplayName => Name ?? Id;
 
     /// <summary>True if the action reacts to turning a knob.</summary>
-    public bool CanTurn { get; } = ActionType.GetMethod(nameof(DeckAction.OnTurnAsync))?.DeclaringType != typeof(DeckAction);
+    public bool CanTurn { get; } = AppId is not null
+        ? Placement == ActionPlacement.Knob
+        : ActionType.GetMethod(nameof(DeckAction.OnTurnAsync))?.DeclaringType != typeof(DeckAction);
+
+    /// <summary>False for actions that are only a picture, such as the clock.</summary>
+    public bool CanPress { get; } = AppId is not null
+        ? Placement != ActionPlacement.Screen
+        : ActionType.GetMethod(nameof(DeckAction.OnKeyDownAsync))?.DeclaringType != typeof(DeckAction)
+        || ActionType.GetMethod(nameof(DeckAction.OnKeyUpAsync))?.DeclaringType != typeof(DeckAction);
 }
 
 /// <summary>Lists choices for a string setting. "@pages" stands for the profile's page names, "@fonts" for installed fonts.</summary>

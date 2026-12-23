@@ -29,6 +29,19 @@ public sealed class RemoteSettings
     public bool IsDefault => !Enabled && Port == 8765;
 }
 
+/// <summary>profile.json <c>"connect"</c>: the local interface other apps use to add keys (see docs/CONNECT.md).</summary>
+public sealed class ConnectSettings
+{
+    [Description("Let apps on this PC offer keys to Dockhand. Each new app still needs your OK.")]
+    public bool Enabled { get; set; } = true;
+
+    [Description("Port on this PC only (127.0.0.1); never reachable from the network.")]
+    public int Port { get; set; } = 8766;
+
+    [JsonIgnore]
+    public bool IsDefault => Enabled && Port == 8766;
+}
+
 /// <summary>profile.json <c>"backup"</c>: a copy of the profile (and its images) after every change.</summary>
 public sealed class BackupSettings
 {

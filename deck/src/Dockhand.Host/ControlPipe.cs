@@ -13,7 +13,7 @@ namespace Dockhand.Host;
 /// Local control endpoint for "Dockhand ctl …" and the editor. A named pipe only your user can
 /// open (<see cref="DeckPipe"/>); no network port. See <see cref="DeckProtocol"/>.
 /// </summary>
-public sealed class ControlPipe(DeckRuntime runtime, ProfileStore profiles, IHostApplicationLifetime lifetime, ILogger<ControlPipe> log) : BackgroundService
+public sealed class ControlPipe(DeckRuntime runtime, ProfileStore profiles, Dockhand.Core.Connect.ConnectHub connect, IHostApplicationLifetime lifetime, ILogger<ControlPipe> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -119,6 +119,10 @@ public sealed class ControlPipe(DeckRuntime runtime, ProfileStore profiles, IHos
             case "page":
                 runtime.GoToPage(r.Name ?? "");
                 return new DeckReply(true);
+            case "connect.list":
+                return new DeckReply(true, Apps: connect.Connected());
+            case "connect.revoke":
+                return new DeckReply(connect.Revoke(r.Name ?? ""), "No such app");
             case "brightness":
                 runtime.SetBrightness(r.Value ?? runtime.Brightness);
                 return new DeckReply(true);
@@ -164,11 +168,31 @@ public sealed class ControlPipe(DeckRuntime runtime, ProfileStore profiles, IHos
             case "quit":
                 lifetime.StopApplication();
                 return "Stopping\n";
+            case "connect":
+                return ConnectCommand(arg);
             case "reload":
                 profiles.Reload();
                 return "Profile reloaded\n";
             default:
-                return "Commands: status | page <name> | next | prev | brightness <0-100> | sleep | screensaver | wake | reconnect | reload | quit\n";
+                return "Commands: status | page <name> | next | prev | brightness <0-100> | sleep | screensaver | wake | reconnect | reload | connect [list|revoke <app>] | quit\n";
+        }
+    }
+
+    private string ConnectCommand(string arg)
+    {
+        var parts = arg.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        switch (parts.FirstOrDefault()?.ToLowerInvariant())
+        {
+            case "revoke" when parts.Length == 2:
+                return connect.Revoke(parts[1]) ? $"{parts[1]} may no longer connect.\n" : $"{parts[1]} is not connected.\n";
+            case null:
+            case "list":
+                var apps = connect.Connected();
+                return apps.Count == 0
+                    ? "No app is allowed to connect.\n"
+                    : string.Concat(apps.Select(a => $"{a.App,-20} {(a.Online ? "online " : "offline")} {a.Actions} actions, {a.Keys} keys shown  {a.Name}\n"));
+            default:
+                return "Usage: connect [list | revoke <app>]\n";
         }
     }
 

@@ -17,6 +17,9 @@ public abstract class PopupMenu
     /// <summary>The look picked in the profile, or null for the first one.</summary>
     public string? Look { get; internal set; }
 
+    /// <summary>For menus of a connected app's list: <c>app/list</c>.</summary>
+    public string? Source { get; internal set; }
+
     /// <summary>What the profile limits the menu to, in this order; empty = everything.</summary>
     public IReadOnlyList<MenuPick> Only { get; internal set; } = [];
 
@@ -31,6 +34,7 @@ public abstract class PopupMenu
     {
         Title = name;
         Look = menu.Look;
+        Source = menu.Source;
         Only = menu.Items ?? [];
         Entries = menu.Entries ?? [];
     }

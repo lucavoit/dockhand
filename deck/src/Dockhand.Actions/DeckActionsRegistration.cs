@@ -68,6 +68,8 @@ public static class DeckActionsRegistration
         services.AddPopupMenu<OwnMenu>(DeckMenu.Own, "Your own entries", "Anything a key can do: apps, websites, scripts, hotkeys, text, pages.", looks: looks);
         services.AddPopupMenu<TogglMenu>("toggl", "Toggl projects", "Starts the project you choose.",
             "clock", "#e57cd8", typeof(TogglProjectOptions), looks);
+        services.AddPopupMenu<AppListMenu>("app", "App list", "A list that a connected app serves, e.g. its projects. What you pick is sent to the app.",
+            "layers", "#38bdf8", null, looks);
         services.AddPopupMenu<SongMenu>("media", "Songs", "Shows what is playing. Turn right for the next song, left for the previous one.", "music", "#4ade80");
 
         return services;

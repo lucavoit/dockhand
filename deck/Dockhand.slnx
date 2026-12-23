@@ -6,6 +6,9 @@
     <Project Path="src/Dockhand.Editor/Dockhand.Editor.csproj" />
     <Project Path="src/Dockhand.Host/Dockhand.Host.csproj" />
   </Folder>
+  <Folder Name="/examples/">
+    <Project Path="examples/connect/csharp/Dockhand.ConnectSample.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Dockhand.Tests/Dockhand.Tests.csproj" />
   </Folder>

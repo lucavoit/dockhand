@@ -37,6 +37,8 @@ public sealed class OwnMenu(ActionRegistry registry, IServiceProvider services) 
             {
                 var action = (DeckAction)ActivatorUtilities.CreateInstance(services, type);
                 action.Setup(entry.Title, entry.Settings);
+                if (action is Dockhand.Core.Connect.ExternalAction external)
+                    external.Bind(entry.Action, registry.Get(entry.Action));
                 face = action.Face;
             }
             catch (JsonException)

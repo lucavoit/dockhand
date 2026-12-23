@@ -98,9 +98,11 @@ static int Run(DeckPaths paths, bool noTray)
     builder.Logging.AddProvider(new FileLoggerProvider(paths.LogsDirectory));
     builder.Logging.AddFilter("System.Net.Http", LogLevel.Warning);
     builder.Logging.AddFilter("Microsoft.Hosting", LogLevel.Warning);
+    builder.Services.AddSingleton<Dockhand.Core.Connect.IConnectApproval, Dockhand.Host.ConnectPrompt>(); // before AddDeckRuntime: it keeps the first registration
     builder.Services.AddDeckRuntime(paths);
     builder.Services.AddBuiltInActions();
     builder.Services.AddHostedService<ControlPipe>();
+    builder.Services.AddHostedService<Dockhand.Core.Connect.ConnectServer>();
     builder.Services.AddHostedService<Dockhand.Core.Configuration.ProfileBackup>();
     builder.Services.AddSingleton<Dockhand.Core.Remote.RemoteServer>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<Dockhand.Core.Remote.RemoteServer>());

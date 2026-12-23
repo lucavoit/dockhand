@@ -140,7 +140,10 @@ keeps a copy as `profile.json.bak`.
 `popup` is the on-screen deck: its global `hotkey` and whether it closes after a press. `remote`
 turns the phone remote on (the port must be free; Windows asks once to allow it through the
 firewall, choose *Private networks*). `backup` copies every change to `folder` as a `.dockhand`
-file and keeps the newest `keep`; identical saves are skipped.
+file and keeps the newest `keep`; identical saves are skipped. `connect` (`enabled`, `port`, default
+`true` and 8766) is the local interface for other apps, see [Connecting other apps](#connecting-other-apps).
+
+A key can show another action's picture than the one it does when pressed: `"display": { "action": "info.clock" }` next to its `action`. `"display": { "action": "" }` means the action's own picture even if an app gave it a default one.
 
 A page can belong to programs: `"code": { "apps": ["Code.exe", "devenv"], "keys": [ … ] }`. The deck
 shows it when one of them comes to the front and goes back when you leave it. In the editor: the ⋯
@@ -163,7 +166,7 @@ then turns and chooses, and does its normal job again once the menu is closed.
 - A menu looks like the key that opened it, and that like the deck. Its own `style` (fields as below, `textSize`
   scales the whole menu) wins over both, field by field.
 
-In the editor: *Menus* below the deck, and *Press opens* on every key, button and knob.
+In the editor, menus live on the shelf's *Menus* tab (see [The editor's shelf](#the-editors-shelf)).
 
 `style` sets how keys look; a key's own `style` wins over the deck-wide one, field by field.
 
@@ -210,6 +213,43 @@ Microsoft Teams) asked Simple Icons to remove theirs, so use your own PNG for th
 | `toggl.timer` | key | `showToday`, `showDescription`, `syncMinutes` (default 5, 0 = only at start and on presses). The running timer, ticking every second: project, description, today's total. Press stops it, or resumes the last entry. Replaces Toggl's mini timer window. |
 | `toggl.knob` | knob | Turn to pick a project (shown on the Toggl timer key for 5 s), press to start it; press without a pick stops or resumes. |
 | `toggl.switch` | key | `projectId` (empty = stop key), `workspaceId`, `projectName`, `projectColor`, `description`, `label`, `icon`. In the editor, pick the project from a dropdown; it fills in the first four. |
+
+## The editor's shelf
+
+Every action and menu is a tile under the deck that looks like the finished key. Round tiles need a
+knob. Search covers all groups; each connected app has a group of its own, and its tiles carry the
+app's icon or initials.
+
+- **Drag a tile onto a key.** The top third sets only the picture, the bottom third only what a press
+  does, the middle both. Tiles that have nothing to press (the clock) set the picture. Where a tile
+  doesn't fit, the deck says why. Esc cancels.
+- **Or click a tile** to use it on the selected control. For a key, the sidebar shows both halves,
+  *Shows* and *Does when pressed*, with a link between them. Linked, a tile changes both. Click the
+  link to take them apart, and then a half to choose which one tiles change. Linking again drops the
+  separate picture; unlinking brings it back while the editor is open.
+- **Menus tab:** drag a menu onto a control and a press opens it (a knob keeps its action for
+  turning). Click a menu to edit it in the sidebar; the shelf then offers the tiles that work as
+  entries. Drag them into the list, or click to add at the end. Grips sort, and a click on an entry
+  opens its name and settings. *New menu* can be clicked, or dropped on the control that opens it.
+- **Connected apps:** if an app isn't running, its tiles are grey with a plug. Its group shows the
+  app's state and *Remove app*. Keys of a removed app stay and show "Removed". Each of an app's lists
+  is offered as a ready-made menu.
+
+## Connecting other apps
+
+Any program on the PC can add actions to Dockhand: it registers over a small local HTTP interface
+(`127.0.0.1:8766`, JSON), declares its actions with typed options, and gets presses and knob turns
+as events. The actions show up on the editor's shelf (each app has its own group) and their options get
+a form, like built-in actions. Apps can also push live content to their keys (a value, progress
+ring, badge), pair an action with a default picture that the person can still swap separately from the press, and serve lists that show as knob menus on the deck (menu kind *App list*). Each app
+needs your OK once, in a dialog; *Settings > Connected apps* lists the allowed apps and removes them.
+Full guide, API reference and security notes: [docs/CONNECT.md](docs/CONNECT.md); runnable examples
+(a one-file C# connector with a sample app, Python, PowerShell) in [examples/connect](examples/connect).
+
+```
+Dockhand ctl connect list                  # allowed apps, online or not
+Dockhand ctl connect revoke <app>          # take an app's permission away
+```
 
 ## CLI
 
@@ -301,12 +341,16 @@ Decisions that shape the code, and why. New ones get added here.
 | **Scripts run as `-EncodedCommand`** | Inline PowerShell is passed base64-encoded, so quotes and newlines never break. Scripts run off the input queue, so the key shows "running" and other keys stay responsive. | Writing temp .ps1 files, or quoting on the command line. |
 | **Passwords from Credential Manager** | `system.password` types a secret saved with `Dockhand secret set`; nothing in the profile. | Passwords in profile.json. |
 | **Dropdowns filled from an account** (`[OptionsFrom]` + `ISettingOptions`) | The editor asks Toggl for your projects itself, so it works without the deck running, and any action can offer such a list without editor code. One request per editor session, because of Toggl's quota. The token is checked, then kept in Credential Manager. | Typing ids by hand; routing the list through the control pipe. |
+| **What a key shows and what it does are two settings** (`display` on a slot) | Any action's picture can go on any key, e.g. an app's live value on a key that does something else. A connected app can give an action a default picture (`display` on the action); the key's own choice overrides it, the press can be changed without touching the picture, and "same as the action" turns the default off. The picture is created as a second action on the same key, so it needs no changes in the actions themselves. Options with the same name are shared between the two, so one setting (e.g. a project) can drive both. | Copying a picture's settings into the press action, or a combined "key preset" that can only be edited as a whole. |
+| **Dockhand Connect: apps declare actions with an options schema over local HTTP+JSON** (`ConnectHub`, `ConnectServer`, [docs/CONNECT.md](docs/CONNECT.md)) | Any language can use it with no library; the schema (text, choice, toggle, number, colour, icon, list) lets the editor draw the form for an app's key exactly like for built-in actions, and Dockhand fits saved values to the schema before an app sees them. One generic `ExternalAction` serves every app, so nothing is compiled in. Apps' actions are saved to disk, so keys and the editor work while the app is off. Presses and turns go out over a server-sent-events stream or a localhost webhook, because both are a few lines in any language. The server reads chunked request bodies, because .NET's `HttpClient` and many others send JSON that way. An app's list is a menu of its own kind (`app`) in the menu system, so it needs no menu code in the app. | A plugin runtime (a process and a protocol per plugin, what the official app does), a DLL plugin API (C# only), MCP (made for AI models calling tools; can be a thin layer on top later). |
+| **Connect is loopback-only, approved per app, closed to web pages** | The port is bound to `127.0.0.1`; requests with an `Origin` header or a foreign `Host` are refused, so a web page cannot use it (not even by DNS rebinding). A new app, or one whose launch command or callback changed, triggers a Windows dialog showing exactly that. Tokens are random, shown once, stored hashed, and open only the app's own keys. Input is size-limited and checked. Unlike the phone remote it is on by default, because nothing happens until you approve an app. | An open port with a shared secret; trusting any local program. |
 | **Editor look: Fluent dark + brand amber**, styles in one file (`Ui.cs`) | Amber `#F59E0B` from the logo is the only accent (selection, toggles, primary buttons) on deep slate surfaces; pages are tabs, settings sit in cards. One palette file keeps it consistent and easy to change. | Per-control colours scattered through the code. |
 | **Knob presses are filtered** (`KnobFilter`): a second press within 100 ms, or within 40 ms of the release, and turns during and just after a press are ignored | A bouncing contact would mute and unmute, and so would a slip of the knob, because Windows unmutes on a volume step. Ignored input is written to the log. | Filtering in the volume action only, which leaves the other knob actions with the problem. |
 | **Menus are the one way to choose on screen**: any control opens one, a set knob turns and chooses (`PopupMenus`, `PopupMenu`) | Menus have names, so several keys and pages share one. The AKP03E sends no turns while a knob is held down, so a menu that is only open during a press can't work. A new kind of menu is one class plus one `AddPopupMenu` line. | A popup tied to the knob that opens it; holding to open. |
 | **Menu entries are ordinary actions** (`OwnMenu`) | Every action a press is enough for works in a menu, with the same settings form. Toggle and timer are left out: they remember their state on their key. | A separate list of things a menu can do. |
 | **Menu style: own, then the opening key's, then the deck's** | One theme covers keys and menus, and a single menu can still differ. Glass is see-through but not blurred. | Menus in one fixed look; blurring the screen behind, which needs undocumented Windows calls for such a window. |
 | **Menus are a plain Win32 layered window drawn with SkiaSharp** (`PopupOverlay`) | It opens at once, never takes the keyboard focus, lets clicks through, and the background process still loads no UI framework. It is sharp at any display scaling because only its own thread is DPI-aware. | An Avalonia window (slow to start, large process); a Windows notification (can't follow the knob). |
+| **Actions and menus are tiles on a shelf** (`Shelf`, `EditorSession.Assign`) | You see what a key will look like before you pick it, and where you drop a tile says whether it is the picture, the press or both. Menus are filled from the same tiles. A tile dropped on the press part leaves the picture as it was: the old action's picture is written into the slot's `display`. Whether the two halves are linked isn't stored; it follows from the slot (no `display`, no menu over an action). | A dropdown of 25 names per half; a gallery window that hides the deck. |
 | **Copied keys stay inside the editor**, drag and drop uses plain pointer events | Copying a key never overwrites the text on your clipboard, and key settings never end up in another program. | The Windows clipboard and system drag and drop. |
 | **Undo keeps whole-profile snapshots** (last 100 edits, until the editor closes) | A profile is a few KB, and one mechanism covers every edit, including pages, settings and imports. Quick edits to one field count as one step. | An undo command per kind of edit, easy to forget for a new one. |
 | **Each control only offers actions that work on it** (`ActionPlacement`) | Volume needs a knob, a clock needs a screen. On a knob, actions that react to turning are listed first. | One long list for everything. |

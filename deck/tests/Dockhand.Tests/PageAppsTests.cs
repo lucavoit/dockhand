@@ -62,5 +62,9 @@ public sealed class PageAppsTests : IDisposable
         }, CancellationToken.None);
     }
 
-    public void Dispose() => Directory.Delete(_dir, recursive: true);
+    public void Dispose()
+    {
+        // a render may still be writing its cached frame when the test ends
+        try { Directory.Delete(_dir, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
 }

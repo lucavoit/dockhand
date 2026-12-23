@@ -588,6 +588,8 @@ public sealed class MenuTests : IDisposable
     private static T Find<T>(MainWindow window, string name) where T : Avalonia.Controls.Control =>
         window.GetLogicalDescendants().OfType<T>().Single(c => c.Name == name);
 
+    private static Button Tile(MainWindow window, string kind, string id) => Find<Button>(window, $"Tile_{kind}_{id}");
+
     private static void Click(Button button) => button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
 
     private static void Shot(MainWindow window, string name)
@@ -612,17 +614,17 @@ public sealed class MenuTests : IDisposable
         }
         async Task Add(string action)
         {
-            var add = Find<ComboBox>(window, "MenuEntryAdd");
-            add.SelectedItem = add.ItemsSource!.Cast<object>().Single(o => o.ToString() == action);
+            Click(Tile(window, "Action", session.Catalog.Registry.All.Single(a => a.DisplayName == action).Id));
             await settle();
         }
         DeckMenu Menu(string name) => session.MenuOf(name)!;
 
-        // "New menu…" on an empty key makes one and shows it.
+        // A menu made for an empty key shows right away.
         session.Select(Control.Key(1));
         await settle();
         Assert.False(session.Document.Dirty);
-        await Pick("PressOpens", 1);
+        session.AddMenu(Control.Key(1)); // what dropping "New menu" on it does
+        await settle();
         Assert.Equal("Menu", session.EditingMenu);
         Assert.Equal("Menu", session.SlotOf(Control.Key(1))!.Menu);
         session.Undo();
@@ -648,10 +650,10 @@ public sealed class MenuTests : IDisposable
         Assert.DoesNotContain(session.Catalog.ForMenus, r => r.Id is "deck.toggle" or "info.clock" or "media.volume");
         string[] Entries() => [.. (Menu("Work").Entries ?? []).Select(e => session.Catalog.FaceOf(e).Face.Label)];
         Assert.Equal(["Team board", "PowerShell script", "Next page"], Entries().Select(e => e == "Script" ? "PowerShell script" : e));
-        Tool(window, "MenuEntries", 2, 0);
+        Find<Button>(window, "Grip_2").RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Up });
         await settle();
         Assert.Equal("Next page", Entries()[1]);
-        Tool(window, "MenuEntries", 2, 2);
+        Click(Find<StackPanel>(window, "MenuEntries").Children.OfType<Grid>().ElementAt(2).Children.OfType<Button>().Last());
         await settle();
         Assert.Equal(["Team board", "Next page"], Entries());
 
@@ -683,7 +685,11 @@ public sealed class MenuTests : IDisposable
         // Other controls open it too, and keep their action.
         session.Select(Control.Knob(0));
         await settle();
-        await Pick("PressOpens", 1);
+        session.EditMenu("Work");
+        await settle();
+        Click(Find<Button>(window, "OpenWithSelected"));
+        session.Select(Control.Knob(0));
+        await settle();
         Assert.Equal(("media.volume", "Work"), (session.SlotOf(Control.Knob(0))!.Action, session.SlotOf(Control.Knob(0))!.Menu));
         session.SetAction(Control.Knob(0), null);
         Assert.Equal("Work", MainWindow.Summary(session, Control.Knob(0)));
@@ -697,6 +703,8 @@ public sealed class MenuTests : IDisposable
         session.EditMenu("Work");
         await settle();
         Click(Find<Button>(window, "DeleteMenu"));
+        Assert.NotNull(session.MenuOf("Work")); // the first click only asks
+        Click(Find<Button>(window, "DeleteMenu"));
         await settle();
         Assert.Null(session.SlotOf(Control.Key(1)));
         Assert.Null(session.SlotOf(Control.Key(0))!.Menu);
@@ -704,7 +712,9 @@ public sealed class MenuTests : IDisposable
         session.Undo();
         Assert.Equal(3, session.Document.OpenersOf("Work").Count);
         await settle();
-        Click(Find<WrapPanel>(window, "Menus").Children.OfType<Button>().First());
+        Click(Find<Button>(window, "ShelfMenus"));
+        await settle();
+        Click(Tile(window, "Menu", "Work"));
         await settle();
         Assert.Equal("Work", session.EditingMenu);
         session.AddMenu();
@@ -729,7 +739,7 @@ public sealed class MenuTests : IDisposable
         Assert.True(Find<Image>(window, "MenuPreview").IsVisible);
         Assert.False(session.Document.Dirty);
         Shot(window, "editor-menu.png");
-        Click((Button)Find<StackPanel>(window, "MenuEntries").Children.OfType<Grid>().First().Children[0]);
+        Click((Button)Find<StackPanel>(window, "MenuEntries").Children.OfType<Grid>().First().Children[1]);
         await settle();
         Assert.NotNull(Find<StackPanel>(window, "MenuEntryForm"));
         Assert.False(session.Document.Dirty, "opening a form is not an edit");
@@ -802,5 +812,9 @@ public sealed class MenuTests : IDisposable
         }, catalog);
     }
 
-    public void Dispose() => Directory.Delete(_dir, recursive: true);
+    public void Dispose()
+    {
+        // a render may still be writing its cached frame when the test ends
+        try { Directory.Delete(_dir, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
 }
