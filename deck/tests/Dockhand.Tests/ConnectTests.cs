@@ -566,6 +566,8 @@ public sealed class ConnectTests : IAsyncDisposable
     private static bool Is(byte[] jpeg, SkiaSharp.SKColor expected)
     {
         using var bitmap = SkiaSharp.SKBitmap.Decode(jpeg);
+        if (bitmap is null)
+            return false; // a frame that has not fully arrived yet
         var c = bitmap.GetPixel(bitmap.Width / 2, bitmap.Height / 2);
         return Math.Abs(c.Red - expected.Red) < 30 && Math.Abs(c.Green - expected.Green) < 30 && Math.Abs(c.Blue - expected.Blue) < 30;
     }
@@ -590,8 +592,9 @@ public sealed class ConnectTests : IAsyncDisposable
         await _host.StartAsync();
 
         byte[]? Last(int key) => _device.Stream?.Frames(Model.PacketSize).LastOrDefault(f => f.Key == key).Jpeg;
-        await Wait.Until(() => Last(0) is { } f0 && Is(f0, SkiaSharp.SKColors.Lime) && Last(1) is { } f1 && Is(f1, SkiaSharp.SKColors.Red), because: "key 1 shows the face, key 2 its own action");
-        Assert.True(Is(Last(2)!, SkiaSharp.SKColors.Red)); // "" means: the action itself
+        await Wait.Until(() => Last(0) is { } f0 && Is(f0, SkiaSharp.SKColors.Lime) && Last(1) is { } f1 && Is(f1, SkiaSharp.SKColors.Red)
+            && Last(2) is { } f2 && Is(f2, SkiaSharp.SKColors.Red), // "" on key 3 means: the action itself
+            because: "key 1 shows the face, keys 2 and 3 their own action");
 
         _device.Stream!.Press(0x01); // the key that shows the face still does the press
         await Wait.Until(() => PressAction.Presses == 1);
