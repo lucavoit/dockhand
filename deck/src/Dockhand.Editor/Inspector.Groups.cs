@@ -20,7 +20,7 @@ internal sealed partial class Inspector
 
     private void BuildGroup(DeckControl control)
     {
-        if (control.Type != ControlType.Key)
+        if (control.Type != ControlType.Key || _session.OnPad)
             return;
         if (_session.GroupOf(control.Index) is not { } group)
         {

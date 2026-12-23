@@ -343,64 +343,6 @@ public sealed class EditorTests : IDisposable
         }, CancellationToken.None);
     }
 
-    [Fact]
-    public async Task Pads_get_keys_with_their_own_shortcut_and_action()
-    {
-        var path = Profile(Sample);
-        await HeadlessApp.Session.Dispatch(() =>
-        {
-            using var session = OfflineSession(path);
-            var window = new SettingsWindow(session);
-            window.Show();
-            window.Show(SettingsTab.Inputs);
-            Dispatcher.UIThread.RunJobs();
-
-            Click(window, "AddPad");
-            Assert.Equal("Pad 1", Assert.Single(session.Document.Profile.Pads!).Key);
-            Click(window, "PadLearn_Pad 1_0");
-            window.KeyPress(Avalonia.Input.Key.F13, Avalonia.Input.RawInputModifiers.None, Avalonia.Input.PhysicalKey.F13, null);
-            Dispatcher.UIThread.RunJobs();
-            Assert.Equal("F13", session.Document.Profile.Pads!["Pad 1"].Keys[0]!.Chord);
-
-            var action = window.GetLogicalDescendantsOfType<Avalonia.Controls.ComboBox>().Single(c => c.Name == "PadAction_Pad 1_0");
-            action.SelectedIndex = 0;
-            Dispatcher.UIThread.RunJobs();
-            var key = session.Document.Profile.Pads!["Pad 1"].Keys[0]!;
-            Assert.NotEmpty(key.Action);
-            Assert.Equal(["F13"], session.Document.Profile.AllInputs().Select(i => i.Chord));
-
-            Click(window, "AddKey_Pad 1");
-            Assert.Equal(2, session.Document.Profile.Pads!["Pad 1"].Keys.Count);
-
-            // A knob on the pad: an action that turns gets a shortcut per direction.
-            var volume = session.Catalog.Registry.Get("media.volume")!;
-            var items = window.GetLogicalDescendantsOfType<Avalonia.Controls.ComboBox>().Single(c => c.Name == "PadAction_Pad 1_1");
-            items.SelectedIndex = items.Items.Cast<string>().ToList().IndexOf(volume.Group is { Length: > 0 } g ? $"{g} \u00B7 {volume.DisplayName}" : volume.DisplayName);
-            Dispatcher.UIThread.RunJobs();
-            Click(window, "PadLearn_Pad 1_1_turnLeft");
-            window.KeyPress(Avalonia.Input.Key.F14, Avalonia.Input.RawInputModifiers.None, Avalonia.Input.PhysicalKey.F14, null);
-            Click(window, "PadLearn_Pad 1_1_turnRight");
-            window.KeyPress(Avalonia.Input.Key.F15, Avalonia.Input.RawInputModifiers.None, Avalonia.Input.PhysicalKey.F15, null);
-            Dispatcher.UIThread.RunJobs();
-            var knob = session.Document.Profile.Pads!["Pad 1"].Keys[1]!;
-            Assert.Equal(("F14", "F15"), (knob.TurnLeft, knob.TurnRight));
-            Assert.Equal(["F13", "F14", "F15"], session.Document.Profile.AllInputs().Select(i => i.Chord));
-            if (Environment.GetEnvironmentVariable("DOCKHAND_SCREENSHOTS") is { Length: > 0 } output)
-            {
-                window.Height = 900;
-                Dispatcher.UIThread.RunJobs();
-                Avalonia.Headless.AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-#pragma warning disable CS0618 // simplest way to write a PNG
-                Avalonia.Headless.HeadlessWindowExtensions.CaptureRenderedFrame(window)?.Save(Path.Combine(output, "settings-pads.png"));
-#pragma warning restore CS0618
-            }
-            Click(window, "PadRemove_Pad 1_1");
-            Click(window, "RemovePad_Pad 1");
-            Assert.Null(session.Document.Profile.Pads);
-            window.Close();
-        }, CancellationToken.None);
-    }
-
     private static void Click(Avalonia.Controls.Window window, string name)
     {
         var button = window.GetLogicalDescendantsOfType<Avalonia.Controls.Button>().Single(b => b.Name == name);

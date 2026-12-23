@@ -111,12 +111,12 @@ public sealed partial class MainWindow
     private (IReadOnlyList<(KeyPart Part, string Text)> Parts, string? No) PartsOf(DragItem item, DeckControl control)
     {
         if (item.Kind == DragKind.Saver)
-            return control.HasDisplay ? ([(KeyPart.Picture, "Show here")], null) : ([(KeyPart.Picture, "No screen here")], "No screen here");
+            return _session.HasScreen(control) ? ([(KeyPart.Picture, "Show here")], null) : ([(KeyPart.Picture, "No screen here")], "No screen here");
         if (item.Kind != DragKind.Action)
             return ([(KeyPart.Press, "Open with press")], null);
         if (_session.WhyNot(item.Id, control) is { } no)
             return ([(KeyPart.Both, no)], no);
-        if (!control.HasDisplay)
+        if (!_session.HasScreen(control))
             return ([(KeyPart.Both, "Put here")], null);
         if (_session.Catalog.Registry.Get(item.Id) is { CanPress: false })
             return ([(KeyPart.Picture, "Picture only")], null);
@@ -144,7 +144,7 @@ public sealed partial class MainWindow
             Text = text, FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = on ? Ui.OnAmber : Ui.Text, TextAlignment = TextAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
         };
-        if (!control.HasDisplay)
+        if (!_session.HasScreen(control))
         {
             // Too small for words: they go above it.
             var pill = new Border { Width = 124, Height = 26, CornerRadius = new CornerRadius(13), Background = active >= 0 ? Ui.Amber : Ui.Raised, Child = Text(texts[0], active >= 0), Name = "DropZones" };
@@ -194,7 +194,7 @@ public sealed partial class MainWindow
             case DragKind.Action:
                 _session.Assign(control, item.Id, part);
                 _session.Select(control);
-                if (control.HasDisplay && part != KeyPart.Both)
+                if (_session.HasScreen(control) && part != KeyPart.Both)
                     _session.SelectHalf(part);
                 break;
             case DragKind.Menu:

@@ -1,3 +1,4 @@
+using Dockhand.Core.Configuration;
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
@@ -49,6 +50,12 @@ public sealed partial class MainWindow : Window
     private readonly TextBlock[] _buttonLabels;
     private readonly TextBlock[] _knobLabels;
     private readonly Inspector _inspector;
+    private readonly ContentControl _deviceHost = new();
+    private Control? _ajazzDevice;
+    private List<(DeckControl Control, Border Frame)> _ajazzControls = [];
+    private TextBlock[] _padKeyLabels = [];
+    private TextBlock[] _padKnobLabels = [];
+    private string? _shownShape;
     private readonly Canvas _dragLayer = new() { IsHitTestVisible = false };
     private DeckControl? _pressed;
     private Point _pressedAt;
@@ -166,6 +173,10 @@ public sealed partial class MainWindow : Window
         var add = Ui.Button("+", "ghost", "Add a page");
         add.Padding = new Thickness(10, 4);
         add.Click += (_, _) => _session.AddPage();
+        var addPad = Ui.Button("+ Pad", "ghost", "Add a pad: another keyboard, macro pad or set of knobs, with a grid of its own");
+        addPad.Name = "AddPad";
+        addPad.Padding = new Thickness(10, 4);
+        addPad.Click += (_, _) => _session.AddPad();
         var tabs = new Border
         {
             Background = Ui.Surface, BorderBrush = Ui.LineSoft, BorderThickness = new Thickness(1),
@@ -175,6 +186,7 @@ public sealed partial class MainWindow : Window
         var pageBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(28, 0, 0, 0) };
         pageBar.Children.Add(new ScrollViewer { Content = tabs, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, MaxWidth = 420 });
         pageBar.Children.Add(add);
+        pageBar.Children.Add(addPad);
         _saverTab.Name = "SaverTab";
         _saverTab.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { FormPanel.IconView("moon", 14)!, new TextBlock { Text = "Screensaver", VerticalAlignment = VerticalAlignment.Center } } };
         _saverTab.Padding = new Thickness(12, 5);
@@ -248,7 +260,7 @@ public sealed partial class MainWindow : Window
             {
                 var home = new ContentControl { Content = FormPanel.IconView("house", 13), Tag = "home", VerticalAlignment = VerticalAlignment.Center };
                 var tab = Ui.Button("", "tab", "Right-click for what you can do with this page");
-                tab.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { home, new TextBlock { Text = page, VerticalAlignment = VerticalAlignment.Center } } };
+                tab.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { home, new TextBlock { Text = (_session.Document.Profile.Pages.GetValueOrDefault(page)?.Pad is null ? "" : "\u2328 ") + page, VerticalAlignment = VerticalAlignment.Center } } };
                 tab.Padding = new Thickness(12, 5);
                 tab.Tag = page;
                 Avalonia.Automation.AutomationProperties.SetName(tab, page);
@@ -295,17 +307,46 @@ public sealed partial class MainWindow : Window
         // The menu has to be closed before something else can open in its place.
         void Then(Func<Flyout> flyout) => Dispatcher.UIThread.Post(() => flyout().ShowAt(tab));
         var isHome = string.Equals(_session.Page, _session.HomePage, StringComparison.OrdinalIgnoreCase);
-        var delete = Item("Delete page", _session.Document.Pages.Count > 1, _session.DeletePage); // Undo brings it back
+        var pad = _session.OnPad;
+        var delete = Item(pad ? "Delete pad" : "Delete page", _session.Document.Pages.Count > 1, _session.DeletePage); // Undo brings it back
         delete.Foreground = Ui.Error;
-        return new MenuFlyout
+        var menu = new MenuFlyout();
+        menu.Items.Add(Item("Rename\u2026", true, () => Then(RenameFlyout)));
+        if (pad)
         {
-            Items =
+            menu.Items.Add(Item("Shape\u2026", true, () => Then(PadShapeFlyout)));
+        }
+        else
+        {
+            menu.Items.Add(Item(isHome ? "This is the home page" : "Make this the home page", !isHome, _session.SetHomePage));
+            menu.Items.Add(Item("Show for apps\u2026", true, () => Then(PageAppsFlyout)));
+        }
+        menu.Items.Add(new Separator());
+        menu.Items.Add(delete);
+        return menu;
+    }
+
+    /// <summary>Rows, columns and knobs of the pad in view.</summary>
+    internal Flyout PadShapeFlyout()
+    {
+        var shape = _session.PadShape ?? new PadShape();
+        NumericUpDown Box(string name, int value, int max, int min) => new() { Name = name, Value = value, Minimum = min, Maximum = max, Increment = 1, FormatString = "0", Width = 120 };
+        var rows = Box("PadRows", shape.Rows, PadShape.MaxSide, 1);
+        var columns = Box("PadColumns", shape.Columns, PadShape.MaxSide, 1);
+        var knobs = Box("PadKnobs", shape.Knobs, PadShape.MaxKnobs, 0);
+        void Apply() => _session.SetPadShape((int)(rows.Value ?? 1), (int)(columns.Value ?? 1), (int)(knobs.Value ?? 0));
+        foreach (var box in new[] { rows, columns, knobs })
+            box.ValueChanged += (_, _) => Apply();
+        return new Flyout
+        {
+            Content = new StackPanel
             {
-                Item("Rename\u2026", true, () => Then(RenameFlyout)),
-                Item(isHome ? "This is the home page" : "Make this the home page", !isHome, _session.SetHomePage),
-                Item("Show for apps\u2026", true, () => Then(PageAppsFlyout)),
-                new Separator(),
-                delete,
+                Spacing = 10, Margin = new Thickness(4),
+                Children =
+                {
+                    Ui.Label("Rows"), rows, Ui.Label("Keys per row"), columns, Ui.Label("Knobs"), knobs,
+                    new TextBlock { Text = "Keys that no longer fit are dropped. Undo brings them back.", Foreground = Ui.Faint, FontSize = 12, TextWrapping = TextWrapping.Wrap, MaxWidth = 220 },
+                },
             },
         };
     }
@@ -521,7 +562,10 @@ public sealed partial class MainWindow : Window
         };
         // Shrinks to fit a small window instead of scrolling: tiles are dropped on it.
         var column2 = new Grid { RowDefinitions = new RowDefinitions("*,Auto,Auto"), Margin = new Thickness(16, 14, 16, 8) };
-        column2.Children.Add(new Viewbox { Child = device, StretchDirection = StretchDirection.DownOnly });
+        _ajazzDevice = device;
+        _ajazzControls = [.. _controls];
+        _deviceHost.Content = device;
+        column2.Children.Add(new Viewbox { Child = _deviceHost, StretchDirection = StretchDirection.DownOnly });
         Grid.SetRow(_hint, 1);
         column2.Children.Add(_hint);
         _saved.HorizontalAlignment = HorizontalAlignment.Center;
@@ -767,7 +811,7 @@ public sealed partial class MainWindow : Window
         (DeckControl Control, double Distance)? best = null;
         foreach (var (control, frame) in _controls)
         {
-            if (control == from || (_session.OnSaver && !control.HasDisplay) || AreaOf(frame) is not { } area)
+            if (control == from || (_session.OnSaver && !_session.HasScreen(control)) || AreaOf(frame) is not { } area)
                 continue;
             var gap = area.Center - start.Center;
             var ahead = gap.X * way.X + gap.Y * way.Y;
@@ -791,6 +835,7 @@ public sealed partial class MainWindow : Window
     private void Refresh()
     {
         RefreshTabs();
+        SyncDevice();
         _deckButton.Classes.Set("selected", _session.EditingDeckStyle);
 
         if (_session.Live)
@@ -812,13 +857,24 @@ public sealed partial class MainWindow : Window
         }
         foreach (var part in _unused)
             (part.IsEnabled, part.Opacity) = (!_session.OnSaver, _session.OnSaver ? 0.38 : 1);
-        _hint.Text = _session.OnSaver ? "Nothing here can be pressed. Any press only ends the screensaver."
+        _hint.Text = _session.OnPad ? "A pad has no screen. Drag a tile onto a key for what it does; its shortcut is on the right."
+            : _session.OnSaver ? "Nothing here can be pressed. Any press only ends the screensaver."
             : TestMode
             ? "You are trying the keys: a click presses, and the arrows under a knob turn it. Close Deck to go back."
             : _session.Live
                 ? "Drag a tile onto a key: top for its picture, bottom for its press, middle for both."
                 : "Drag a tile onto a key: top for its picture, bottom for its press, middle for both. Dockhand isn't running, so live values are missing.";
 
+        if (_session.OnPad)
+        {
+            for (var i = 0; i < _padKeyLabels.Length; i++)
+                _padKeyLabels[i].Text = PadLabel(DeckControl.Key(i));
+            for (var i = 0; i < _padKnobLabels.Length; i++)
+                _padKnobLabels[i].Text = PadLabel(DeckControl.Knob(i));
+            RefreshSelection();
+            _shelf.Refresh();
+            return;
+        }
         for (var i = 0; i < _keyImages.Length; i++)
         {
             var png = _session.KeyImage(i);
@@ -838,10 +894,105 @@ public sealed partial class MainWindow : Window
             turn.IsVisible = TestMode;
     }
 
+    /// <summary>A pad key's tile: what it does and the shortcut it answers to.</summary>
+    private string PadLabel(DeckControl control)
+    {
+        var slot = _session.SlotOf(control);
+        var what = Describe(control);
+        var chord = slot?.Chord;
+        return what.Length > 0 && chord is not null ? what + "\n" + chord : what.Length > 0 ? what : chord ?? "";
+    }
+
+    /// <summary>Shows the deck for a normal page and a grid of the pad's own shape for a pad's page.</summary>
+    private void SyncDevice()
+    {
+        var shape = _session.PadShape;
+        var key = shape is null ? null : $"{_session.Page}|{shape.Rows}|{shape.Columns}|{shape.Knobs}";
+        if (key == _shownShape)
+            return;
+        _shownShape = key;
+        _controls.Clear();
+        if (shape is null)
+        {
+            _controls.AddRange(_ajazzControls);
+            _deviceHost.Content = _ajazzDevice;
+            _padKeyLabels = [];
+            _padKnobLabels = [];
+            return;
+        }
+        _deviceHost.Content = BuildPadDevice(shape);
+    }
+
+    private Control BuildPadDevice(PadShape shape)
+    {
+        const double tile = 96, gap = 12;
+        var rows = Math.Clamp(shape.Rows, 1, PadShape.MaxSide);
+        var columns = Math.Clamp(shape.Columns, 1, PadShape.MaxSide);
+        _padKeyLabels = new TextBlock[rows * columns];
+        _padKnobLabels = new TextBlock[Math.Clamp(shape.Knobs, 0, PadShape.MaxKnobs)];
+        var keys = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions(string.Join(',', Enumerable.Repeat("Auto", columns))),
+            RowDefinitions = new RowDefinitions(string.Join(',', Enumerable.Repeat("Auto", rows))),
+            HorizontalAlignment = HorizontalAlignment.Center,
+        };
+        for (var i = 0; i < _padKeyLabels.Length; i++)
+        {
+            var label = new TextBlock
+            {
+                FontSize = 11.5, Foreground = Ui.Dim, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6), MaxWidth = tile - 8,
+            };
+            _padKeyLabels[i] = label;
+            var cap = new Border
+            {
+                Width = tile, Height = tile, CornerRadius = new CornerRadius(12), Child = label, Name = $"PadKey{i}",
+                Background = Brush.Parse("#10141E"), BorderBrush = Brush.Parse("#232B3B"), BorderThickness = new Thickness(1),
+            };
+            var frame = Selectable(DeckControl.Key(i), cap, new CornerRadius(16), new Thickness(gap / 2));
+            Grid.SetColumn(frame, i % columns);
+            Grid.SetRow(frame, i / columns);
+            keys.Children.Add(frame);
+        }
+        var body = new StackPanel { Spacing = 14 };
+        body.Children.Add(keys);
+        if (_padKnobLabels.Length > 0)
+        {
+            var knobs = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = columns * (tile + gap) };
+            for (var i = 0; i < _padKnobLabels.Length; i++)
+            {
+                var dial = new Border
+                {
+                    Width = 56, Height = 56, CornerRadius = new CornerRadius(28), Name = $"PadKnob{i}",
+                    Background = new RadialGradientBrush
+                    {
+                        Center = new RelativePoint(0.5, 0.3, RelativeUnit.Relative),
+                        GradientOrigin = new RelativePoint(0.5, 0.3, RelativeUnit.Relative),
+                        GradientStops = { new GradientStop(Color.Parse("#2C3446"), 0), new GradientStop(Color.Parse("#161B27"), 1) },
+                    },
+                    BorderBrush = Brush.Parse("#2A3345"), BorderThickness = new Thickness(1.5),
+                    Child = new Border { Width = 4, Height = 12, CornerRadius = new CornerRadius(2), Background = Brush.Parse("#5B6579"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 7, 0, 0) },
+                };
+                var label = new TextBlock { FontSize = 11.5, Foreground = Ui.Dim, TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 90, HorizontalAlignment = HorizontalAlignment.Center };
+                _padKnobLabels[i] = label;
+                var frame = Selectable(DeckControl.Knob(i), dial, new CornerRadius(33), new Thickness(0));
+                frame.HorizontalAlignment = HorizontalAlignment.Center;
+                knobs.Children.Add(new StackPanel { Spacing = 4, Width = 100, Margin = new Thickness(4, 0), Children = { frame, label } });
+            }
+            body.Children.Add(knobs);
+        }
+        return new Border
+        {
+            Background = Ui.DeckBody, BorderBrush = Brush.Parse("#262E40"), BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(24), Padding = new Thickness(18), Child = body,
+            HorizontalAlignment = HorizontalAlignment.Center, BoxShadow = BoxShadows.Parse("0 30 60 -10 #CC000000"),
+        };
+    }
+
     /// <summary>The plus on empty keys. On the screensaver, only where it helps: it would spoil the picture.</summary>
     private void RefreshMarks()
     {
-        for (var i = 0; i < _emptyMarks.Length; i++)
+        for (var i = 0; i < _emptyMarks.Length && !_session.OnPad; i++)
         {
             var key = DeckControl.Key(i);
             _emptyMarks[i].IsVisible = !_session.IsUsed(key) && (!_session.OnSaver

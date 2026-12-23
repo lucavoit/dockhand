@@ -77,7 +77,7 @@ internal sealed class SettingsWindow : Window
 }
 
 /// <summary>The forms behind the settings window's tabs.</summary>
-internal sealed partial class SettingsPanel(EditorSession session) : FormPanel(session)
+internal sealed class SettingsPanel(EditorSession session) : FormPanel(session)
 {
     public void Show(SettingsTab tab)
     {
@@ -86,10 +86,7 @@ internal sealed partial class SettingsPanel(EditorSession session) : FormPanel(s
         {
             _panel.Children.Clear();
             if (tab != SettingsTab.Inputs)
-            {
                 _inputsLoaded = false;
-                _padsLoaded = false;
-            }
             var profile = _session.Document.Profile;
             switch (tab)
             {
@@ -206,7 +203,6 @@ internal sealed partial class SettingsPanel(EditorSession session) : FormPanel(s
         }
         if (_inputs.Count == 0)
             card.Children.Add(new TextBlock { Text = "Nothing added yet.", Foreground = Ui.Dim });
-        BuildPads();
         var add = Ui.Button("Add input", "primary", "A new row; then press Learn and hit the key on your pad");
         add.Name = "AddInput";
         add.HorizontalAlignment = HorizontalAlignment.Left;
@@ -221,8 +217,6 @@ internal sealed partial class SettingsPanel(EditorSession session) : FormPanel(s
     /// <summary>While "Learn" is on, takes the next key as the shortcut. True if the key was used up.</summary>
     public bool Capture(Avalonia.Input.Key key, Avalonia.Input.KeyModifiers modifiers)
     {
-        if (CapturePad(key, modifiers))
-            return true;
         if (_listening < 0 || _listening >= _inputs.Count)
             return false;
         if (key == Avalonia.Input.Key.Escape)

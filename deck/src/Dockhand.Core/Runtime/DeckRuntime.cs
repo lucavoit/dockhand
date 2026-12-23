@@ -85,7 +85,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
 
     /// <summary>Press counts per key, for finding keys that are never used.</summary>
     public PressStats Stats { get; }
-    public IReadOnlyList<string> Pages => [.. _profile.Pages.Keys];
+    public IReadOnlyList<string> Pages => [.. _profile.Pages.Where(p => p.Value.Pad is null).Select(p => p.Key)];
     public int Brightness { get; private set; }
     public bool IsAsleep { get; private set; }
 
@@ -279,7 +279,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
 
     public void GoToPage(string page)
     {
-        if (!_profile.Pages.ContainsKey(page))
+        if (_profile.Pages.GetValueOrDefault(page) is not { Pad: null })
         {
             _log.LogWarning("No page named '{Page}'", page);
             return;
@@ -309,7 +309,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             if (app == _frontApp)
                 return;
             _frontApp = app;
-            var match = _profile.Pages.FirstOrDefault(p => p.Value.Apps?.Any(a => AppKey(a) == app) == true).Key;
+            var match = _profile.Pages.FirstOrDefault(p => p.Value.Pad is null && p.Value.Apps?.Any(a => AppKey(a) == app) == true).Key;
             var onAutoPage = _autoPage is not null && string.Equals(_page, _autoPage, StringComparison.OrdinalIgnoreCase);
             if (match is not null)
             {
@@ -443,8 +443,8 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         List<Binding> removed = [], added = [];
         lock (_gate)
         {
-            var wanted = _profile.PadKeys().Where(p => p.Key.Action.Length > 0 || p.Key.Menu is not null)
-                .ToDictionary(p => Control.Key(p.Index), p => p.Key);
+            var wanted = _profile.PadSlots().Where(p => p.Slot.Action.Length > 0 || p.Slot.Menu is not null)
+                .ToDictionary(p => Control.Key(p.Index), p => p.Slot);
             foreach (var control in _bindings.Keys.Where(c => c.Index >= InputBinding.PadBase).ToList())
             {
                 if (wanted.TryGetValue(control, out var slot) && _bindings[control].Fingerprint == FingerprintOf(slot))
