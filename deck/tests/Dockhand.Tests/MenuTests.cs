@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
+using Dockhand.Actions;
 using Dockhand.Actions.Media;
 using Dockhand.Actions.Popups;
 using Dockhand.Actions.Toggl;
@@ -550,6 +551,65 @@ public sealed class MenuTests : IDisposable
         await Wait.Until(() => IsWindowVisible(window()));
         Assert.True(overlay.IsAvailable);
     }
+
+    /// <summary>Windows only, everything real but the USB device: pressing a knob puts the menu's pixels on the screen.</summary>
+    [Theory]
+    [InlineData("own")]
+    [InlineData("toggl")]
+    [InlineData("media")]
+    public async Task A_knob_press_on_the_deck_puts_the_menu_on_the_screen(string show)
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        var path = Path.Combine(_dir, "profile.json");
+        File.WriteAllText(path, $$"""
+            { "menus": { "Mine": { "show": "{{show}}", "knob": 1, "seconds": 0, "style": { "preset": "modern", "background": "#ff00ff" } } },
+              "pages": { "main": { "knobs": [ { "action": "media.volume" }, { "action": "media.volume", "menu": "Mine" } ] } } }
+            """);
+        var device = new FakeDeviceSource(DeviceModels.Find(0x0300, 0x3002)!);
+        var builder = Microsoft.Extensions.Hosting.Host.CreateApplicationBuilder();
+        builder.Logging.ClearProviders();
+        builder.Services.AddDeckRuntime(new DeckPaths(path, Path.Combine(_dir, "data")), device);
+        builder.Services.AddBuiltInActions();
+        builder.Services.AddSingleton<IPopupDisplay, Dockhand.Host.Tray.PopupOverlay>();
+        using var host = builder.Build();
+        await host.StartAsync();
+        await Wait.Until(() => device.Stream is not null);
+        var popups = host.Services.GetRequiredService<PopupMenus>();
+#pragma warning disable CA1416 // only reached on Windows
+        var overlay = (Dockhand.Host.Tray.PopupOverlay)host.Services.GetRequiredService<IPopupDisplay>();
+        bool Pink()
+        {
+            if (!GetWindowRect(overlay.Window, out var r) || r.Right - r.Left < 100)
+                return false;
+            var screen = GetDC(IntPtr.Zero);
+            try
+            {
+                // Along a line near the top edge, where no text is.
+                var pixel = GetPixel(screen, (r.Left + r.Right) / 2, r.Top + (int)((r.Bottom - r.Top) * 0.14));
+                return (pixel & 0xFF) > 230 && (pixel >> 8 & 0xFF) < 30 && (pixel >> 16 & 0xFF) > 230;
+            }
+            finally
+            {
+                ReleaseDC(IntPtr.Zero, screen);
+            }
+        }
+        device.Stream!.Press(0x35);
+        device.Stream.Press(0x35, 0);
+        await Wait.Until(() => popups.IsOpen, because: "the press opened it");
+        await Wait.Until(Pink, because: "its colour is on the screen");
+        await Task.Delay(500);
+        Assert.True(popups.IsOpen);
+        Assert.True(Pink(), "it stays");
+        popups.Cancel();
+        await Wait.Until(() => !IsWindowVisible(overlay.Window), because: "closed");
+#pragma warning restore CA1416
+        await host.StopAsync();
+    }
+
+    [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
+    [DllImport("gdi32.dll")] private static extern uint GetPixel(IntPtr dc, int x, int y);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Rect { public int Left, Top, Right, Bottom; }
