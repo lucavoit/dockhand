@@ -23,10 +23,10 @@ public sealed class StatsSettings
     [Description("Seconds between readings.")]
     public int Interval { get; set; } = 2;
 
-    [Description("Text on the key; empty uses the metric's name.")]
+    [Description("The text on the key. Without one, the name of what it measures.")]
     public string? Label { get; set; }
 
-    [Description("Accent colour as #rrggbb. Empty: green, turning amber and red as it gets high.")]
+    [Description("Without one: green, then amber and red as it gets high.")]
     [Color]
     public string? Color { get; set; }
 }

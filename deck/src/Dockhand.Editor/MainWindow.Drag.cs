@@ -222,7 +222,7 @@ public sealed partial class MainWindow
                 var (control, part) = (_session.Selected, _session.ActivePart);
                 if (_session.WhyNot(item.Id, control, part) is { } no)
                 {
-                    _shelf.Note($"{no}: drag it onto one.");
+                    _shelf.Note($"{no}. Drag it onto one.");
                     return;
                 }
                 if (_session.EditingDeckStyle || _session.EditingMenu is not null)

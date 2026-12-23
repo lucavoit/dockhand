@@ -31,8 +31,7 @@ public sealed partial class MainWindow : Window
     private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private readonly DispatcherTimer _pollTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private readonly StackPanel _pageTabs = new() { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
-    private readonly ToggleSwitch _testMode = new() { OnContent = null, OffContent = null, MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
-    private readonly Slider _brightness = new() { Minimum = 0, Maximum = 100, Width = 96, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Button _deckButton = Ui.Button("", "tab", "Brightness, the look of all keys, and trying them out");
     private readonly TextBlock _status = new() { VerticalAlignment = VerticalAlignment.Center, FontSize = 12.5, Foreground = Ui.Dim };
     private readonly Ellipse _statusDot = new() { Width = 8, Height = 8, VerticalAlignment = VerticalAlignment.Center };
     private readonly Button _startButton = Ui.Button("Start", "primary", "Start Dockhand in the background");
@@ -54,7 +53,7 @@ public sealed partial class MainWindow : Window
     private readonly Button _undo = IconButton("undo-2", "Undo (Ctrl+Z)");
     private readonly Button _redo = IconButton("redo-2", "Redo (Ctrl+Y)");
     private readonly Shelf _shelf;
-    private bool _updatingHeader;
+    private bool _byKeyboard;
     private int _pollCount;
 
     public MainWindow(EditorSession session)
@@ -81,21 +80,22 @@ public sealed partial class MainWindow : Window
         _shelf = new Shelf(session, MakeDraggable, Pick) { Name = "Shelf" };
         _edgeScroll.Tick += (_, _) => ScrollAtEdge();
 
-        var root = new DockPanel();
+        // The sidebar runs down the whole window: a key's settings need the height more than the shelf needs the width.
+        var root = new Grid { ColumnDefinitions = new ColumnDefinitions("*,400"), RowDefinitions = new RowDefinitions("Auto,*,Auto") };
         var header = BuildHeader();
-        DockPanel.SetDock(header, Dock.Top);
+        Grid.SetColumnSpan(header, 2);
         root.Children.Add(header);
-
-        DockPanel.SetDock(_shelf, Dock.Bottom);
-        root.Children.Add(_shelf);
-
-        var body = new Grid { ColumnDefinitions = new ColumnDefinitions("*,440") };
         var deck = BuildDeck();
-        body.Children.Add(deck);
+        Grid.SetRow(deck, 1);
+        root.Children.Add(deck);
+        Grid.SetRow(_shelf, 2);
+        root.Children.Add(_shelf);
         var inspectorHost = new Border { Background = Ui.Surface, Child = _inspector, BorderBrush = Ui.LineSoft, BorderThickness = new Thickness(1, 0, 0, 0) };
         Grid.SetColumn(inspectorHost, 1);
-        body.Children.Add(inspectorHost);
-        root.Children.Add(body);
+        Grid.SetRow(inspectorHost, 1);
+        Grid.SetRowSpan(inspectorHost, 2);
+        root.Children.Add(inspectorHost);
+        SizeChanged += (_, e) => _shelf.SetRows(e.NewSize.Height < 760 ? 1 : 2);
         Content = new Panel { Children = { root, _dragLayer } };
         KeyDown += OnShortcut;
 
@@ -135,7 +135,7 @@ public sealed partial class MainWindow : Window
 
     internal Border FrameOf(DeckControl control) => _controls.First(c => c.Control == control).Frame;
 
-    internal bool TestMode => _testMode.IsChecked == true;
+    internal bool TestMode => _session.TryKeys;
 
     private void OnSessionChanged()
     {
@@ -187,40 +187,25 @@ public sealed partial class MainWindow : Window
             CornerRadius = new CornerRadius(999), Padding = new Thickness(12, 5), Child = statusRow, VerticalAlignment = VerticalAlignment.Center,
         };
 
-        _brightness.Value = _session.Document.Profile.Brightness;
-        _brightness.ValueChanged += (_, e) =>
+        _deckButton.Name = "DeckButton";
+        _deckButton.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, Children = { FormPanel.IconView("sliders-horizontal", 15)!, new TextBlock { Text = "Deck", VerticalAlignment = VerticalAlignment.Center } } };
+        _deckButton.Click += (_, _) =>
         {
-            if (!_updatingHeader && (int)Math.Round(e.NewValue) != _session.Document.Profile.Brightness)
-            {
-                _session.SetBrightness((int)Math.Round(e.NewValue));
-                OnSessionChanged();
-            }
+            if (_session.EditingDeckStyle)
+                _session.CloseDeckStyle();
+            else
+                _session.EditDeckStyle();
         };
-        ToolTip.SetTip(_brightness, "Screen brightness");
-        var brightness = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-        brightness.Children.Add(new TextBlock { Text = "☀", Foreground = Ui.Faint, VerticalAlignment = VerticalAlignment.Center, FontSize = 14 });
-        brightness.Children.Add(_brightness);
 
-        _testMode.IsCheckedChanged += (_, _) => Refresh();
-        var test = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-        test.Children.Add(new TextBlock { Text = "Test", Foreground = Ui.Dim, FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
-        test.Children.Add(_testMode);
-        ToolTip.SetTip(test, "Clicks press the control on the running deck instead of selecting it");
-
-        var deckStyle = Ui.Button("Deck style", "ghost", "Font, text colour and size, and background for all keys");
-        deckStyle.Click += (_, _) => _session.EditDeckStyle();
-
-        var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
+        var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
         right.Children.Add(status);
-        right.Children.Add(brightness);
         var settings = IconButton("settings", "Settings: screensaver, on-screen deck, phone remote, backups");
         settings.Click += async (_, _) =>
         {
             await new SettingsWindow(_session).ShowDialog(this);
             _inspector.Rebuild();
         };
-        right.Children.Add(test);
-        right.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { deckStyle, settings } });
+        right.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { _deckButton, settings } });
 
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"), Margin = new Thickness(22, 12, 18, 12) };
         grid.Children.Add(title);
@@ -250,9 +235,19 @@ public sealed partial class MainWindow : Window
             _pageTabs.Children.Clear();
             foreach (var page in pages)
             {
-                var tab = Ui.Button(page, "tab", "Right-click to rename or delete this page, make it the home page, or show it for certain apps");
-                tab.Padding = new Thickness(14, 5);
+                var home = new ContentControl { Content = FormPanel.IconView("house", 13), Tag = "home", VerticalAlignment = VerticalAlignment.Center };
+                var tab = Ui.Button("", "tab", "Right-click for what you can do with this page");
+                tab.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { home, new TextBlock { Text = page, VerticalAlignment = VerticalAlignment.Center } } };
+                tab.Padding = new Thickness(12, 5);
                 tab.Tag = page;
+                Avalonia.Automation.AutomationProperties.SetName(tab, page);
+                var more = Ui.Button("", "tab", "Rename, home page, apps, delete");
+                more.Name = "PageMenu";
+                more.Content = FormPanel.IconView("chevron-down", 14);
+                more.Padding = new Thickness(6, 5);
+                more.VerticalAlignment = VerticalAlignment.Stretch;
+                Avalonia.Automation.AutomationProperties.SetName(more, $"What you can do with {page}");
+                more.Click += (_, _) => PageMenu(tab).ShowAt(tab);
                 tab.Click += (_, _) => _session.SelectPage(page);
                 tab.ContextRequested += (_, e) =>
                 {
@@ -260,11 +255,20 @@ public sealed partial class MainWindow : Window
                     _session.SelectPage(page); // what the menu does happens to the page in view
                     PageMenu(tab).ShowAt(tab, showAtPointer: true);
                 };
-                _pageTabs.Children.Add(tab);
+                _pageTabs.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { tab, more } });
             }
         }
-        foreach (var tab in _pageTabs.Children.OfType<Button>())
-            tab.Classes.Set("selected", string.Equals((string?)tab.Tag, _session.Page, StringComparison.OrdinalIgnoreCase));
+        foreach (var pair in _pageTabs.Children.OfType<StackPanel>())
+        {
+            var (tab, more) = ((Button)pair.Children[0], (Button)pair.Children[1]);
+            var selected = string.Equals((string?)tab.Tag, _session.Page, StringComparison.OrdinalIgnoreCase);
+            tab.Classes.Set("selected", selected);
+            more.Classes.Set("selected", selected);
+            more.IsVisible = selected;
+            // One shape for the two while the arrow is there.
+            (tab.CornerRadius, more.CornerRadius) = (selected ? new CornerRadius(8, 0, 0, 8) : new CornerRadius(8), new CornerRadius(0, 8, 8, 0));
+            ((StackPanel)tab.Content!).Children[0].IsVisible = pages.Count > 1 && string.Equals((string?)tab.Tag, _session.HomePage, StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     /// <summary>What can be done with a page; opens on a right-click on its tab.</summary>
@@ -546,9 +550,18 @@ public sealed partial class MainWindow : Window
             Margin = margin,
             Cursor = new Cursor(StandardCursorType.Hand),
             Focusable = true, // takes the focus away from text boxes, so the shortcuts mean this control
-            FocusAdorner = null,
+            FocusAdorner = null, // the selection says where the focus is
         };
-        KeyboardNavigation.SetIsTabStop(frame, false);
+        frame.GotFocus += (_, e) =>
+        {
+            _byKeyboard = e.NavigationMethod is NavigationMethod.Tab or NavigationMethod.Directional;
+            RefreshSelection();
+        };
+        frame.LostFocus += (_, _) =>
+        {
+            _byKeyboard = false;
+            RefreshSelection();
+        };
         frame.PointerPressed += (_, e) =>
         {
             var point = e.GetCurrentPoint(this);
@@ -690,7 +703,24 @@ public sealed partial class MainWindow : Window
                     return;
             }
         }
-        if (TestMode || _session.EditingDeckStyle || _session.EditingMenu is not null || !_controls.Any(c => c.Frame.IsFocused))
+        if (_controls.FirstOrDefault(c => c.Frame.IsFocused) is not { Frame: { } focused } at)
+            return;
+        if (Neighbour(at.Control, e) is { } next)
+        {
+            e.Handled = true;
+            if (!TestMode)
+                _session.Select(next);
+            FrameOf(next).Focus(NavigationMethod.Directional);
+            return;
+        }
+        if (TestMode && e.Key is Key.Enter or Key.Space)
+        {
+            e.Handled = true;
+            Flash(focused);
+            _ = _session.PressAsync(at.Control);
+            return;
+        }
+        if (TestMode || _session.EditingDeckStyle || _session.EditingMenu is not null)
             return;
         var control = _session.Selected;
         switch (e.Key, e.KeyModifiers)
@@ -704,6 +734,34 @@ public sealed partial class MainWindow : Window
         e.Handled = true;
     }
 
+    /// <summary>The control an arrow key leads to from this one, by where they are on the deck; null for other keys and at the edge.</summary>
+    private DeckControl? Neighbour(DeckControl from, KeyEventArgs e)
+    {
+        var way = (e.Key, e.KeyModifiers) switch
+        {
+            (Key.Left, KeyModifiers.None) => new Vector(-1, 0),
+            (Key.Right, KeyModifiers.None) => new Vector(1, 0),
+            (Key.Up, KeyModifiers.None) => new Vector(0, -1),
+            (Key.Down, KeyModifiers.None) => new Vector(0, 1),
+            _ => default,
+        };
+        if (way == default || AreaOf(FrameOf(from)) is not { } start)
+            return null;
+        (DeckControl Control, double Distance)? best = null;
+        foreach (var (control, frame) in _controls)
+        {
+            if (control == from || AreaOf(frame) is not { } area)
+                continue;
+            var gap = area.Center - start.Center;
+            var ahead = gap.X * way.X + gap.Y * way.Y;
+            var aside = Math.Abs(gap.X * way.Y) + Math.Abs(gap.Y * way.X);
+            var distance = ahead + 2 * aside;
+            if (ahead > 8 && aside < 2.5 * ahead && (best is not { } b || distance < b.Distance))
+                best = (control, distance);
+        }
+        return best?.Control;
+    }
+
     private static async void Flash(Border frame)
     {
         frame.BorderBrush = Ok;
@@ -715,16 +773,8 @@ public sealed partial class MainWindow : Window
 
     private void Refresh()
     {
-        _updatingHeader = true;
-        try
-        {
-            RefreshTabs();
-            _brightness.Value = _session.Document.Profile.Brightness;
-        }
-        finally
-        {
-            _updatingHeader = false;
-        }
+        RefreshTabs();
+        _deckButton.Classes.Set("selected", _session.EditingDeckStyle);
 
         if (_session.Live)
         {
@@ -743,14 +793,11 @@ public sealed partial class MainWindow : Window
             button.IsEnabled = enabled;
             button.Opacity = enabled ? 1 : 0.35;
         }
-        _testMode.IsEnabled = _session.Live;
-        if (!_session.Live && _testMode.IsChecked == true)
-            _testMode.IsChecked = false;
         _hint.Text = TestMode
-            ? "Test mode: clicks press the control on the running deck. Knob arrows turn it."
+            ? "You are trying the keys: a click presses, and the arrows under a knob turn it. Close Deck to go back."
             : _session.Live
-                ? "Drag a tile onto a key: top for its picture, bottom for its press, middle for both. Changes save by themselves and show on the deck right away."
-                : "Drag a tile onto a key: top for its picture, bottom for its press, middle for both. Dockhand isn't running, so live values are missing here.";
+                ? "Drag a tile onto a key: top for its picture, bottom for its press, middle for both."
+                : "Drag a tile onto a key: top for its picture, bottom for its press, middle for both. Dockhand isn't running, so live values are missing.";
 
         for (var i = 0; i < _keyImages.Length; i++)
         {
@@ -782,7 +829,11 @@ public sealed partial class MainWindow : Window
                 continue;
             }
             var selected = !TestMode && !_session.EditingDeckStyle && _session.EditingMenu is null && control == _session.Selected;
-            frame.BorderBrush = selected ? Ui.Amber : Brushes.Transparent;
+            // With the keyboard, the ring is white: the arrow keys move it.
+            var focused = _byKeyboard && frame.IsFocused;
+            frame.BorderBrush = focused ? Ui.Text : selected ? Ui.Amber : Brushes.Transparent;
+            // Tab reaches the deck once, at the selected control.
+            KeyboardNavigation.SetIsTabStop(frame, control == _session.Selected);
             frame.BoxShadow = selected ? BoxShadows.Parse("0 0 22 0 #59F59E0B") : default;
         }
     }
@@ -796,7 +847,7 @@ public sealed partial class MainWindow : Window
     {
         var slot = session.SlotOf(control);
         if (slot is null)
-            return "empty";
+            return "Empty";
         string? Setting(string key) =>
             slot.Settings is { ValueKind: System.Text.Json.JsonValueKind.Object } s && s.TryGetProperty(key, out var v)
                 && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() : null;

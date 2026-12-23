@@ -16,116 +16,8 @@ using Control = Dockhand.Device.Control;
 namespace Dockhand.Tests;
 
 /// <summary>The shelf under the deck: tiles that are dragged onto controls and into menus.</summary>
-public sealed class ShelfTests : IDisposable
+public sealed class ShelfTests : EditorWindowTests
 {
-    private readonly string _dir = Path.Combine(Path.GetTempPath(), "deck-shelf-" + Guid.NewGuid().ToString("N"));
-
-    public ShelfTests() => Directory.CreateDirectory(_dir);
-
-    public void Dispose()
-    {
-        try { Directory.Delete(_dir, recursive: true); } catch (IOException) { }
-    }
-
-    private const string Desk = """
-        { "id": "desk", "name": "Scene Desk", "actions": [
-            { "id": "scene", "name": "Switch scene", "display": "live", "icon": "clapperboard" },
-            { "id": "live", "name": "Live status", "placement": "screen", "icon": "radio" },
-            { "id": "zoom", "name": "Zoom", "placement": "knob", "icon": "zoom-in" } ],
-          "lists": { "scenes": [ { "value": "1", "label": "Intro" }, { "value": "2", "label": "Main" } ] } }
-        """;
-
-    private EditorSession Session(string profile, bool app = false)
-    {
-        var path = Path.Combine(_dir, "profile.json");
-        File.WriteAllText(path, profile);
-        var paths = new DeckPaths(path, Path.Combine(_dir, "data"));
-        if (app)
-        {
-            Directory.CreateDirectory(paths.ConnectAppsDirectory);
-            File.WriteAllText(Path.Combine(paths.ConnectAppsDirectory, "desk.json"), Desk);
-        }
-        return new EditorSession(paths, new ActionCatalogView(connectDirectory: paths.ConnectAppsDirectory),
-            new Dockhand.Core.Remote.DeckClient("dockhand-test-" + Guid.NewGuid().ToString("N")));
-    }
-
-    private async Task WithWindow(EditorSession session, Func<Driver, Task> test, int height = 900)
-    {
-        await HeadlessApp.Session.Dispatch(async () =>
-        {
-            using (session)
-            {
-                var window = new MainWindow(session) { Width = 1180, Height = height };
-                window.Show();
-                var driver = new Driver(window, session);
-                await driver.Settle();
-                await test(driver);
-                window.Close();
-            }
-            return true;
-        }, CancellationToken.None);
-    }
-
-    private sealed class Driver(MainWindow window, EditorSession session)
-    {
-        public MainWindow Window => window;
-
-        public async Task Settle()
-        {
-            for (var i = 0; i < 5; i++)
-            {
-                Dispatcher.UIThread.RunJobs();
-                await Task.Delay(15);
-            }
-            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-            Dispatcher.UIThread.RunJobs();
-        }
-
-        public T? Try<T>(string name) where T : Avalonia.Controls.Control => window.GetLogicalDescendants().OfType<T>().SingleOrDefault(c => c.Name == name);
-
-        public T Find<T>(string name) where T : Avalonia.Controls.Control => Try<T>(name) ?? throw new InvalidOperationException($"No {name}");
-
-        public async Task Click(string name)
-        {
-            Find<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await Settle();
-        }
-
-        /// <summary>The point at a fraction of a control's size.</summary>
-        public Point At(Avalonia.Controls.Control control, double x = 0.5, double y = 0.5) =>
-            control.TranslatePoint(new Point(control.Bounds.Width * x, control.Bounds.Height * y), window)!.Value;
-
-        public void Hold(string tile, Point to)
-        {
-            var from = At(Find<Button>(tile), 0.5, 0.3);
-            window.MouseMove(from);
-            window.MouseDown(from, MouseButton.Left);
-            window.MouseMove(from + new Vector(0, -12));
-            window.MouseMove(to);
-        }
-
-        public async Task Drag(string tile, Point to)
-        {
-            Hold(tile, to);
-            window.MouseUp(to, MouseButton.Left);
-            await Settle();
-        }
-
-        public Task DragTo(string tile, Control control, double y = 0.5) => Drag(tile, At(window.FrameOf(control), 0.5, y));
-
-        public void Shot(string name)
-        {
-            if (Environment.GetEnvironmentVariable("DOCKHAND_SCREENSHOTS") is not { Length: > 0 } output)
-                return;
-            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-            window.CaptureRenderedFrame()!.Save(Path.Combine(output, name));
-        }
-
-        public string[] Entries(string menu) => [.. (session.MenuOf(menu)!.Entries ?? []).Select(e => e.Action)];
-    }
-
-    private const string Plain = """{ "startPage": "main", "pages": { "main": { "keys": [ { "action": "system.url", "settings": { "url": "https://example.com", "label": "Board" } } ], "knobs": [ { "action": "deck.brightness" } ] } } }""";
-
     [Fact]
     public void Picture_and_press_are_assigned_together_or_alone()
     {
@@ -229,6 +121,9 @@ public sealed class ShelfTests : IDisposable
             Assert.Equal(Control.Button(1), session.Selected);
 
             // The clock does nothing when pressed, and a volume tile needs a knob.
+            // With a button selected, neither is offered until asked for.
+            Assert.Null(d.Try<Button>("Tile_Action_info.clock"));
+            await d.Click("ShelfMore");
             d.Hold("Tile_Action_info.clock", d.At(d.Window.FrameOf(Control.Key(2))));
             Assert.Equal(["Picture only"], Zones());
             d.Window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
@@ -269,13 +164,14 @@ public sealed class ShelfTests : IDisposable
             await d.Settle();
             Assert.Equal("system.url", Now().Action);
 
+            await d.Click("ShelfMore");
             await d.Click("Tile_Action_media.volume");
             Assert.Contains("Needs a knob", d.Find<TextBlock>("ShelfNote").Text);
             Assert.Equal("system.url", Now().Action);
 
             d.Find<TextBox>("ShelfSearch").Text = "volume";
             await d.Settle();
-            Assert.Equal(["Tile_Action_media.key", "Tile_Action_media.volume"], d.Find<WrapPanel>("ShelfTiles").Children.Select(c => c.Name).Where(n => n!.StartsWith("Tile_Action_media", StringComparison.Ordinal)).Order());
+            Assert.Equal(["Tile_Action_media.key", "Tile_Action_media.volume"], d.Tiles.Select(c => c.Name).Where(n => n!.StartsWith("Tile_Action_media", StringComparison.Ordinal)).Order());
         });
     }
 
@@ -351,7 +247,10 @@ public sealed class ShelfTests : IDisposable
         return WithWindow(session, async d =>
         {
             await d.Click("Group_app:desk");
-            var tiles = d.Find<WrapPanel>("ShelfTiles").Children.OfType<Button>().ToList();
+            var tiles = d.Tiles;
+            Assert.Equal(2, tiles.Count); // the third one is for knobs
+            await d.Click("ShelfMore");
+            tiles = d.Tiles;
             Assert.Equal(3, tiles.Count);
             Assert.All(tiles, t => Assert.Contains(t.GetLogicalDescendants().OfType<Border>(), b => b.Name == "AppBadge"));
             Assert.Equal("Dockhand isn't running", d.Find<TextBlock>("AppStatus").Text);

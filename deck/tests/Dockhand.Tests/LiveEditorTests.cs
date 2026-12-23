@@ -170,6 +170,13 @@ public sealed class LiveEditorTests : IAsyncDisposable
             await Settle();
             Save("editor-deck-style.png");
 
+            // Trying the keys: a click presses on the running deck, and leaving the panel ends it.
+            session.TryKeys = true;
+            await Settle();
+            Assert.True(window.TestMode);
+            session.CloseDeckStyle();
+            Assert.False(window.TestMode);
+
             // Select first: the open form must not undo an edit made elsewhere.
             session.Select(Control.Key(5));
             await Settle();

@@ -13,25 +13,26 @@ public sealed class KeyStyle
 {
     public const string Modern = "modern", Glass = "glass", Cartoon = "cartoon";
 
-    [Description("Overall look. Modern: flat and quiet. Glass: frosted panel over soft colour. Cartoon: bright, bold outlines, rounded font.")]
+    [DisplayName("Look")]
+    [Description("Modern is flat and quiet, Glass is frosted, Cartoon is bright with bold outlines.")]
     [Choices(Modern, Glass, Cartoon)]
     public string? Preset { get; set; }
 
-    [Description("Font family installed on this PC. Empty: Segoe UI.")]
+    [Description("A font installed on this PC.")]
     [Choices(ChoicesAttribute.Fonts)]
     public string? Font { get; set; }
 
-    [Description("Replaces white and grey text; coloured text (gauges, warnings) keeps its colour.")]
+    [Description("For white and gray text. Gauges and warnings keep their color.")]
     [Color]
     public string? TextColor { get; set; }
 
-    [Description("Text size in percent of normal, 50–200.")]
+    [Description("In percent, from 50 to 200. 100 is normal.")]
     public int? TextSize { get; set; }
 
-    [Description("Icon size in percent of normal, 50–200. Icons stop growing where they would touch the label.")]
+    [Description("In percent, from 50 to 200. An icon stops growing before it touches the label.")]
     public int? IconSize { get; set; }
 
-    [Description("Background colour of the key.")]
+    [Description("The background of the key.")]
     [Color]
     public string? Background { get; set; }
 

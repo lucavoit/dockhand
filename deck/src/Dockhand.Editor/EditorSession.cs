@@ -70,8 +70,34 @@ public sealed partial class EditorSession : IDisposable
     public void EditDeckStyle()
     {
         EditingDeckStyle = true;
+        _tryKeys = false;
         EditingMenu = null;
         Changed?.Invoke();
+    }
+
+    /// <summary>Leaves the deck's settings and shows the selected control again.</summary>
+    public void CloseDeckStyle()
+    {
+        if (!EditingDeckStyle)
+            return;
+        EditingDeckStyle = false;
+        Changed?.Invoke();
+    }
+
+    private bool _tryKeys;
+
+    /// <summary>
+    /// While on, a click presses a control on the running deck instead of selecting it. It is
+    /// switched on in the deck's settings and ends when those are left.
+    /// </summary>
+    public bool TryKeys
+    {
+        get => _tryKeys && EditingDeckStyle && Live;
+        set
+        {
+            _tryKeys = value;
+            Changed?.Invoke();
+        }
     }
 
     public void Select(Control control)
@@ -482,6 +508,7 @@ public sealed partial class EditorSession : IDisposable
         Document.SetBrightness(value);
         if (Live)
             _ = _client.SendAsync(new DeckRequest("brightness", Value: value));
+        Changed?.Invoke();
     }
 
     /// <summary>Writes pending edits; the running deck reloads the file by itself.</summary>
