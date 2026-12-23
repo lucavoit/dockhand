@@ -17,7 +17,7 @@ using Dockhand.Core.Runtime;
 
 namespace Dockhand.Editor;
 
-internal enum SettingsTab { Screen, Popup, Remote, Apps, Backup, Usage }
+internal enum SettingsTab { Popup, Remote, Apps, Backup, Usage }
 
 /// <summary>Everything that isn't about one key or how keys look. Changes apply right away, like in the editor.</summary>
 internal sealed class SettingsWindow : Window
@@ -40,7 +40,7 @@ internal sealed class SettingsWindow : Window
         var nav = new StackPanel { Spacing = 4, Margin = new Thickness(12, 18) };
         foreach (var (tab, name) in new[]
         {
-            (SettingsTab.Screen, "Screensaver and sleep"), (SettingsTab.Popup, "On-screen deck"), (SettingsTab.Remote, "Phone remote"),
+            (SettingsTab.Popup, "On-screen deck"), (SettingsTab.Remote, "Phone remote"),
             (SettingsTab.Apps, "Connected apps"), (SettingsTab.Backup, "Backups"), (SettingsTab.Usage, "Usage"),
         })
         {
@@ -59,7 +59,7 @@ internal sealed class SettingsWindow : Window
             if (e.Key == Avalonia.Input.Key.Escape)
                 Close();
         };
-        Show(SettingsTab.Screen);
+        Show(SettingsTab.Popup);
     }
 
     public void Show(SettingsTab tab)
@@ -82,7 +82,6 @@ internal sealed class SettingsPanel(EditorSession session) : FormPanel(session)
             var profile = _session.Document.Profile;
             switch (tab)
             {
-                case SettingsTab.Screen: BuildScreen(); break;
                 case SettingsTab.Popup: BuildPopup(profile); break;
                 case SettingsTab.Remote: BuildRemote(profile); break;
                 case SettingsTab.Apps: BuildApps(profile); break;
@@ -94,26 +93,6 @@ internal sealed class SettingsPanel(EditorSession session) : FormPanel(session)
         {
             _building = false;
         }
-    }
-
-    private void BuildScreen()
-    {
-        var screenCard = Section("Screensaver and sleep", "When nobody touches the deck. Any press ends the screensaver and does nothing else.");
-        var screen = new SettingsEditor(_session.Catalog.ScreenFields, _session.ScreenValues());
-        var preview = new Image { MaxWidth = 270, HorizontalAlignment = HorizontalAlignment.Center, Name = "ScreensaverPreview" };
-        void ShowPreview() => preview.Source = new Avalonia.Media.Imaging.Bitmap(new MemoryStream(
-            Dockhand.Core.Runtime.DeckRuntime.ScreensaverPreview(_session.Document.Profile.Screen ?? new ScreenSettings(), DateTime.Now)));
-        foreach (var field in _session.Catalog.ScreenFields)
-        {
-            if (field.Key == "screensaverImage")
-                screenCard.Children.Add(preview);
-            screenCard.Children.Add(FieldEditor(screen, field, v =>
-            {
-                _session.SetScreen(v);
-                ShowPreview();
-            }));
-        }
-        ShowPreview();
     }
 
     private void BuildPopup(Profile profile) =>

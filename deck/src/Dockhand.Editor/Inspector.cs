@@ -29,7 +29,7 @@ internal sealed partial class Inspector : FormPanel
         _draggable = draggable;
     }
 
-    private string SelectionKey => $"{_session.EditingDeckStyle}|{_session.Page}|{_session.Selected}|{_session.SelectedSlot?.Action}|{_session.SelectedSlot?.Menu}|{_session.SelectedSlot?.Display?.Action}|{MenuKey}|{_session.Document.Pages.Count}|{_session.ActivePart}|{_session.Live}|{_session.Revision}";
+    private string SelectionKey => $"{_session.OnSaver}|{_session.OnSaver && _session.SaverShows}|{(_session.OnSaver ? _session.TileOf(_session.Selected)?.Show : null)}|{_session.EditingDeckStyle}|{_session.Page}|{_session.Selected}|{_session.SelectedSlot?.Action}|{_session.SelectedSlot?.Menu}|{_session.SelectedSlot?.Display?.Action}|{MenuKey}|{_session.Document.Pages.Count}|{_session.ActivePart}|{_session.Live}|{_session.Revision}";
 
     public void RebuildIfSelectionChanged()
     {
@@ -54,6 +54,11 @@ internal sealed partial class Inspector : FormPanel
             if (_session.EditingMenu is { } editing && _session.MenuOf(editing) is { } edited)
             {
                 BuildMenu(editing, edited);
+                return;
+            }
+            if (_session.OnSaver)
+            {
+                BuildSaver();
                 return;
             }
             var control = _session.Selected;

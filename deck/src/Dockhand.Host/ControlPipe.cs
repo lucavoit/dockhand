@@ -119,6 +119,12 @@ public sealed class ControlPipe(DeckRuntime runtime, ProfileStore profiles, Dock
             case "page":
                 runtime.GoToPage(r.Name ?? "");
                 return new DeckReply(true);
+            case "screensaver":
+                if (r.Value == 0)
+                    runtime.StopScreensaver();
+                else
+                    runtime.StartScreensaver();
+                return new DeckReply(true);
             case "connect.list":
                 return new DeckReply(true, Apps: connect.Connected());
             case "connect.revoke":

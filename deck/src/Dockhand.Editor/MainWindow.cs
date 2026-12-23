@@ -27,12 +27,16 @@ public sealed partial class MainWindow : Window
     internal static IBrush Ok => Ui.Ok;
     internal static IBrush Warn => Ui.Error;
 
+    private static readonly IBrush EmptyMark = Brush.Parse("#2E3748");
+
     private readonly EditorSession _session;
     private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private readonly DispatcherTimer _pollTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private readonly StackPanel _pageTabs = new() { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
     private readonly Button _deckButton = Ui.Button("", "tab", "Brightness, the look of all keys, and trying them out");
     private readonly TextBlock _status = new() { VerticalAlignment = VerticalAlignment.Center, FontSize = 12.5, Foreground = Ui.Dim };
+    private readonly Button _saverTab = Ui.Button("", "tab", "What the deck shows when nobody uses it, or while Windows is locked");
+    private readonly List<Control> _unused = [];
     private readonly Ellipse _statusDot = new() { Width = 8, Height = 8, VerticalAlignment = VerticalAlignment.Center };
     private readonly Button _startButton = Ui.Button("Start", "primary", "Start Dockhand in the background");
     private readonly TextBlock _saved = new() { Foreground = Ui.Faint, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
@@ -171,6 +175,13 @@ public sealed partial class MainWindow : Window
         var pageBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(28, 0, 0, 0) };
         pageBar.Children.Add(new ScrollViewer { Content = tabs, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, MaxWidth = 420 });
         pageBar.Children.Add(add);
+        _saverTab.Name = "SaverTab";
+        _saverTab.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { FormPanel.IconView("moon", 14)!, new TextBlock { Text = "Screensaver", VerticalAlignment = VerticalAlignment.Center } } };
+        _saverTab.Padding = new Thickness(12, 5);
+        _saverTab.VerticalAlignment = VerticalAlignment.Center;
+        _saverTab.Click += (_, _) => _session.SelectSaver();
+        pageBar.Children.Add(new Border { Width = 1, Height = 20, Background = Ui.Line, Margin = new Thickness(4, 0), VerticalAlignment = VerticalAlignment.Center });
+        pageBar.Children.Add(_saverTab);
         _undo.Click += (_, _) => _session.Undo();
         _redo.Click += (_, _) => _session.Redo();
         pageBar.Children.Add(_undo);
@@ -199,7 +210,7 @@ public sealed partial class MainWindow : Window
 
         var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
         right.Children.Add(status);
-        var settings = IconButton("settings", "Settings: screensaver, on-screen deck, phone remote, backups");
+        var settings = IconButton("settings", "Settings: on-screen deck, phone remote, backups");
         settings.Click += async (_, _) =>
         {
             await new SettingsWindow(_session).ShowDialog(this);
@@ -258,10 +269,11 @@ public sealed partial class MainWindow : Window
                 _pageTabs.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { tab, more } });
             }
         }
+        _saverTab.Classes.Set("selected", _session.OnSaver);
         foreach (var pair in _pageTabs.Children.OfType<StackPanel>())
         {
             var (tab, more) = ((Button)pair.Children[0], (Button)pair.Children[1]);
-            var selected = string.Equals((string?)tab.Tag, _session.Page, StringComparison.OrdinalIgnoreCase);
+            var selected = !_session.OnSaver && string.Equals((string?)tab.Tag, _session.Page, StringComparison.OrdinalIgnoreCase);
             tab.Classes.Set("selected", selected);
             more.Classes.Set("selected", selected);
             more.IsVisible = selected;
@@ -401,11 +413,13 @@ public sealed partial class MainWindow : Window
         {
             var image = new Image { Width = key, Height = key, Stretch = Stretch.UniformToFill };
             _keyImages[i] = image;
-            var plus = new TextBlock { Text = "+", FontSize = 30, FontWeight = FontWeight.Light, Foreground = Brush.Parse("#2E3748"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+            var plus = new TextBlock { Text = "+", FontSize = 30, FontWeight = FontWeight.Light, Foreground = EmptyMark, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
             _emptyMarks[i] = plus;
             var layers = new Grid();
             layers.Children.Add(image);
             layers.Children.Add(plus);
+            layers.PointerEntered += (_, _) => RefreshMarks();
+            layers.PointerExited += (_, _) => RefreshMarks();
             var clip = new Border { CornerRadius = new CornerRadius(12), ClipToBounds = true, Child = layers };
             var frame = Selectable(DeckControl.Key(i), clip, new CornerRadius(16), new Thickness(gap / 2));
             Grid.SetColumn(frame, i % 3);
@@ -477,6 +491,7 @@ public sealed partial class MainWindow : Window
                 column.Margin = new Thickness(14, 0, 0, 0);
                 Grid.SetColumn(column, 1);
                 body.Children.Add(column);
+                _unused.Add(column);
             }
             else
             {
@@ -484,6 +499,8 @@ public sealed partial class MainWindow : Window
             }
         }
 
+        _unused.Add(buttons);
+        _unused.Add(smallKnobs);
         Grid.SetRow(buttons, 1);
         Grid.SetRow(smallKnobs, 1);
         Grid.SetColumn(smallKnobs, 1);
@@ -610,7 +627,7 @@ public sealed partial class MainWindow : Window
         if (_ghost is null)
         {
             var moved = at - _pressedAt;
-            if (Math.Abs(moved.X) + Math.Abs(moved.Y) < 8 || _session.SlotOf(from) is null)
+            if (Math.Abs(moved.X) + Math.Abs(moved.Y) < 8 || !_session.IsUsed(from))
                 return;
             _ghost = Ghost(from);
             _dragLayer.Children.Add(_ghost);
@@ -658,7 +675,7 @@ public sealed partial class MainWindow : Window
 
     private MenuFlyout ControlMenu(DeckControl control)
     {
-        var used = _session.SlotOf(control) is not null;
+        var used = _session.IsUsed(control);
         MenuItem Item(string text, Key key, KeyModifiers modifiers, bool enabled, Action run)
         {
             var item = new MenuItem { Header = text, InputGesture = new KeyGesture(key, modifiers), IsEnabled = enabled };
@@ -750,7 +767,7 @@ public sealed partial class MainWindow : Window
         (DeckControl Control, double Distance)? best = null;
         foreach (var (control, frame) in _controls)
         {
-            if (control == from || AreaOf(frame) is not { } area)
+            if (control == from || (_session.OnSaver && !control.HasDisplay) || AreaOf(frame) is not { } area)
                 continue;
             var gap = area.Center - start.Center;
             var ahead = gap.X * way.X + gap.Y * way.Y;
@@ -793,7 +810,10 @@ public sealed partial class MainWindow : Window
             button.IsEnabled = enabled;
             button.Opacity = enabled ? 1 : 0.35;
         }
-        _hint.Text = TestMode
+        foreach (var part in _unused)
+            (part.IsEnabled, part.Opacity) = (!_session.OnSaver, _session.OnSaver ? 0.38 : 1);
+        _hint.Text = _session.OnSaver ? "Nothing here can be pressed. Any press only ends the screensaver."
+            : TestMode
             ? "You are trying the keys: a click presses, and the arrows under a knob turn it. Close Deck to go back."
             : _session.Live
                 ? "Drag a tile onto a key: top for its picture, bottom for its press, middle for both."
@@ -801,7 +821,6 @@ public sealed partial class MainWindow : Window
 
         for (var i = 0; i < _keyImages.Length; i++)
         {
-            _emptyMarks[i].IsVisible = _session.SlotOf(DeckControl.Key(i)) is null;
             var png = _session.KeyImage(i);
             if (ReferenceEquals(png, _shownKeyImages[i]) || (_shownKeyImages[i] is { } old && old.AsSpan().SequenceEqual(png)))
                 continue;
@@ -812,10 +831,23 @@ public sealed partial class MainWindow : Window
             _buttonLabels[i].Text = Describe(DeckControl.Button(i));
         for (var i = 0; i < _knobLabels.Length; i++)
             _knobLabels[i].Text = Describe(DeckControl.Knob(i));
+        RefreshMarks();
         RefreshSelection();
         _shelf.Refresh();
         foreach (var turn in this.GetLogicalDescendants().OfType<Button>().Where(b => b.Classes.Contains("turn")))
             turn.IsVisible = TestMode;
+    }
+
+    /// <summary>The plus on empty keys. On the screensaver, only where it helps: it would spoil the picture.</summary>
+    private void RefreshMarks()
+    {
+        for (var i = 0; i < _emptyMarks.Length; i++)
+        {
+            var key = DeckControl.Key(i);
+            _emptyMarks[i].IsVisible = !_session.IsUsed(key) && (!_session.OnSaver
+                || (key == _session.Selected && !_session.EditingDeckStyle) || ((Control)_emptyMarks[i].Parent!).IsPointerOver);
+            _emptyMarks[i].Foreground = _session.OnSaver ? Brushes.White : EmptyMark;
+        }
     }
 
     private void RefreshSelection()
