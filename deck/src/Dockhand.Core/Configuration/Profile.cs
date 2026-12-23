@@ -34,6 +34,10 @@ public sealed class Profile
     /// <summary>Local interface for other apps (Dockhand Connect).</summary>
     public ConnectSettings? Connect { get; set; }
 
+    /// <summary>Shortcuts from extra keyboards, macro pads and knobs that act as deck controls.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<InputBinding>? Inputs { get; set; }
+
     /// <summary>Automatic backups into a folder.</summary>
     public BackupSettings? Backup { get; set; }
 

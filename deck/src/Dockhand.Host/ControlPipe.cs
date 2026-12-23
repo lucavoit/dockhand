@@ -13,7 +13,7 @@ namespace Dockhand.Host;
 /// Local control endpoint for "Dockhand ctl …" and the editor. A named pipe only your user can
 /// open (<see cref="DeckPipe"/>); no network port. See <see cref="DeckProtocol"/>.
 /// </summary>
-public sealed class ControlPipe(DeckRuntime runtime, ProfileStore profiles, Dockhand.Core.Connect.ConnectHub connect, IHostApplicationLifetime lifetime, ILogger<ControlPipe> log) : BackgroundService
+public sealed class ControlPipe(DeckRuntime runtime, ProfileStore profiles, Dockhand.Core.Connect.ConnectHub connect, Dockhand.Core.Popups.IDeckOverlay overlay, IHostApplicationLifetime lifetime, ILogger<ControlPipe> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -168,6 +168,9 @@ public sealed class ControlPipe(DeckRuntime runtime, ProfileStore profiles, Dock
                 runtime.StopScreensaver();
                 runtime.Wake();
                 return "Awake\n";
+            case "popup":
+                overlay.Toggle();
+                return "On-screen deck toggled\n";
             case "reconnect":
                 runtime.ReconnectDeck();
                 return "Reconnected\n";

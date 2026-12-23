@@ -15,7 +15,7 @@ namespace Dockhand.Host.Tray;
 /// Runs its own message loop on a background thread.
 /// </summary>
 [SupportedOSPlatform("windows")]
-public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore profiles, Dockhand.Core.Remote.RemoteServer remote,
+public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore profiles, Dockhand.Core.Remote.RemoteServer remote, Dockhand.Core.Popups.IDeckOverlay overlay,
     IHostApplicationLifetime lifetime, ILogger<TrayIcon> log) : IHostedService
 {
     private const int CallbackMessage = WmApp + 1;
@@ -23,7 +23,10 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore 
     private const int HotkeyMessage = WmApp + 3;
     private const int CmdOpenEditor = 1, CmdScreen = 2, CmdProfileFolder = 3, CmdLogs = 4, CmdQuit = 5, CmdPopup = 6, CmdRemote = 7, CmdReconnect = 8, CmdPageBase = 100;
     private const int PopupHotkeyId = 1;
+    private const int InputHotkeyBase = 1000;
     private string? _hotkey;
+    private readonly Dictionary<int, InputBinding> _inputs = [];
+    private string _inputsKey = "";
 
     private Thread? _thread;
     private IntPtr _hwnd;
@@ -85,8 +88,40 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore 
             log.LogWarning("On-screen deck shortcut {Hotkey} is taken by another app", wanted);
     }
 
+    /// <summary>
+    /// (Re)registers the shortcuts of extra pads and knobs from the profile. Windows keeps them from
+    /// reaching other apps, so the pad can use keys nobody else wants. Runs on the tray thread.
+    /// </summary>
+    private void UpdateInputs()
+    {
+        var wanted = (profiles.Current.Inputs ?? []).Where(i => i.IsValid).ToList();
+        var key = string.Join("|", wanted.Select(i => $"{i.Chord}>{i.Control}{i.Index}{i.Kind}"));
+        if (key == _inputsKey)
+            return;
+        _inputsKey = key;
+        foreach (var id in _inputs.Keys)
+            UnregisterHotKey(_hwnd, id);
+        _inputs.Clear();
+        var next = InputHotkeyBase;
+        foreach (var input in wanted)
+        {
+            if (ParseHotkey(input.Chord!, allowBareFunctionKey: true) is not { } parsed)
+            {
+                log.LogWarning("Input shortcut '{Chord}' is not valid: use a modifier, or F13 to F24 alone", input.Chord);
+                continue;
+            }
+            var repeat = input.Delta is null ? ModNoRepeat : 0; // a fast knob may send held-down repeats
+            if (!RegisterHotKey(_hwnd, next, parsed.Modifiers | repeat, parsed.Key))
+            {
+                log.LogWarning("Input shortcut {Chord} is taken by another app or listed twice", input.Chord);
+                continue;
+            }
+            _inputs[next++] = input;
+        }
+    }
+
     /// <summary>"Ctrl+Alt+D" → RegisterHotKey modifiers and virtual key; null if it has no modifier or no key.</summary>
-    internal static (int Modifiers, int Key)? ParseHotkey(string text)
+    internal static (int Modifiers, int Key)? ParseHotkey(string text, bool allowBareFunctionKey = false)
     {
         IReadOnlyList<ushort> keys;
         try
@@ -110,7 +145,10 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore 
                 default: key = k; break;
             }
         }
-        return mods != 0 && key is { } vk ? (mods, vk) : null;
+        if (key is not { } vk)
+            return null;
+        // A pad can send F13 to F24 on their own: no keyboard has those keys, so nothing else needs them.
+        return mods != 0 || (allowBareFunctionKey && vk is >= 0x7C and <= 0x87) ? (mods, vk) : null;
     }
 
     public Task StopAsync(CancellationToken cancellationToken)
@@ -150,6 +188,7 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore 
             _icon = LoadAppIcon();
             AddIcon();
             UpdateHotkey();
+            UpdateInputs();
             WatchesLock = WTSRegisterSessionNotification(_hwnd, 0);
             if (!WatchesLock)
                 log.LogWarning("Windows won't report locking (error {Error}); no screensaver while locked", Marshal.GetLastWin32Error());
@@ -216,9 +255,15 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore 
                 OpenPopup();
                 return IntPtr.Zero;
             }
+            if (msg == WmHotkey && _inputs.TryGetValue(wParam.ToInt32(), out var input))
+            {
+                runtime.Trigger(input);
+                return IntPtr.Zero;
+            }
             if (msg == HotkeyMessage)
             {
                 UpdateHotkey();
+            UpdateInputs();
                 return IntPtr.Zero;
             }
             if (msg == UpdateMessage)
@@ -283,6 +328,8 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore 
                 if (_displayHook != IntPtr.Zero)
                     UnregisterPowerSettingNotification(_displayHook);
                 UnregisterHotKey(_hwnd, PopupHotkeyId);
+                foreach (var id in _inputs.Keys)
+                    UnregisterHotKey(_hwnd, id);
                 Notify(NimDelete);
                 PostQuitMessage(0);
                 return IntPtr.Zero;
@@ -406,12 +453,8 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore 
             Process.Start(new ProcessStartInfo(exe, "edit") { UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory })?.Dispose();
     }
 
-    /// <summary>Opens the on-screen deck, or closes it if it is open (the popup process handles the toggle).</summary>
-    private static void OpenPopup()
-    {
-        if (Environment.ProcessPath is { } exe)
-            Process.Start(new ProcessStartInfo(exe, "popup") { UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory })?.Dispose();
-    }
+    /// <summary>Opens the on-screen deck, or closes it if it is open.</summary>
+    private void OpenPopup() => overlay.Toggle();
 
     private static void Shell(string path)
     {

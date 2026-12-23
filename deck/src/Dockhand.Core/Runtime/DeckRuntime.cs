@@ -1124,6 +1124,13 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     /// <summary>Feeds input as if it came from the deck (virtual deck, tray buttons, tests).</summary>
     public void Simulate(InputEvent input) => OnInput(input);
 
+    /// <summary>An extra pad or knob was used: act as if the deck's control had been.</summary>
+    public void Trigger(InputBinding binding)
+    {
+        foreach (var input in binding.Events())
+            OnInput(input);
+    }
+
     private void Upload(DeckSession session, string page, int key, byte[] jpeg, bool cache)
     {
         var hash = FrameCache.Hash(jpeg);
