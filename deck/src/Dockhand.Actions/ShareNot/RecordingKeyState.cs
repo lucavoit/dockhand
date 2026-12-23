@@ -36,11 +36,15 @@ public sealed class RecordingKeyState(ShareNotClient client) : IMenuKeyState
 
         private void OnChanged()
         {
-            // Four times a second, so that the shown second is never late by much; equal pictures aren't sent.
-            var every = _client.State == RecordState.Recording ? 250 : Timeout.Infinite;
             try
             {
-                _seconds.Change(every, every);
+                // One at a time, or an older state could stop the clock a newer one started.
+                lock (_seconds)
+                {
+                    // Four times a second, so that the shown second is never late by much; equal pictures aren't sent.
+                    var every = _client.State == RecordState.Recording ? 250 : Timeout.Infinite;
+                    _seconds.Change(every, every);
+                }
             }
             catch (ObjectDisposedException)
             {

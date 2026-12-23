@@ -281,7 +281,7 @@ public sealed class ShareNotTests : IDisposable
             if (runtime.Snapshot().Frames?.GetValueOrDefault(key) is not { } png)
                 return false;
             using var bitmap = SKBitmap.Decode(png);
-            return bitmap.GetPixel(20, 72) is { Red: > 150, Green: < 60 };
+            return bitmap.GetPixel(72, 14) is { Red: > 150, Green: < 60 };
         }
         await Wait.Until(() => runtime.Snapshot().Frames?.GetValueOrDefault(0) is not null);
         Assert.False(Red(0));
