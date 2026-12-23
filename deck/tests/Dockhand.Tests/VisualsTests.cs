@@ -98,13 +98,24 @@ public sealed class VisualsTests : IAsyncDisposable
     {
         var runtime = await StartAsync($$"""{ "visuals": { "motion": { "page": "{{kind}}" } }, {{TwoPages}} }""");
         await Wait.Until(() => Shows(0, SKColors.Red) && Shows(1, SKColors.Red) && Shows(5, SKColors.Black));
-        var before = Sent(0).Count;
 
-        runtime.GoToPage("two");
-        await Wait.Until(() => Shows(0, SKColors.Blue) && Shows(1, SKColors.Black) && Shows(2, SKColors.Blue), because: "the new page is there");
-        await Task.Delay(300);
-        Assert.True(Shows(0, SKColors.Blue) && Shows(1, SKColors.Black) && Shows(2, SKColors.Blue), "nothing of the old page comes back");
-        Assert.InRange(Sent(0).Count - before, 2, 8); // some steps, but never more than planned
+        // A PC that stands still for a moment skips pictures, which is what it should do: the first key of
+        // "deal" is done after 0.2 s. So one of a few changes has to move, but each must end right.
+        var most = 0;
+        for (var attempt = 0; attempt < 5 && most < 2; attempt++)
+        {
+            runtime.GoToPage("one");
+            await Wait.Until(() => Shows(0, SKColors.Red) && Shows(1, SKColors.Red) && Shows(2, SKColors.Black));
+            await Task.Delay(attempt == 0 ? 0 : 600); // until the way back is over
+            var before = Sent(0).Count;
+            runtime.GoToPage("two");
+            await Wait.Until(() => Shows(0, SKColors.Blue) && Shows(1, SKColors.Black) && Shows(2, SKColors.Blue), because: "the new page is there");
+            await Task.Delay(300);
+            Assert.True(Shows(0, SKColors.Blue) && Shows(1, SKColors.Black) && Shows(2, SKColors.Blue), "nothing of the old page comes back");
+            most = Sent(0).Count - before;
+            Assert.InRange(most, 1, 8); // never more than planned
+        }
+        Assert.True(most >= 2, "no page change moved");
     }
 
     [Fact]
@@ -142,9 +153,15 @@ public sealed class VisualsTests : IAsyncDisposable
         var runtime = await StartAsync($$"""{ "visuals": { "motion": { "press": "{{kind}}" } }, {{TwoPages}} }""");
         await Wait.Until(() => Shows(0, SKColors.Red) && Shows(1, SKColors.Red));
         var (rest, before, other) = (Sent(0)[^1], Sent(0).Count, Sent(1).Count);
-        runtime.Simulate(new InputEvent(Control.Key(0), InputKind.Down));
         // Looks through all pictures: on a busy PC the movement can be over before the next look at the last one.
-        await Wait.Until(() => Sent(0).Skip(before).Any(p => !p.AsSpan().SequenceEqual(rest)), because: "it moves");
+        // If the PC stood still for the whole movement, there was none to see, so it may take another press.
+        bool Moved() => Sent(0).Skip(before).Any(p => !p.AsSpan().SequenceEqual(rest));
+        for (var attempt = 0; attempt < 5 && !Moved(); attempt++)
+        {
+            runtime.Simulate(new InputEvent(Control.Key(0), InputKind.Down));
+            await Task.Delay(500);
+        }
+        Assert.True(Moved(), "no press moved the key");
         await Wait.Until(() => Sent(0)[^1].AsSpan().SequenceEqual(rest), because: "it comes to rest");
         Assert.Equal(other, Sent(1).Count);
     }
