@@ -247,7 +247,18 @@ public sealed class ProfileDocument
             foreach (var extra in slot.Extras)
                 extra.Settings = Renamed(extra.Action, extra.Settings);
         }
+        ChangePagePicks(p => string.Equals(p.Id, from, StringComparison.OrdinalIgnoreCase) ? p with { Id = to, Name = to } : p);
         Changed();
+    }
+
+    /// <summary>Keeps the order and names in menus of pages in step with the pages.</summary>
+    private void ChangePagePicks(Func<MenuPick, MenuPick?> change)
+    {
+        foreach (var (name, menu) in Profile.Menus.Where(m => m.Value is { Show: "pages", Items: not null }).ToList())
+        {
+            var items = menu.Items!.Select(change).OfType<MenuPick>().ToList();
+            Profile.Menus[name] = menu with { Items = items.Count == 0 ? null : items };
+        }
     }
 
     public void DeletePage(string name)
@@ -257,6 +268,7 @@ public sealed class ProfileDocument
         Profile.Pages.Remove(name);
         if (string.Equals(Profile.StartPage, name, StringComparison.OrdinalIgnoreCase))
             Profile.StartPage = null;
+        ChangePagePicks(p => string.Equals(p.Id, name, StringComparison.OrdinalIgnoreCase) ? null : p);
         Changed();
     }
 
@@ -334,6 +346,14 @@ public sealed class ProfileDocument
     /// Sets the programs a page is shown for. A program belongs to one page, so it is taken off
     /// any other.
     /// </summary>
+    public void SetPageLook(string name, string? icon, string? color)
+    {
+        if (Profile.Pages.GetValueOrDefault(name) is not { } page)
+            return;
+        (page.Icon, page.Color) = (string.IsNullOrWhiteSpace(icon) ? null : icon, string.IsNullOrWhiteSpace(color) ? null : color);
+        Changed("pagelook " + name, name);
+    }
+
     public void SetPageApps(string name, IEnumerable<string> apps)
     {
         var list = apps.Select(a => a.Trim()).Where(a => a.Length > 0).DistinctBy(DeckRuntime.AppKey).ToList();

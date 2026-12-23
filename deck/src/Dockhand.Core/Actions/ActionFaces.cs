@@ -54,7 +54,8 @@ public static class ActionFaces
             string.IsNullOrEmpty(press.Icon) ? face.Icon : IconOf(press.Icon, tint)), kind);
     }
 
-    private static Action<KeyCanvas, float, float, float> IconOf(string icon, SkiaSharp.SKColor color) => (canvas, x, y, size) =>
+    /// <summary>Draws a built-in icon in this color, or an image file as it is.</summary>
+    public static Action<KeyCanvas, float, float, float> IconOf(string icon, SkiaSharp.SKColor color) => (canvas, x, y, size) =>
     {
         if (IconLibrary.Contains(icon))
             canvas.Icon(icon, x, y, size, canvas.IconColor(color));

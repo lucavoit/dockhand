@@ -217,7 +217,8 @@ public sealed partial class MainWindow : Window
             Child = _pageTabs, VerticalAlignment = VerticalAlignment.Center,
         };
         var pageBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(28, 0, 0, 0) };
-        pageBar.Children.Add(new ScrollViewer { Content = tabs, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, MaxWidth = 420 });
+        var scroll = new ScrollViewer { Content = tabs, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, MaxWidth = 420 };
+        pageBar.Children.Add(scroll);
         pageBar.Children.Add(add);
         pageBar.Children.Add(addPad);
         _saverTab.Name = "SaverTab";
@@ -272,6 +273,14 @@ public sealed partial class MainWindow : Window
         grid.Children.Add(pageBar);
         Grid.SetColumn(right, 2);
         grid.Children.Add(right);
+        // The tabs get the room that is left, and scroll in it, so that nothing is pushed out of the window.
+        grid.LayoutUpdated += (_, _) =>
+        {
+            var others = title.DesiredSize.Width + pageBar.DesiredSize.Width - scroll.DesiredSize.Width + right.DesiredSize.Width + 12;
+            var room = Math.Max(140, Math.Floor(grid.Bounds.Width - others));
+            if (grid.Bounds.Width > 0 && Math.Abs(scroll.MaxWidth - room) >= 1)
+                scroll.MaxWidth = room;
+        };
         return new Border { Child = grid, Background = Ui.Surface, BorderBrush = Ui.LineSoft, BorderThickness = new Thickness(0, 0, 0, 1) };
     }
 
@@ -288,19 +297,33 @@ public sealed partial class MainWindow : Window
     private void RefreshTabs()
     {
         var pages = _session.Document.Pages;
-        if (!_shownTabs.SequenceEqual(pages))
+        Core.Configuration.Page? PageOf(string page) => _session.Document.Profile.Pages.GetValueOrDefault(page);
+        var shown = pages.Select(p => $"{p}\u0001{PageOf(p)?.Icon}\u0001{PageOf(p)?.Color}").ToList();
+        if (!_shownTabs.SequenceEqual(shown))
         {
-            _shownTabs = pages.ToList();
+            _shownTabs = shown;
             _pageTabs.Children.Clear();
             foreach (var page in pages)
             {
                 var home = new ContentControl { Content = FormPanel.IconView("house", 13), Tag = "home", VerticalAlignment = VerticalAlignment.Center };
                 var tab = Ui.Button("", "tab", "Right-click for what you can do with this page");
-                tab.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { home, new TextBlock { Text = (_session.Document.Profile.Pages.GetValueOrDefault(page)?.Pad is null ? "" : "\u2328 ") + page, VerticalAlignment = VerticalAlignment.Center } } };
+                var label = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { home } };
+                if (PageOf(page) is { Pad: null } look && (look.Icon ?? look.Color) is { Length: > 0 })
+                {
+                    var color = Color.TryParse(look.Color, out var own) ? new SolidColorBrush(own) : null;
+                    label.Children.Add(new ContentControl
+                    {
+                        Name = "PageIcon", VerticalAlignment = VerticalAlignment.Center,
+                        Content = look.Icon is { Length: > 0 } icon ? FormPanel.IconView(icon, 14, color)
+                            : new Border { Width = 8, Height = 8, CornerRadius = new CornerRadius(4), Background = color },
+                    });
+                }
+                label.Children.Add(new TextBlock { Text = (PageOf(page)?.Pad is null ? "" : "\u2328 ") + page, VerticalAlignment = VerticalAlignment.Center });
+                tab.Content = label;
                 tab.Padding = new Thickness(12, 5);
                 tab.Tag = page;
                 Avalonia.Automation.AutomationProperties.SetName(tab, page);
-                var more = Ui.Button("", "tab", "Rename, home page, apps, delete");
+                var more = Ui.Button("", "tab", "Rename, icon and color, home page, apps, delete");
                 more.Name = "PageMenu";
                 more.Content = FormPanel.IconView("chevron-down", 14);
                 more.Padding = new Thickness(6, 5);
@@ -322,6 +345,8 @@ public sealed partial class MainWindow : Window
         {
             var (tab, more) = ((Button)pair.Children[0], (Button)pair.Children[1]);
             var selected = !_session.OnSaver && string.Equals((string?)tab.Tag, _session.Page, StringComparison.OrdinalIgnoreCase);
+            if (selected && !tab.Classes.Contains("selected"))
+                Dispatcher.UIThread.Post(() => pair.BringIntoView());
             tab.Classes.Set("selected", selected);
             more.Classes.Set("selected", selected);
             more.IsVisible = selected;
@@ -354,6 +379,7 @@ public sealed partial class MainWindow : Window
         }
         else
         {
+            menu.Items.Add(Item("Icon and color\u2026", true, () => Then(PageLookFlyout)));
             menu.Items.Add(Item(isHome ? "This is the home page" : "Make this the home page", !isHome, _session.SetHomePage));
             menu.Items.Add(Item("Show for apps\u2026", true, () => Then(PageAppsFlyout)));
         }
@@ -415,6 +441,9 @@ public sealed partial class MainWindow : Window
         };
         return flyout;
     }
+
+    /// <summary>The icon and color of the page in view.</summary>
+    internal Flyout PageLookFlyout() => new() { Content = new PageLookPanel(_session, _session.Page) };
 
     /// <summary>The programs that bring the page up when they come to the front.</summary>
     internal Flyout PageAppsFlyout()

@@ -89,6 +89,7 @@ public interface IMenuEntries
     IReadOnlyList<MenuEntry> All(Profile profile);
 }
 
+/// <summary>One entry. The icon is a built-in one or an image file; empty = a dot in its color.</summary>
 public sealed record MenuEntry(string Id, string Name, string Icon, SKColor Color);
 
 /// <summary>

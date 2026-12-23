@@ -445,18 +445,18 @@ internal abstract partial class FormPanel : UserControl
     }
 
     /// <summary>A built-in icon as crisp vector strokes, or a small image for a file, or nothing.</summary>
-    internal static Avalonia.Controls.Control? IconView(string value, double size)
+    internal static Avalonia.Controls.Control? IconView(string value, double size, IBrush? color = null)
     {
         if (IconLibrary.Find(value) is { } entry)
         {
             var path = new Avalonia.Controls.Shapes.Path { Data = Geometry.Parse(entry.PathData), Width = 24, Height = 24 };
             if (entry.IsBrand && IconLibrary.KeyColor(entry.Name) is { } brand)
             {
-                path.Fill = new SolidColorBrush(Color.FromArgb(brand.Alpha, brand.Red, brand.Green, brand.Blue));
+                path.Fill = color ?? new SolidColorBrush(Color.FromArgb(brand.Alpha, brand.Red, brand.Green, brand.Blue));
             }
             else
             {
-                path.Stroke = Ui.Text;
+                path.Stroke = color ?? Ui.Text;
                 path.StrokeThickness = 2;
                 path.StrokeLineCap = PenLineCap.Round;
                 path.StrokeJoin = PenLineJoin.Round;

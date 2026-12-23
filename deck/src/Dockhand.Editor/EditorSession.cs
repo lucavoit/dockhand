@@ -26,6 +26,7 @@ public sealed partial class EditorSession : IDisposable
         Paths = paths;
         Document = new ProfileDocument(paths.ProfilePath);
         Catalog = catalog ?? new ActionCatalogView();
+        Catalog.UseProfile(() => Document.Profile);
         Page = Document.Profile.FirstPage;
     }
 
@@ -535,6 +536,12 @@ public sealed partial class EditorSession : IDisposable
     public void SetPageApps(IEnumerable<string> apps)
     {
         Document.SetPageApps(Page, apps);
+        Changed?.Invoke();
+    }
+
+    public void SetPageLook(string page, string? icon, string? color)
+    {
+        Document.SetPageLook(page, icon, color);
         Changed?.Invoke();
     }
 

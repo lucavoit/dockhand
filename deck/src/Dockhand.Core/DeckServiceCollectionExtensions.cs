@@ -42,6 +42,7 @@ public static class DeckServiceCollectionExtensions
         services.TryAddSingleton<PopupMenus>();
         services.TryAddSingleton<DeckRuntime>();
         services.TryAddSingleton<IDeckController>(sp => sp.GetRequiredService<DeckRuntime>());
+        services.TryAddSingleton<IDeckPages>(sp => sp.GetRequiredService<DeckRuntime>());
 
         services.AddHostedService(sp => sp.GetRequiredService<DeviceWatcher>());
         services.AddHostedService(sp => sp.GetRequiredService<DeckRuntime>());
