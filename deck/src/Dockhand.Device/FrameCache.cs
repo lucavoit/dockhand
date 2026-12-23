@@ -74,8 +74,17 @@ public sealed class FrameCache(string root)
 
     private static void WriteAtomic(string path, byte[] bytes)
     {
-        var tmp = path + ".tmp";
+        // a unique name per write: two renders of one key can overlap, and a shared .tmp is denied on Windows
+        var tmp = $"{path}.{Environment.CurrentManagedThreadId}.{Guid.NewGuid():N}.tmp";
         File.WriteAllBytes(tmp, bytes);
-        File.Move(tmp, path, overwrite: true);
+        try
+        {
+            File.Move(tmp, path, overwrite: true);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // another render replaced the file at the same moment; the newer frame wins
+            File.Delete(tmp);
+        }
     }
 }
