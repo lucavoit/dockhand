@@ -45,6 +45,33 @@ Ready-made ones switch Toggl projects and skip songs; you can build your own for
 
 ![Project lists, a dial, and a now-playing menu](deck/docs/images/knob-popups.png)
 
+### Keys that react
+Keys change with what happens: muted turns a red frame on, a running timer closes a line around
+its key, a hot CPU shifts colour, a finished countdown flashes. Two looks can take turns by time of
+day or with Windows' light and dark mode, and the music keys can borrow their colours from the
+album cover. Each of these can be turned off, and with all of them off keys draw as before.
+
+![The same keys in four looks: plain, day, night and album colours](deck/docs/images/visuals.png)
+
+### Double press, long press
+Every key, button and knob can do one thing on a press, another on a double press and a third on
+a hold. Keys that have more than one are marked, so you can see it on the deck.
+
+### Screenshots and recordings
+Snip, window or screen shots from a key, and GIF or MP4 recording through
+[ShareNot](https://github.com/Cosebdd/ShareNot): press once to start, the key turns red and counts,
+press again to stop. A key can show your latest capture and open a menu to edit, copy, pin or read
+the text in it.
+
+### Pages menu
+A knob or key opens a menu of your pages, each with its own icon and colour. Turn to choose, press
+to go there.
+
+### Light on the PC
+Measured on GitHub's Windows runner with a simulated deck: about 70 MB of memory, 0.1% processor
+while idle, about 30 ms from a press to the first reaction. CI runs the same load test on every
+change and fails when a limit is passed.
+
 ### Now playing
 Title, cover, progress ring, vinyl, ticker, bars and more, in three key styles (modern, glass,
 cartoon). Works with Spotify and other players that report to Windows.
@@ -84,7 +111,7 @@ port and is off by default. Exports and backups never contain scripts or secrets
 NuGet packages for known vulnerabilities.
 
 ### And more
-Hotkeys, text typing, launching apps and websites, PowerShell scripts, screenshots, mouse actions,
+Hotkeys, text typing, launching apps and websites, PowerShell scripts, mouse actions,
 mute toggles, multi-step actions, page switching that follows the active app, export/import and
 automatic backups, per-key press statistics, a tray icon with page switching, and an MSI installer.
 
