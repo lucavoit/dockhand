@@ -27,10 +27,10 @@ public sealed partial class EditorSession
     /// but opens a menu: those are two choices.
     /// </summary>
     public bool IsLinked(Control control) =>
-        !control.HasDisplay || SlotOf(control) is not { } slot || (slot.Display is null && (slot.Menu is null || slot.Action.Length == 0));
+        !HasScreen(control) || SlotOf(control) is not { } slot || (slot.Display is null && (slot.Menu is null || slot.Action.Length == 0));
 
     /// <summary>What a click on a tile changes on the selected control.</summary>
-    public KeyPart ActivePart => !Selected.HasDisplay ? KeyPart.Press : IsLinked(Selected) ? KeyPart.Both : _half;
+    public KeyPart ActivePart => !HasScreen(Selected) ? KeyPart.Press : IsLinked(Selected) ? KeyPart.Both : _half;
 
     /// <summary>Picks which half the tiles change. Only matters while they are apart.</summary>
     public void SelectHalf(KeyPart half)
@@ -46,8 +46,8 @@ public sealed partial class EditorSession
     {
         null => "Not available",
         { Placement: ActionPlacement.Knob } when target.Type != ControlType.Knob => "Needs a knob",
-        { Placement: ActionPlacement.Screen } when !target.HasDisplay => "Needs a screen",
-        _ when part == KeyPart.Picture && !target.HasDisplay => "Needs a screen",
+        { Placement: ActionPlacement.Screen } when !HasScreen(target) => "Needs a screen",
+        _ when part == KeyPart.Picture && !HasScreen(target) => "Needs a screen",
         _ => null,
     };
 
@@ -60,7 +60,7 @@ public sealed partial class EditorSession
         if (WhyNot(actionId, control, part) is not null)
             return false;
         Used(actionId);
-        if (!control.HasDisplay)
+        if (!HasScreen(control))
             part = KeyPart.Both;
         var slot = SlotOf(control) is { } old ? Clone(old) : new Slot();
         if (part == KeyPart.Picture)
@@ -87,7 +87,7 @@ public sealed partial class EditorSession
     /// <summary>Ties what a key shows to what it does, or takes the two apart. Neither changes the press.</summary>
     public void SetLinked(Control control, bool linked)
     {
-        if (!control.HasDisplay || SlotOf(control) is not { } old || IsLinked(control) == linked)
+        if (!HasScreen(control) || SlotOf(control) is not { } old || IsLinked(control) == linked)
             return;
         var slot = Clone(old);
         if (linked)
@@ -133,7 +133,7 @@ public sealed partial class EditorSession
         if (SlotOf(control) is not { } old)
             return;
         var slot = Clone(old);
-        if (control.HasDisplay && !IsLinked(control))
+        if (HasScreen(control) && !IsLinked(control))
             KeepPicture(slot);
         (slot.Action, slot.Settings, slot.Menu) = ("", null, null);
         Put(control, slot);

@@ -237,7 +237,7 @@ internal sealed class Shelf : UserControl
         var fits = menus || filling is not null || _session.EditingMenu is not null || _session.EditingDeckStyle ? "" : $"{control.Type}|{part}";
         if (fits != _fits)
             (_fits, _all) = (fits, false);
-        bool Fits(DeckActionRegistration a) => fits.Length == 0 || (_session.WhyNot(a.Id, control, part) is null && (part != KeyPart.Press || !control.HasDisplay || a.CanPress));
+        bool Fits(DeckActionRegistration a) => fits.Length == 0 || (_session.WhyNot(a.Id, control, part) is null && (part != KeyPart.Press || !_session.HasScreen(control) || a.CanPress));
         var key = string.Join('\n',
         [
             $"{menus}|{filling}|{_group}|{search}|{style}|{_session.Live}|{fits}|{_all}|{(menus ? "" : string.Join(',', _session.Recent))}",
@@ -444,7 +444,7 @@ internal sealed class Shelf : UserControl
         var control = _session.Selected;
         var (part, apart) = (_session.ActivePart, slot is not null && !_session.IsLinked(control));
         var shown = apart && part == KeyPart.Picture ? _session.Catalog.Registry.DisplayOf(slot!)?.Action ?? slot!.Action : null;
-        var pressed = slot?.Menu is not null && control.HasDisplay ? null : slot?.Action;
+        var pressed = slot?.Menu is not null && _session.HasScreen(control) ? null : slot?.Action;
         foreach (var tile in Tiles)
         {
             var item = (DragItem)tile.Tag!;

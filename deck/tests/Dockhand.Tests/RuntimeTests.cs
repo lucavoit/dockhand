@@ -239,6 +239,31 @@ public sealed class RuntimeTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_pad_key_runs_its_own_action_without_touching_the_deck()
+    {
+        Directory.CreateDirectory(_root);
+        File.WriteAllText(Path.Combine(_root, "profile.json"), """
+            { "pages": { "main": { "keys": [ null ] } },
+              "pads": { "Keychron": { "keys": [ { "chord": "F13", "action": "test.counter" }, null, { "chord": "Ctrl+Alt+Shift+F2", "turnRight": "F14", "action": "test.counter" } ] } } }
+            """);
+        var host = await StartAsync();
+        var runtime = host.Services.GetRequiredService<DeckRuntime>();
+        host.Services.GetRequiredService<GateService>().Open();
+        var profile = host.Services.GetRequiredService<ProfileStore>().Current;
+        var inputs = profile.AllInputs().ToList();
+        Assert.Equal(["F13", "Ctrl+Alt+Shift+F2", "F14"], inputs.Select(i => i.Chord));
+        Assert.All(inputs, i => Assert.True(i.IsValid, i.Chord));
+        Assert.Equal([InputBinding.PadBase, InputBinding.PadBase + 2, InputBinding.PadBase + 2], inputs.Select(i => i.Index));
+
+        await Wait.Until(() => runtime.Describe().Contains("test.counter") && !runtime.Describe().Contains("waiting for services"), because: "pad keys exist");
+        var downs = CounterAction.Downs;
+        runtime.Trigger(inputs[0]);
+        await Wait.Until(() => CounterAction.Downs > downs, because: "the pad's shortcut runs the pad key's action");
+        await Task.Delay(200);
+        Assert.DoesNotContain(_device.Stream!.Frames(Model.PacketSize), f => f.Key >= 6); // nothing was drawn for the pad on the deck
+    }
+
+    [Fact]
     public async Task Style_changes_in_the_profile_redraw_keys()
     {
         var host = await StartAsync();

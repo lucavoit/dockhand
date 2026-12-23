@@ -192,6 +192,31 @@ public sealed class ProfileDocument
         return name;
     }
 
+    /// <summary>Adds the page of an extra pad: a grid of keys of its own, and perhaps knobs.</summary>
+    public string AddPad(int rows = 2, int columns = 3, int knobs = 0)
+    {
+        var name = UniqueName("pad");
+        Profile.Pages[name] = new Page { Pad = new PadShape { Rows = rows, Columns = columns, Knobs = knobs } };
+        Changed();
+        return name;
+    }
+
+    /// <summary>Resizes a pad. Keys that no longer fit are dropped; Undo brings them back.</summary>
+    public void SetPadShape(string page, int rows, int columns, int knobs)
+    {
+        var p = Profile.Pages.GetValueOrDefault(page);
+        if (p?.Pad is not { } shape)
+            return;
+        shape.Rows = Math.Clamp(rows, 1, PadShape.MaxSide);
+        shape.Columns = Math.Clamp(columns, 1, PadShape.MaxSide);
+        shape.Knobs = Math.Clamp(knobs, 0, PadShape.MaxKnobs);
+        if (p.Keys.Count > shape.KeyCount)
+            p.Keys.RemoveRange(shape.KeyCount, p.Keys.Count - shape.KeyCount);
+        if (p.Knobs.Count > shape.Knobs)
+            p.Knobs.RemoveRange(shape.Knobs, p.Knobs.Count - shape.Knobs);
+        Changed("padshape " + page, page);
+    }
+
     /// <summary>Renames a page and updates "go to page" keys that point at it.</summary>
     public void RenamePage(string from, string to)
     {

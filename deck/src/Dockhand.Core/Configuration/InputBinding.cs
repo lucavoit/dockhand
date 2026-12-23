@@ -27,6 +27,11 @@ public sealed class InputBinding
     [Description("What it does: press, turnLeft or turnRight.")]
     public string Kind { get; set; } = "press";
 
+    /// <summary>Pad keys count from here, so they never clash with the deck's own keys: pad number x 100 + key.</summary>
+    public const int PadBase = 1000;
+
+    public static int PadControl(int pad, int key) => PadBase + pad * 100 + key;
+
     public const string Press = "press", TurnLeft = "turnLeft", TurnRight = "turnRight";
 
     /// <summary>The deck control this acts as, or null if the entry is not valid.</summary>
@@ -50,7 +55,7 @@ public sealed class InputBinding
 
     [JsonIgnore]
     public bool IsValid => Target is not null && !string.IsNullOrWhiteSpace(Chord)
-        && Kind is Press or TurnLeft or TurnRight && (Delta is null || Target?.Type == ControlType.Knob);
+        && Kind is Press or TurnLeft or TurnRight && (Delta is null || Target?.Type == ControlType.Knob || Index >= PadBase);
 
     /// <summary>The events that make the deck act as if the control had been used.</summary>
     public IEnumerable<InputEvent> Events()

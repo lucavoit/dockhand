@@ -26,7 +26,7 @@ public sealed partial class EditorSession
         EditingDeckStyle = false;
         _tryKeys = false;
         EditingMenu = null;
-        if (!Selected.HasDisplay)
+        if (!HasScreen(Selected))
             Selected = Control.Key(0);
         Changed?.Invoke();
     }
@@ -51,12 +51,12 @@ public sealed partial class EditorSession
     /// <summary>True if something is on this control: an action or menu, or a tile of the screensaver.</summary>
     public bool IsUsed(Control control) => OnSaver ? TileOf(control) is not null : SlotOf(control) is not null;
 
-    public SaverTile? TileOf(Control control) => control.HasDisplay && control.Index < Keys ? Tiles()[control.Index] : null;
+    public SaverTile? TileOf(Control control) => HasScreen(control) && control.Index < Keys ? Tiles()[control.Index] : null;
 
     /// <summary>Puts one of <see cref="SaverTile.Kinds"/> on a key. One that is there already keeps its settings.</summary>
     public void SetTileKind(Control control, string kind)
     {
-        if (control.HasDisplay && TileOf(control)?.Show != kind)
+        if (HasScreen(control) && TileOf(control)?.Show != kind)
             SetTile(control, new SaverTile { Show = kind });
     }
 

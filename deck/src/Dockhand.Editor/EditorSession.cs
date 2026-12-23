@@ -112,7 +112,7 @@ public sealed partial class EditorSession : IDisposable
 
     public void Select(Control control)
     {
-        if (OnSaver && !control.HasDisplay)
+        if (OnSaver && !HasScreen(control))
             return;
         EditingDeckStyle = false;
         EditingMenu = null;
@@ -126,7 +126,9 @@ public sealed partial class EditorSession : IDisposable
             return;
         LeaveSaver();
         Page = page;
-        if (Live)
+        if (OnPad)
+            Selected = Selected.Type == ControlType.Knob && Selected.Index < PadShape!.Knobs ? Selected : Control.Key(0);
+        else if (Live)
             _ = _client.SendAsync(new DeckRequest("page", Name: page));
         Changed?.Invoke();
     }
@@ -137,10 +139,14 @@ public sealed partial class EditorSession : IDisposable
         // The menu a press opens doesn't belong to the action, so it survives a new one.
         // The picture the key shows is its own choice too, so it survives a new action.
         if (actionId is null)
-            Document.Set(Page, control, current is { Menu: not null } or { Display: not null }
-                ? new Slot { Menu = current.Menu, Title = current.Title, Style = current.Style, Display = current.Display } : null);
+            Document.Set(Page, control, current is { Menu: not null } or { Display: not null } or { Chord: not null } or { TurnLeft: not null } or { TurnRight: not null }
+                ? new Slot { Menu = current.Menu, Title = current.Title, Style = current.Style, Display = current.Display, Chord = current.Chord, TurnLeft = current.TurnLeft, TurnRight = current.TurnRight } : null);
         else if (current?.Action != actionId)
-            Document.Set(Page, control, new Slot { Action = actionId, Title = current?.Title, Menu = current?.Menu, Display = current?.Display });
+            Document.Set(Page, control, new Slot
+            {
+                Action = actionId, Title = current?.Title, Menu = current?.Menu, Display = current?.Display,
+                Chord = current?.Chord, TurnLeft = current?.TurnLeft, TurnRight = current?.TurnRight,
+            });
         Changed?.Invoke();
     }
 
@@ -217,7 +223,7 @@ public sealed partial class EditorSession : IDisposable
         Changed?.Invoke();
     }
 
-    public bool CanPaste(Control target) => OnSaver ? _copiedTile is not null && target.HasDisplay : Copied is { } slot && Fits(slot, target);
+    public bool CanPaste(Control target) => OnSaver ? _copiedTile is not null && HasScreen(target) : Copied is { } slot && Fits(slot, target);
 
     public bool Paste(Control target)
     {
@@ -228,7 +234,9 @@ public sealed partial class EditorSession : IDisposable
             SetTile(target, CloneOf(_copiedTile!));
             return true;
         }
-        Document.Set(Page, target, Clone(Copied!));
+        var pasted = Clone(Copied!);
+        (pasted.Chord, pasted.TurnLeft, pasted.TurnRight) = (SlotOf(target)?.Chord, SlotOf(target)?.TurnLeft, SlotOf(target)?.TurnRight); // a shortcut belongs to the pad's key, not to the action
+        Document.Set(Page, target, pasted);
         Revision++;
         Changed?.Invoke();
         return true;
@@ -236,7 +244,7 @@ public sealed partial class EditorSession : IDisposable
 
     /// <summary>True if dragging <paramref name="from"/> onto <paramref name="to"/> works: both actions must fit their new place.</summary>
     public bool CanMove(Control from, Control to) =>
-        OnSaver ? from != to && to.HasDisplay && TileOf(from) is not null
+        OnSaver ? from != to && HasScreen(to) && TileOf(from) is not null
         : from != to && SlotOf(from) is { } slot && Fits(slot, to) && (SlotOf(to) is not { } other || Fits(other, from));
 
     /// <summary>Moves a control's action to another control; if that one is taken, the two swap.</summary>

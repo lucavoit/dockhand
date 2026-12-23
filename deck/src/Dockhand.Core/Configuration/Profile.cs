@@ -38,6 +38,40 @@ public sealed class Profile
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<InputBinding>? Inputs { get; set; }
 
+    /// <summary>Only read: the pads of PR 32's profiles. <see cref="ProfileJson.Parse"/> turns them into pad pages.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, LegacyPad>? Pads { get; set; }
+
+    /// <summary>The pad pages, by name. A pad is a page with a <see cref="Page.Pad"/> shape; the deck never shows it.</summary>
+    public IEnumerable<KeyValuePair<string, Page>> PadPages() =>
+        Pages.Where(p => p.Value.Pad is not null).OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The slots of every pad with the control number each one stands for (see <see cref="InputBinding.PadControl"/>).</summary>
+    public IEnumerable<(int Index, Slot Slot)> PadSlots()
+    {
+        var pad = 0;
+        foreach (var (_, page) in PadPages())
+        {
+            for (var k = 0; k < page.Keys.Count; k++)
+                if (page.Keys[k] is { } key)
+                    yield return (InputBinding.PadControl(pad, k), key);
+            for (var k = 0; k < page.Knobs.Count; k++)
+                if (page.Knobs[k] is { } knob)
+                    yield return (InputBinding.PadControl(pad, PadShape.KnobOffset + k), knob);
+            pad++;
+        }
+    }
+
+    /// <summary>Every shortcut an extra input sends: the ones mapped to deck controls and the keys of the pads.</summary>
+    public IEnumerable<InputBinding> AllInputs()
+    {
+        foreach (var input in Inputs ?? [])
+            yield return input;
+        foreach (var (index, slot) in PadSlots())
+            foreach (var input in slot.Inputs(index))
+                yield return input;
+    }
+
     /// <summary>Automatic backups into a folder.</summary>
     public BackupSettings? Backup { get; set; }
 
@@ -89,7 +123,7 @@ public sealed class Profile
         return name;
     }
 
-    public string FirstPage => StartPage is { } p && Pages.ContainsKey(p) ? p : Pages.Keys.FirstOrDefault() ?? "main";
+    public string FirstPage => StartPage is { } p && Pages.TryGetValue(p, out var start) && start.Pad is null ? p : Pages.FirstOrDefault(x => x.Value.Pad is null).Key ?? "main";
 }
 
 public sealed class Page
@@ -100,6 +134,10 @@ public sealed class Page
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? Apps { get; set; }
+
+    /// <summary>Set for a pad's page: its shape. The deck never shows such a page; the pad's shortcuts press its keys.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PadShape? Pad { get; set; }
 
     /// <summary>The six display keys, left to right, top to bottom. null = empty.</summary>
     public List<Slot?> Keys { get; set; } = [];
@@ -173,12 +211,58 @@ public sealed class Slot
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DeckMenu? Popup { get; set; }
 
+    /// <summary>
+    /// On a pad's page: the shortcut the pad sends when this key is pressed, e.g. <c>Ctrl+Alt+Shift+F12</c> or <c>F13</c>.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Chord { get; set; }
+
+    /// <summary>On a pad's page, for a knob: the shortcuts for turning it left and right (each turns the action one step).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TurnLeft { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TurnRight { get; set; }
+
+    /// <summary>The shortcuts this slot answers to, as stand-ins for the control numbered <paramref name="index"/>.</summary>
+    internal IEnumerable<InputBinding> Inputs(int index)
+    {
+        foreach (var (chord, kind) in new[] { (Chord, InputBinding.Press), (TurnLeft, InputBinding.TurnLeft), (TurnRight, InputBinding.TurnRight) })
+            if (!string.IsNullOrWhiteSpace(chord))
+                yield return new InputBinding { Chord = chord, Control = "key", Index = index, Kind = kind };
+    }
+
     /// <summary>Identity used to decide whether a key's action must be re-created after an edit.</summary>
     internal string Fingerprint => Action + "\u0001" + Title + "\u0001" + (Settings?.GetRawText() ?? "") + "\u0001" + StyleKey(Style)
         + "\u0001" + Menu + "\u0001" + Display?.Fingerprint + "\u0001" + Indicator;
 
     internal static string StyleKey(KeyStyle? style) =>
         style is null || style.IsEmpty ? "" : $"{style.Preset}|{style.Font}|{style.TextColor}|{style.TextSize}|{style.IconSize}|{style.Background}";
+}
+
+/// <summary>
+/// How a pad is laid out: its page has <c>Rows</c> x <c>Columns</c> keys and some knobs, instead of the
+/// deck's six keys, three buttons and three knobs.
+/// </summary>
+public sealed class PadShape
+{
+    public const int MaxSide = 8, MaxKnobs = 8;
+
+    public int Rows { get; set; } = 2;
+    public int Columns { get; set; } = 3;
+    public int Knobs { get; set; }
+
+    [JsonIgnore]
+    public int KeyCount => Math.Clamp(Rows, 1, MaxSide) * Math.Clamp(Columns, 1, MaxSide);
+
+    /// <summary>The control number of the pad's <paramref name="key"/>, as the runtime knows it. Knobs come after the keys.</summary>
+    internal const int KnobOffset = 80;
+}
+
+/// <summary>What version 0.5's first pads were stored as; read and turned into pages by <see cref="ProfileJson.Parse"/>.</summary>
+public sealed class LegacyPad
+{
+    public List<Slot?> Keys { get; set; } = [];
 }
 
 /// <summary>The action whose picture a key shows, with its settings. Same shape as the key's own action.</summary>
@@ -259,9 +343,27 @@ public static class ProfileJson
     /// Reads a profile. Older ones are brought up to date in memory; the file changes with the
     /// editor's next save.
     /// </summary>
+    /// <summary>The first version of pads kept them in their own block; a pad is a page now, so the editor can edit it like one.</summary>
+    private static void MigratePads(Profile profile)
+    {
+        foreach (var (name, old) in profile.Pads ?? [])
+        {
+            var count = old.Keys.Count;
+            var columns = count <= 3 ? Math.Max(count, 1) : count <= 6 ? 3 : 4;
+            var rows = Math.Max(1, (count + columns - 1) / columns);
+            var page = new Page { Pad = new PadShape { Rows = rows, Columns = columns }, Keys = [.. old.Keys] };
+            var at = name;
+            for (var i = 2; profile.Pages.ContainsKey(at); i++)
+                at = $"{name} {i}";
+            profile.Pages[at] = page;
+        }
+        profile.Pads = null;
+    }
+
     public static Profile Parse(string json)
     {
         var profile = JsonSerializer.Deserialize<Profile>(json, Options) ?? new Profile();
+        MigratePads(profile);
         foreach (var page in profile.Pages.Values)
         {
             for (var knob = 0; knob < page?.Knobs.Count; knob++)

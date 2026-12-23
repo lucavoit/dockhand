@@ -29,7 +29,7 @@ internal sealed partial class Inspector : FormPanel
         _draggable = draggable;
     }
 
-    private string SelectionKey => $"{_session.OnSaver}|{_session.OnSaver && _session.SaverShows}|{(_session.OnSaver ? _session.TileOf(_session.Selected)?.Show : null)}|{_session.EditingDeckStyle}|{_session.Page}|{_session.Selected}|{_session.SelectedSlot?.Action}|{_session.SelectedSlot?.Menu}|{_session.SelectedSlot?.Display?.Action}|{MenuKey}|{_session.Document.Pages.Count}|{_session.ActivePart}|{_session.Live}|{_session.Revision}|{_session.GroupsKey}|{_session.SelectedSlot?.Indicator}";
+    private string SelectionKey => $"{_session.OnSaver}|{_session.OnSaver && _session.SaverShows}|{(_session.OnSaver ? _session.TileOf(_session.Selected)?.Show : null)}|{_session.EditingDeckStyle}|{_session.Page}|{_session.PadShape?.Rows}x{_session.PadShape?.Columns}|{_session.Selected}|{_session.SelectedSlot?.Chord}|{_session.SelectedSlot?.TurnLeft}|{_session.SelectedSlot?.TurnRight}|{_session.SelectedSlot?.Action}|{_session.SelectedSlot?.Menu}|{_session.SelectedSlot?.Display?.Action}|{MenuKey}|{_session.Document.Pages.Count}|{_session.ActivePart}|{_session.Live}|{_session.Revision}|{_session.GroupsKey}|{_session.SelectedSlot?.Indicator}";
 
     public void RebuildIfSelectionChanged()
     {
@@ -81,6 +81,9 @@ internal sealed partial class Inspector : FormPanel
                 });
             }
 
+            if (_session.OnPad)
+                BuildPadShortcuts(control);
+
             if (whole is null)
             {
                 BuildGroup(control);
@@ -114,7 +117,7 @@ internal sealed partial class Inspector : FormPanel
                     var title = new TextBox { Text = whole.Title ?? "", PlaceholderText = slot is null ? whole.Menu : "Optional", Name = "SlotTitle" };
                     title.TextChanged += (_, _) => { if (!_building) _session.SetTitle(control, title.Text); };
                     card.Children.Add(Field("Name", title, slot is null ? "Without one, the key shows the name of its menu."
-                        : hasLabel ? "The key shows this when it has no label." : control.HasDisplay ? "Shown until the key has something to show." : "Only shown here, under the control."));
+                        : hasLabel ? "The key shows this when it has no label." : _session.HasScreen(control) ? "Shown until the key has something to show." : "Only shown here, under the control."));
                 }
                 AddFields(card, look);
             }
@@ -125,7 +128,7 @@ internal sealed partial class Inspector : FormPanel
                 AddFields(Folded("more", "More options"), fields.Where(f => f.Advanced));
 
             // Only keys have a screen.
-            if (control.Type == ControlType.Key)
+            if (control.Type == ControlType.Key && !_session.OnPad)
             {
                 var appearance = Folded("look", "Look of this key", "What you leave empty follows the look of all keys, which you set under Deck.");
                 var style = new SettingsEditor(_session.Catalog.StyleFields, EditorSession.StyleValues(whole.Style));

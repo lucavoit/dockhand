@@ -85,7 +85,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
 
     /// <summary>Press counts per key, for finding keys that are never used.</summary>
     public PressStats Stats { get; }
-    public IReadOnlyList<string> Pages => [.. _profile.Pages.Keys];
+    public IReadOnlyList<string> Pages => [.. _profile.Pages.Where(p => p.Value.Pad is null).Select(p => p.Key)];
     public int Brightness { get; private set; }
     public bool IsAsleep { get; private set; }
 
@@ -114,6 +114,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         foreach (var service in _supervisor.Services)
             service.StateChanged += OnServiceStateChanged;
 
+        SyncPads();
         if (_watcher.Current is { } session)
             OnConnected(session);
         else
@@ -266,6 +267,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         }
         if (profile.Brightness != Brightness)
             SetBrightness(profile.Brightness);
+        SyncPads();
         var page = profile.Pages.ContainsKey(CurrentPage) ? CurrentPage : profile.FirstPage;
         ShowPage(page, pushCached: false, onlyChanged: page == CurrentPage);
         if (styleChanged)
@@ -277,7 +279,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
 
     public void GoToPage(string page)
     {
-        if (!_profile.Pages.ContainsKey(page))
+        if (_profile.Pages.GetValueOrDefault(page) is not { Pad: null })
         {
             _log.LogWarning("No page named '{Page}'", page);
             return;
@@ -307,7 +309,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             if (app == _frontApp)
                 return;
             _frontApp = app;
-            var match = _profile.Pages.FirstOrDefault(p => p.Value.Apps?.Any(a => AppKey(a) == app) == true).Key;
+            var match = _profile.Pages.FirstOrDefault(p => p.Value.Pad is null && p.Value.Apps?.Any(a => AppKey(a) == app) == true).Key;
             var onAutoPage = _autoPage is not null && string.Equals(_page, _autoPage, StringComparison.OrdinalIgnoreCase);
             if (match is not null)
             {
@@ -429,6 +431,40 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             binding.Enqueue(binding.AppearAsync);
         }
         RenderEmptyKeys();
+    }
+
+    /// <summary>
+    /// The keys of extra pads. They exist whatever page shows: each has a control number from
+    /// <see cref="InputBinding.PadBase"/> up, so nothing draws them on the deck, and a shortcut sent by the
+    /// pad presses them (<see cref="Trigger"/>) like a key of the deck.
+    /// </summary>
+    private void SyncPads()
+    {
+        List<Binding> removed = [], added = [];
+        lock (_gate)
+        {
+            var wanted = _profile.PadSlots().Where(p => p.Slot.Action.Length > 0 || p.Slot.Menu is not null)
+                .ToDictionary(p => Control.Key(p.Index), p => p.Slot);
+            foreach (var control in _bindings.Keys.Where(c => c.Index >= InputBinding.PadBase).ToList())
+            {
+                if (wanted.TryGetValue(control, out var slot) && _bindings[control].Fingerprint == FingerprintOf(slot))
+                    continue;
+                removed.Add(_bindings[control]);
+                _bindings.Remove(control);
+            }
+            foreach (var (control, slot) in wanted)
+            {
+                if (_bindings.ContainsKey(control))
+                    continue;
+                var binding = CreateBinding(control, slot);
+                _bindings[control] = binding;
+                added.Add(binding);
+            }
+        }
+        foreach (var binding in removed)
+            _ = binding.DisappearAsync();
+        foreach (var binding in added)
+            binding.Enqueue(binding.AppearAsync);
     }
 
     private static IEnumerable<Control> ControlsOf(DeviceModel? model)

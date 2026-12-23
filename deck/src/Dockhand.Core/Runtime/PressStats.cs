@@ -99,7 +99,7 @@ public sealed class PressStats
     /// <summary>Keys that are set up in the profile but were never pressed since counting started.</summary>
     public static IEnumerable<(string Page, Control Control, string Action, string? Title)> Unused(Configuration.Profile profile, Data data)
     {
-        foreach (var (page, definition) in profile.Pages)
+        foreach (var (page, definition) in profile.Pages.Where(p => p.Value.Pad is null))
         {
             foreach (var (type, list) in new[] { (ControlType.Key, definition.Keys), (ControlType.Button, definition.Buttons), (ControlType.Knob, definition.Knobs) })
             {
