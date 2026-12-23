@@ -185,11 +185,13 @@ then turns and chooses, and does its normal job again once the menu is closed.
 - `knob` is the knob that turns: 0 left, 1 big (default), 2 right. `look` is `list` or `dial`.
 - `show` is `own` (default: your `entries`), `toggl` (projects), `media` (right for the next song,
   left for the previous one), `capture` (screenshot, GIF, MP4, window, screen, read text, your ShareNot workflows)
-  or `latestCapture` (edit, copy or pin the newest capture, read its text, show its folder). `items` limits the Toggl projects and sets their order:
-  `"items": [ { "id": "123", "name": "Website" } ]`; without it all are shown, the ones used today first.
+  or `latestCapture` (edit, copy or pin the newest capture, read its text, show its folder). `items` sorts, renames (`label`)
+  and hides (`hidden`) what these menus offer: `"items": [ { "id": "gif", "name": "GIF", "label": "Clip" }, { "id": "last", "name": "…", "hidden": true } ]`.
+  Entries that aren't listed follow at the end, so new workflows show up by themselves. Of Toggl's projects only the listed
+  ones are offered, unless `"others": true`; without `items` all are, the ones used today first. "Stop recording" always comes first.
 - While ShareNot records, a key that only opens a `capture` menu turns red and shows the time.
 - Every profile has the menus *Toggl*, *Songs*, *Capture* and *Latest capture*; if one is missing, it is added. They can be renamed and
-  changed, but not deleted. If there are several of a kind, this goes for the first one.
+  changed, entry by entry, but not deleted. If there are several of a kind, this goes for the first one.
 - An entry is an action with its settings, as on a key. If it fails, the screen says so.
 - A key with only a menu shows the menu's `icon`, `color` and name. A key with an action and a menu
   keeps showing its action, but a press opens the menu. Both get a small sign in the corner.
@@ -403,6 +405,7 @@ Decisions that shape the code, and why. New ones get added here.
 | **Screensaver drawn by the runtime** (`screen` in profile.json) | One picture or GIF spread across all keys like a wallpaper, with an optional clock; while it shows, keys don't upload and the next press only ends it. Sleep after idle still turns the screen off later. It also shows while Windows is locked (`screensaverWhenLocked`, on by default): the deck then ignores presses, and unlocking brings the keys back at once. Windows reports both to the tray's window, so nothing polls. | A screensaver action per key. |
 | **Screenshots via Windows' own shortcuts** | Snipping Tool (Win+Shift+S) and Win+PrintScreen already save and copy; no capture code or extra install. | Own GDI capture. |
 | **ShareNot is run by its command line and watched from outside** (`ShareNotClient`) | [ShareNot](https://github.com/Cosebdd/ShareNot) records GIF and MP4, reads text and edits, and takes commands from a second start of its .exe. It reports nothing back, so a recording is told by the ffmpeg it runs (checked twice a second, only while such a key is visible) and captures by the folder it saves to. Catches: a paused recording looks stopped, and a ShareNot window that is open comes to the front with every command, so keep it in the tray. | Sending ShareNot's hotkeys (breaks when they change), reading its memory, or capturing and encoding here. |
+| **Ready-made menus store only differences** (`items` on a menu) | Order, own names and hidden entries are kept by id, and what isn't listed is added at the end. So a later version's new entries appear in menus you have changed. | Turning a ready-made menu into a copy of its entries, which would never get new ones. |
 | **Captures are never cached** | The key with the latest capture shows what was on your screen, so its picture stays in memory only. | The frame cache on disk. |
 | **Toggl synced every 5 minutes, ticking locally** | The free plan allows about 30 requests an hour. One request (today's entries) gives the running timer, its start and today's total; the seconds are counted on the PC. Timers started in the Toggl app or website show up within `syncMinutes` (default 5, a setting on the timer key); presses update at once. | Polling every few seconds like the desktop app. |
 | **PC stats from Windows' own counters** (`SystemStats`) | CPU from kernel times, RAM from memory status, GPU and temperature from performance counters, network from adapter byte counts: no driver, no admin rights, no package such as LibreHardwareMonitor. The catch: temperature is the ACPI thermal zone (a board sensor), not the exact CPU core. | LibreHardwareMonitor (needs admin and a kernel driver). |

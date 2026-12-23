@@ -314,9 +314,17 @@ public sealed record DeckMenu
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Source { get; init; }
 
-    /// <summary>For kinds with choices from an account: what to offer, in this order; empty = everything.</summary>
+    /// <summary>
+    /// For ready-made kinds: their entries in the order wanted, with own names and hidden ones. Of
+    /// Toggl's projects only these are offered, unless <see cref="Others"/> is set; the other kinds
+    /// always add what isn't listed at the end. Empty = everything.
+    /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<MenuPick>? Items { get; init; }
+
+    /// <summary>For Toggl: offer the projects that aren't in <see cref="Items"/> too, after them.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Others { get; init; }
 
     /// <summary>For "own": what can be chosen. Each entry is an action with its settings, as on a key.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -326,8 +334,31 @@ public sealed record DeckMenu
     public static string KeyOf(DeckMenu? menu) => menu is null ? "" : JsonSerializer.Serialize(menu, ProfileJson.Options);
 }
 
-/// <summary>One picked choice, e.g. a Toggl project. Name and colour are kept so it shows before the account has answered.</summary>
-public sealed record MenuPick(string Id, string Name, string? Color = null);
+/// <summary>One entry of a ready-made menu, e.g. a Toggl project. Name and colour are kept so it shows before the account has answered.</summary>
+public sealed record MenuPick(string Id, string Name, string? Color = null)
+{
+    /// <summary>Your own name for it; empty = <see cref="Name"/>, or what the account calls it now.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Label { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Hidden { get; init; }
+
+    /// <summary>
+    /// Puts a menu's entries in the order of the picks, without the hidden ones and with their own
+    /// names. Entries that aren't picked follow, so new ones are never missed.
+    /// </summary>
+    public static IEnumerable<(T Entry, string? Label)> Arrange<T>(IReadOnlyList<MenuPick> picks, IReadOnlyList<T> entries, Func<T, string> id)
+    {
+        foreach (var pick in picks.DistinctBy(p => p.Id))
+        {
+            foreach (var entry in entries.Where(e => !pick.Hidden && id(e) == pick.Id).Take(1))
+                yield return (entry, string.IsNullOrWhiteSpace(pick.Label) ? null : pick.Label);
+        }
+        foreach (var entry in entries.Where(e => picks.All(p => p.Id != id(e))))
+            yield return (entry, null);
+    }
+}
 
 public static class ProfileJson
 {

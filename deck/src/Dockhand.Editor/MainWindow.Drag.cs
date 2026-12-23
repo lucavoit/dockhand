@@ -75,7 +75,7 @@ public sealed partial class MainWindow
         (_itemTarget, _itemEntry) = (null, -1);
         _dragLayer.Children.Clear();
 
-        if (_session.FillingMenu is not null && item.Kind is DragKind.Action or DragKind.Entry
+        if ((item.Kind == DragKind.Entry || (_session.FillingMenu is not null && item.Kind == DragKind.Action))
             && _inspector.EntrySlotAt(at, this) is { } place)
         {
             _itemEntry = place.Index;
@@ -179,7 +179,7 @@ public sealed partial class MainWindow
 
     private void Drop(DragItem item, (DeckControl Control, KeyPart Part)? target, int entry)
     {
-        if (entry >= 0 && _session.FillingMenu is { } menu)
+        if (entry >= 0 && (item.Kind == DragKind.Entry || _session.FillingMenu is not null))
         {
             if (item.Kind == DragKind.Entry)
                 _inspector.MoveEntry(item.Index, entry);
@@ -255,7 +255,7 @@ public sealed partial class MainWindow
     /// <summary>Scrolls a long menu while a tile is held near its top or bottom edge.</summary>
     private void ScrollAtEdge()
     {
-        if (_item is null || !_itemMoved || _session.FillingMenu is null || AreaOf(_inspector) is not { } area || _itemAt.X < area.X)
+        if (_item is null || !_itemMoved || (_session.FillingMenu is null && _item.Kind != DragKind.Entry) || AreaOf(_inspector) is not { } area || _itemAt.X < area.X)
             return;
         const double edge = 44;
         var by = _itemAt.Y < area.Y + edge ? -12 : _itemAt.Y > area.Bottom - edge && _itemAt.Y < area.Bottom + edge ? 12 : 0;

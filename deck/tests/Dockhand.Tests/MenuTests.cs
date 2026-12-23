@@ -441,7 +441,7 @@ public sealed class MenuTests : IDisposable
     {
         MenuPick[] picked = [new("5", "Old name"), new("404", "Deleted"), new("1", "Web Shop"), new("5", "Twice")];
         var (toggl, _) = Toggl(6);
-        var menu = new TogglMenu(toggl) { Only = picked };
+        var menu = new TogglMenu(toggl) { Picks = picked };
         Assert.Equal("Meetings", menu.Selected); // Toggl's current name
         menu.Turn(1);
         Assert.Equal("Web Shop", menu.Selected);
@@ -451,12 +451,21 @@ public sealed class MenuTests : IDisposable
         // Before Toggl has answered, the saved names work, and starting looks up the workspace.
         var (early, fake) = Toggl(0);
         fake.Answer = r => r.EndsWith("/me") ? """{"default_workspace_id":9}""" : "null";
-        menu = new TogglMenu(early) { Only = picked };
+        menu = new TogglMenu(early) { Picks = picked };
         Assert.Equal("Old name", menu.Selected);
         await menu.Choose(pressed: true)!();
         Assert.Contains(fake.Calls, c => c.StartsWith("POST") && c.Contains("\"project_id\":5") && c.Contains("\"workspace_id\":9"));
 
-        Assert.Null(new TogglMenu(toggl) { Only = [new("404", "Deleted")] }.Selected);
+        Assert.Null(new TogglMenu(toggl) { Picks = [new("404", "Deleted")] }.Selected);
+        var id = toggl.RecentProjects[1].Id.ToString();
+        var named = new TogglMenu(toggl) { Picks = [new(id, "x") { Label = "Mine" }, new(toggl.RecentProjects[0].Id.ToString(), "y") { Hidden = true }] };
+        Assert.Equal("Mine", named.Selected);
+        named.Turn(1);
+        Assert.Equal("Mine", named.Selected); // the hidden one isn't there
+        named = new TogglMenu(toggl) { Others = true, Picks = [new(id, "x") { Label = "Mine" }] };
+        Assert.Equal("Mine", named.Selected);
+        named.Turn(1);
+        Assert.Equal(toggl.RecentProjects[0].Name, named.Selected);
     }
 
     [Theory]
@@ -895,6 +904,60 @@ public sealed class MenuTests : IDisposable
     }, height: 1000);
 
     [Fact]
+    public Task Editor_arranges_a_ready_made_menu() => WithEditor("""{ "startPage": "main", "pages": { "main": { "keys": [ { "menu": "Capture" } ] } } }""",
+        async (window, session, settle) =>
+    {
+        string[] Seen() => [.. (session.MenuOf("Capture")!.Items ?? []).Select(i => (i.Hidden ? "-" : "") + (i.Label ?? i.Name))];
+        async Task Use(string button)
+        {
+            Click(Find<Button>(window, button));
+            await settle();
+        }
+        session.EditMenu("Capture");
+        await settle();
+        Assert.False(Find<Button>(window, "DeleteMenu").IsVisible);
+        Assert.False(Find<Button>(window, "ResetPicks").IsVisible);
+        Assert.False(session.Document.Dirty);
+        Assert.True(Find<StackPanel>(window, "MenuPicks").Children.Count >= 7);
+
+        Find<Button>(window, "Grip_1").RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Up });
+        await settle();
+        await Use("Hide_3");
+        await Use("Pick_1");
+        var label = Find<TextBox>(window, "PickLabel");
+        label.Text = "Snip";
+        await settle();
+        Assert.Same(label, Find<TextBox>(window, "PickLabel")); // typing doesn't rebuild it
+        Assert.Equal(["GIF", "Snip", "MP4", "-Window", "Whole screen"], Seen().Take(5));
+        Shot(window, "editor-menu-capture.png");
+        void Key(Avalonia.Input.Key key) => Find<TextBox>(window, "PickLabel").RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = key });
+        Key(Avalonia.Input.Key.Enter);
+        await settle();
+        Assert.DoesNotContain(window.GetLogicalDescendants().OfType<TextBox>(), b => b.Name == "PickLabel");
+        Assert.True(Find<Button>(window, "Pick_1").IsVisible);
+
+        await Use("Pick_1"); // Esc brings back what it was called before
+        Find<TextBox>(window, "PickLabel").Text = "Other";
+        await settle();
+        Assert.Equal("Other", Seen()[1]);
+        Key(Avalonia.Input.Key.Escape);
+        await settle();
+        Assert.Equal("Snip", Seen()[1]);
+        await Use("Pick_1"); // empty is the original name
+        Find<TextBox>(window, "PickLabel").Text = "";
+        await settle();
+        Find<TextBox>(window, "MenuName").Focus();
+        await settle();
+        Assert.Equal(["GIF", "Screenshot", "MP4", "-Window"], Seen().Take(4));
+        await Use("ResetPicks");
+        Assert.Null(session.MenuOf("Capture")!.Items);
+
+        session.EditMenu("Songs");
+        await settle();
+        Assert.DoesNotContain(window.GetLogicalDescendants().OfType<StackPanel>(), p => p.Name == "MenuPicks");
+    }, height: 1000);
+
+    [Fact]
     public Task Editor_picks_and_orders_projects()
     {
         var fake = new FakeToggl
@@ -914,9 +977,14 @@ public sealed class MenuTests : IDisposable
                 add.SelectedItem = ((IEnumerable<SettingOption>)add.ItemsSource!).Single(o => o.Name == name);
                 await settle();
             }
-            async Task Use(int row, int button)
+            async Task Use(string button)
             {
-                Tool(window, "MenuPicks", row, button);
+                Click(Find<Button>(window, button));
+                await settle();
+            }
+            async Task Up(int row)
+            {
+                Find<Button>(window, $"Grip_{row}").RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Up });
                 await settle();
             }
             session.EditMenu("Toggl");
@@ -928,9 +996,9 @@ public sealed class MenuTests : IDisposable
             await Add("Web Shop");
             await Add("Meetings");
             Assert.Equal(["Infrastructure", "Web Shop", "Meetings"], Picked());
-            await Use(2, 0);
+            await Up(2);
             Assert.Equal(["Infrastructure", "Meetings", "Web Shop"], Picked());
-            await Use(0, 1);
+            await Up(1);
             Assert.Equal(["Meetings", "Infrastructure", "Web Shop"], Picked());
             Shot(window, "editor-menu-toggl.png");
 
@@ -938,14 +1006,23 @@ public sealed class MenuTests : IDisposable
             Find<ComboBox>(window, "MenuLook").SelectedIndex = 1;
             await settle();
             Assert.Equal(["Meetings", "Infrastructure", "Web Shop"], Picked());
-            await Use(0, 2);
-            await Use(0, 2);
-            await Use(0, 2);
+            await Use("Remove_0");
+            await Use("Remove_0");
+            await Use("Remove_0");
             Assert.Null(session.MenuOf("Toggl")!.Items); // empty = all
             session.Undo();
             await settle();
             Assert.Equal(["Web Shop"], Picked());
             Assert.Single(Find<StackPanel>(window, "MenuPicks").Children);
+
+            // A name of its own, hidden, and the other projects after it.
+            await Use("Pick_0");
+            Find<TextBox>(window, "PickLabel").Text = "Shop";
+            await settle();
+            await Use("Hide_0");
+            Find<ToggleSwitch>(window, "PickOthers").IsChecked = true;
+            await settle();
+            Assert.Equal(("Shop", true, true), (session.MenuOf("Toggl")!.Items![0].Label, session.MenuOf("Toggl")!.Items![0].Hidden, session.MenuOf("Toggl")!.Others));
             Assert.Single(fake.Calls);
         }, catalog);
     }
