@@ -253,6 +253,36 @@ Microsoft Teams) asked Simple Icons to remove theirs, so use your own PNG for th
 | `toggl.knob` | knob | Turn or press to open the project popup, turn to pick, press to start (or "Stop timer"). It uses the look and projects of the profile's first `toggl` menu, if there is one. Where no popup can be shown, turning picks on the Toggl timer key instead. |
 | `toggl.switch` | key | `projectId` (empty = stop key), `workspaceId`, `projectName`, `projectColor`, `description`, `label`, `icon`. In the editor, pick the project from a dropdown; it fills in the first four. |
 
+## Visuals
+
+![Live states in four looks: plain, the day colors "paper", the night colors "harbour", and the colors of an album cover](docs/images/visuals.png)
+
+All of this is set in the editor under **Deck**; the look of a single key's states is on the key, under *Display* > *Live states*.
+
+- **Live states.** Keys change with what happens. Muted is a still red frame, a running timer closes a line around its
+  key and turns amber near the end, PC load rises like water, and a Toggl timer you forgot has an amber frame. Only a
+  finished timer pulses. Each state of each key has its own color, look (`icon`, `frame`, `glow`, `fill`, and for
+  progress `edge`, `level`, `bar`) and pulse.
+- **Day and night.** Two looks that take turns, at set times or with Windows' light and dark mode. Each has its colors
+  (`paper`, `sky`, `citrus`, `ink`, `harbour`, `ember`), look and brightness.
+- **Album colors.** The music keys, or all keys, take their colors from the cover of the song: `icons` only, the whole
+  `key`, or the `cover` itself spread over the deck. Warnings and live states stay as they are.
+- **Animations.** A pressed key moves (`dip`, `ripple`, `bounce`, `invert`) and a page change does too (`split-flap`,
+  `slide`, `deal`, `fade`). *Check my deck's speed* measures how many pictures a second your deck takes; a slower deck
+  shows fewer steps in the same time.
+
+Live states and animations are on, day and night and album colors are off until you turn them on.
+
+```json
+"visuals": {
+  "liveStates": true,
+  "theme": { "switch": "time", "dayFrom": "07:00", "nightFrom": "19:00",
+             "day": { "palette": "paper", "brightness": 100 }, "night": { "palette": "harbour", "look": "glass", "brightness": 70 } },
+  "album": { "keys": "music", "strength": "key", "backWhenPaused": true },
+  "motion": { "press": "dip", "page": "split-flap", "speed": "normal" }
+},
+"pages": { "main": { "keys": [ { "action": "audio.mute", "live": { "muted": { "color": "#ff3355", "look": "fill", "pulse": true } } } ] } }
+```
 ## Double and long press
 
 ```jsonc
@@ -349,6 +379,23 @@ Dockhand ctl connect list                  # allowed apps, online or not
 Dockhand ctl connect revoke <app>          # take an app's permission away
 ```
 
+## Load test
+
+Dockhand runs all day, so it should cost next to nothing. `Dockhand loadtest` runs the real app for about
+a minute and a half on a deck that exists only in memory, and prints processor use, pictures and data sent, memory, and
+the time from a press to the first picture. It covers a resting deck, running timers and PC stats with and
+without visuals, quick presses and page changes, a new album cover every three seconds, six GIFs, and 300
+page changes in a row to find memory that is never given back. It leaves your deck, profile and running
+Dockhand alone, and also says what that one uses.
+
+CI runs it on Windows with the published app for every PR and fails when a limit is passed. The limits stand
+next to each scenario in `src/Dockhand.Host/LoadTest.cs`, well above what a run needs, because CI machines
+vary. How fast the real deck takes pictures is a different question: *Check my deck's speed* in the editor.
+
+```powershell
+Start-Process Dockhand -ArgumentList loadtest, report.md -Wait   # or: Dockhand loadtest --only=gifs
+```
+
 ## CLI
 
 ```
@@ -356,6 +403,7 @@ Dockhand [--no-tray]              run (what the logon task starts)
 Dockhand start                    run in the background and return
 Dockhand edit                     open the editor (same as left-clicking the tray icon)
 Dockhand detect | test            hardware check
+Dockhand loadtest [report.md]     what Dockhand costs this PC (see Load test)
 Dockhand ctl status               page, brightness, every key's action, every service's state
 Dockhand popup                    open or close the on-screen deck
 Dockhand profile export <file>    profile + its pictures -> one .dockhand file
@@ -482,6 +530,13 @@ Decisions that shape the code, and why. New ones get added here.
 | **Key groups are rectangles that only decide the picture** (`pages.*.groups`) | A group joins neighbouring display keys into one picture (clock, PC stats, now playing, text or an image) while every key keeps its own action, so a bigger display never costs a key. Rectangles only, because a picture needs straight edges to be cut cleanly. | Merging keys into one big key with one action. |
 | **Built-in group layouts keep every number and word inside one key** | Backgrounds and pictures run across the gaps between keys (the gap setting says how much of the picture the real gap hides), but text, numbers and icons never do. A test draws every layout on every shape and fails if anything reaches a key's edge. | Letting text run over several keys and trusting the margin. |
 | **An optional action indicator per key on a group's picture** | Off by default for a clean picture; icon, text or both, set for the group and overridable per key, so a key can still say what it does. | Always showing the action's own icon, which would cut up the picture. |
+| **An action names its states, the drawing code gives them a look** (`LiveStateAttribute`, `KeyCanvas.Live`) | A new action gets every look, the per-key colors and the editor's form from one line per state. With live states off, keys draw exactly as before. | Drawing each state by hand in each action. |
+| **Muted is a still red frame; only a finished timer pulses** | Movement means "do something now". A muted mic is often on purpose, so it should be easy to see but not nag. A fully red key is kept for things like a running recording. | Letting every warning pulse. |
+| **Day and night looks replace the deck's style, never a key's own** | The order is deck style, day or night look, the key's own style, so what is set by hand always wins. Text and icons move towards black or white where they couldn't be read; tests check that on every palette. | A second full set of styles per key. |
+| **Album colors tint backgrounds and icons only** | Three colors come from the cover (its largest field, a second one, its most vivid spot), toned down so text stays readable. States, red and amber keep theirs, so a red cover can't hide a muted mic. Tinted pictures aren't kept for the next start. | Recoloring everything. |
+| **Animations run by time, and wait for the deck** (`KeyAnimator`) | A picture is only sent when the deck has taken the last ones, at most 15 a second. A slow deck shows fewer steps, but a page change never takes longer and nothing piles up. Presses count for the new page from the start. | A fixed number of steps, which would lag behind on a slow deck. |
+| **The app file isn't compressed** | Compressed it is 85 MB on disk instead of 215, but unpacks itself into memory at every start. Measured on Windows: 180 MB while running instead of 70 MB. | A smaller `Dockhand.exe`. |
+| **The load test runs the real app on a deck in memory** (`Dockhand loadtest`) | The same measurement works in CI and on any PC, without a deck and without touching the one that is there. It counts processor time rather than elapsed time, so other work on the machine changes little. | Timing single functions, which says nothing about a program that mostly waits. |
 | **Double and long press are added per control, and only those controls wait** (`double`, `long`) | A press can't be told from the first half of a double press before the time is up, so waiting is the price of having one. Controls without extras never pay it, and *Run without waiting* turns it off where running both is fine. | Telling presses apart everywhere, which delays every key. |
 | **One state machine decides what a press was** (`PressSorter`) | It gets the time with every call and has no timers of its own, so every rule is tested without waiting, and actions don't look for double presses themselves (the timer used to). | A timer in each action. |
 | **A knob's release within 20 ms of its press is a bounce** (`KnobFilter`) | Otherwise a bouncing contact would end a long press as it starts. | Taking the first release. |

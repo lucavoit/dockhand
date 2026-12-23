@@ -249,9 +249,39 @@ public sealed class MediaSettings : LabelSettings
     public string Key { get; set; } = "playPause";
 }
 
-/// <summary>media.key: a media or volume key.</summary>
-public sealed class MediaKeyAction : LabelledAction<MediaSettings>
+/// <summary>media.key: a media or volume key. Play/pause shows whether something plays.</summary>
+[LiveState("playing", "Playing", "#34d399")]
+[LiveState("paused", "Paused", "#38bdf8")]
+public sealed class MediaKeyAction(Media.NowPlayingService media) : LabelledAction<MediaSettings>, IMusicKey
 {
+    private bool IsPlayPause => Settings.Key is not ("next" or "previous" or "stop" or "mute" or "volumeUp" or "volumeDown");
+
+    public override async Task OnAppearAsync()
+    {
+        await base.OnAppearAsync();
+        media.Changed += Redraw;
+        await media.EnsureStartedAsync();
+        Redraw();
+    }
+
+    public override Task OnDisappearAsync()
+    {
+        media.Changed -= Redraw;
+        return base.OnDisappearAsync();
+    }
+
+    public override void Render(KeyCanvas canvas)
+    {
+        var playing = media.Find(null)?.Playing;
+        if (!IsPlayPause || playing is not { } plays || !string.IsNullOrEmpty(Settings.Icon)
+            || !canvas.Live(plays ? "playing" : "paused", out var live, Settings.Color is { } c ? KeyCanvas.Color(c) : null))
+        {
+            base.Render(canvas);
+            return;
+        }
+        canvas.IconAndLabel((x, y, size) => canvas.Icon(plays ? "pause" : "play", x, y, size, live.Color), Settings.Label ?? Title ?? (plays ? "Pause" : "Play"), Theme.Text);
+    }
+
     protected override string DefaultLabel => Settings.Key switch
     {
         "next" => "Next",
@@ -363,6 +393,8 @@ public sealed class AudioMuteSettings : LabelSettings
 /// audio.mute: mutes or unmutes the default speakers or microphone, and shows the real state,
 /// also when something else (Teams, the keyboard) changed it.
 /// </summary>
+[LiveState("on", "On", "#34d399")]
+[LiveState("muted", "Muted", "#ef4444", LiveLook.Frame)]
 public sealed class AudioMuteAction : DeckAction<AudioMuteSettings>
 {
     private bool? _muted;
@@ -422,9 +454,16 @@ public sealed class AudioMuteAction : DeckAction<AudioMuteSettings>
         var mic = Device == AudioDevice.Microphone;
         var muted = _muted == true;
         var accent = Settings.Color is { } c ? KeyCanvas.Color(c) : muted ? Theme.Error : Theme.Ok;
-        canvas.Surface(accent, emphasis: muted ? 1 : 0);
-        if (muted)
-            canvas.AccentPill(accent);
+        if (canvas.Live(muted ? "muted" : "on", out var live, Settings.Color is null ? null : accent))
+        {
+            accent = live.Color;
+        }
+        else
+        {
+            canvas.Surface(accent, emphasis: muted ? 1 : 0);
+            if (muted)
+                canvas.AccentPill(accent);
+        }
         var icon = muted
             ? Settings.MutedIcon is { Length: > 0 } m ? m : mic ? "mic-off" : "volume-x"
             : Settings.OnIcon is { Length: > 0 } o ? o : mic ? "mic" : "volume-2";

@@ -89,6 +89,10 @@ public sealed class Profile
     /// <summary>Deck-wide key style (font, text colour and size, background); keys can override it.</summary>
     public KeyStyle? Style { get; set; }
 
+    /// <summary>Live states, day and night looks, album colours and animations.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public VisualSettings? Visuals { get; set; }
+
     public Dictionary<string, Page> Pages { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Menus by name. A slot opens one with its <see cref="Slot.Menu"/>.</summary>
@@ -193,6 +197,10 @@ public sealed class Slot
     /// <summary>This key's style; overrides the profile's.</summary>
     public KeyStyle? Style { get; set; }
 
+    /// <summary>How this key shows the states of its picture, by state ("muted"); what is missing looks as the action wants.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, LiveLook>? Live { get; set; }
+
     /// <summary>
     /// What the key shows, when that is not the action's own picture: another action's face, e.g. a
     /// connected app's live value. The press still does <see cref="Action"/> (or opens <see cref="Menu"/>).
@@ -265,7 +273,7 @@ public sealed class Slot
 
     /// <summary>Identity used to decide whether a key's action must be re-created after an edit.</summary>
     internal string Fingerprint => Action + "\u0001" + Title + "\u0001" + (Settings?.GetRawText() ?? "") + "\u0001" + StyleKey(Style)
-        + "\u0001" + Menu + "\u0001" + Display?.Fingerprint + "\u0001" + Indicator
+        + "\u0001" + Menu + "\u0001" + Display?.Fingerprint + "\u0001" + Indicator + "\u0001" + LiveLook.KeyOf(Live)
         + "\u0001" + Double?.Fingerprint + "\u0001" + Long?.Fingerprint + "\u0001" + PressAtOnce + "\u0001" + Marks;
 
     internal static string StyleKey(KeyStyle? style) =>

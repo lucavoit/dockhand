@@ -23,6 +23,7 @@ using SkiaSharp;
 // Dockhand stats                 key press counts and never-used keys
 // Dockhand detect                list connected decks and their USB ids (tell us your model)
 // Dockhand test                  light every key and print presses/knob turns (the hardware spike)
+// Dockhand loadtest [file] [--quick]   measure processor, memory and speed on a deck in memory
 // Dockhand ctl status|page …     talk to the running instance
 // Dockhand secret set <name>     store a token in Windows Credential Manager
 // Dockhand copilot-login         one-time GitHub sign-in for the Copilot quota
@@ -48,6 +49,7 @@ try
         "stats" => Stats(paths),
         "detect" => Detect(),
         "test" => await TestPatternAsync(),
+        "loadtest" => await LoadTest.RunAsync(options.Rest),
         "ctl" => await ControlPipe.SendAsync(string.Join(' ', options.Rest)),
         "secret" => Secret(options.Rest),
         "copilot-login" => await CopilotLoginAsync(paths, ownWindow: options.Rest.Contains("--window")),
@@ -365,6 +367,7 @@ static int Usage()
         Dockhand stats                    how often each key was pressed, and keys never used
         Dockhand detect                   list connected decks and their USB ids
         Dockhand test                     light every key and print input (hardware check)
+        Dockhand loadtest [report.md]     what Dockhand costs this PC, measured without touching the deck
         Dockhand ctl <command>            status | page <name> | next | prev | brightness <n> | sleep | wake | reload | quit
         Dockhand secret set|delete <name> store a token in Windows Credential Manager
         Dockhand copilot-login            one-time GitHub sign-in for the Copilot quota

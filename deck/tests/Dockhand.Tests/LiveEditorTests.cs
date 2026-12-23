@@ -157,6 +157,7 @@ public sealed class LiveEditorTests : IAsyncDisposable
         await questions.ReadLineAsync();
         Assert.False(poll.IsCompleted);
         session.Dispose();
+        changes = 0; // a quick answer may have come before the editor closed; only what follows counts
         await poll.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(0, changes);
     }

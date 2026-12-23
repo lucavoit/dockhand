@@ -32,6 +32,9 @@ public sealed class StatsSettings
 }
 
 /// <summary>info.stats: CPU, memory, GPU, temperature, disk or network, as a ring or a small graph. A press opens Task Manager.</summary>
+[LiveState("normal", "Normal", "#38bdf8", LiveLook.Level, Progress = true)]
+[LiveState("high", "Over 70 %", "#f59e0b", LiveLook.Level, Progress = true)]
+[LiveState("max", "Over 90 %", "#ef4444", LiveLook.Level, Progress = true)]
 public sealed class StatsAction : DeckAction<StatsSettings>
 {
     private const int HistoryLength = 30;
@@ -137,7 +140,13 @@ public sealed class StatsAction : DeckAction<StatsSettings>
             Sample(); // first draw, e.g. a preview in the editor
         var fraction = _value is { } v ? Math.Clamp(v / Scale, 0, 1) : 0;
         var accent = Accent(Metric is "download" or "upload" ? 0 : fraction);
-        canvas.Surface(accent);
+        // A graph shows the reading itself, so its state only colors it.
+        var state = Metric is "download" or "upload" || fraction < 0.7 ? "normal" : fraction < 0.9 ? "high" : "max";
+        var live = canvas.Live(state, out var shown, Settings.Color is null ? null : accent, Settings.Display == "graph" ? null : (float)fraction);
+        if (live)
+            accent = shown.Color;
+        else
+            canvas.Surface(accent);
         var text = _value is { } value ? Format(value) : "n/a";
         var big = text.Length > 5 ? 22 : 30;
 
@@ -148,6 +157,15 @@ public sealed class StatsAction : DeckAction<StatsSettings>
             DrawGraph(canvas, accent);
             if (_detail.Length > 0)
                 canvas.Text(_detail, KeyCanvas.Center, 130, 14, Theme.Dim, FontWeight.SemiBold);
+            return;
+        }
+
+        if (live && shown.ShowsProgress)
+        {
+            canvas.Text(text, KeyCanvas.Center, 82, text.Length > 5 ? 26 : 40, Theme.Text, FontWeight.Bold);
+            canvas.Text(Name, KeyCanvas.Center, 106, 17, Theme.Text, FontWeight.SemiBold);
+            if (_detail.Length > 0 && shown.Look != LiveLook.Edge)
+                canvas.Text(_detail, KeyCanvas.Center, 128, 15, Theme.Text, FontWeight.SemiBold);
             return;
         }
 

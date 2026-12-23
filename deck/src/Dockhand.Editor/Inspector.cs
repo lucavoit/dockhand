@@ -178,5 +178,6 @@ internal sealed partial class Inspector : FormPanel
         var style = new SettingsEditor(_session.Catalog.StyleFields, EditorSession.StyleValues(_session.Document.Profile.Style));
         foreach (var field in _session.Catalog.StyleFields)
             card.Children.Add(FieldEditor(style, field, v => _session.SetDeckStyle(v)));
+        BuildVisuals();
     }
 }
