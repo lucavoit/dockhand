@@ -120,7 +120,7 @@ public sealed class LiveEditorTests : IAsyncDisposable
         await HeadlessApp.Session.Dispatch(async () =>
         {
             using var session = new EditorSession(paths);
-            var window = new MainWindow(session) { Width = 1180, Height = 800 };
+            var window = new MainWindow(session) { Width = 1180, Height = 860 };
             window.Show();
 
             async Task Settle()
@@ -208,7 +208,7 @@ public sealed class LiveEditorTests : IAsyncDisposable
         await HeadlessApp.Session.Dispatch(async () =>
         {
             using var session = new EditorSession(paths);
-            var window = new MainWindow(session) { Width = 1180, Height = 800 };
+            var window = new MainWindow(session) { Width = 1180, Height = 860 };
             window.Show();
             await session.PollAsync();
             Dispatcher.UIThread.RunJobs();

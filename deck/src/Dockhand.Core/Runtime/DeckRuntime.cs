@@ -464,7 +464,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         try
         {
             action = type is null
-                ? new MissingAction($"Unknown action '{id}'")
+                ? new MissingAction($"Unknown action '{id}'", Connect.ConnectCatalog.Split(id) is not null)
                 : (DeckAction)ActivatorUtilities.CreateInstance(_provider, type);
             action.Title = title;
             action.BindSettings(settings);
@@ -1183,8 +1183,14 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     private sealed class DisplayOnlyAction : DeckAction;
 
     /// <summary>Stands in for an action id that is not registered or failed to construct.</summary>
-    private sealed class MissingAction(string message) : DeckAction
+    private sealed class MissingAction(string message, bool appRemoved = false) : DeckAction
     {
-        public override void RenderPlaceholder(KeyCanvas canvas) => ErrorFrame(canvas, message);
+        public override void RenderPlaceholder(KeyCanvas canvas)
+        {
+            if (appRemoved)
+                Connect.ConnectCatalog.DrawRemoved(canvas, Title);
+            else
+                ErrorFrame(canvas, message);
+        }
     }
 }
