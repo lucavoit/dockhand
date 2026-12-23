@@ -356,6 +356,13 @@ public sealed partial class EditorSession : IDisposable
         Changed?.Invoke();
     }
 
+    /// <summary>Sets the shortcuts of extra pads and knobs (an empty list removes the block).</summary>
+    public void SetInputs(IReadOnlyList<InputBinding> inputs)
+    {
+        Document.Edit(p => p.Inputs = inputs.Count == 0 ? null : [.. inputs]);
+        Changed?.Invoke();
+    }
+
     /// <summary>Sets one of the profile's settings blocks (popup, remote, backup) from editor values.</summary>
     public void SetSection<T>(JsonElement? values, Action<Profile, T?> assign, Func<T, bool> isDefault) where T : class, new()
     {

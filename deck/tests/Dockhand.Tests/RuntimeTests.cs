@@ -202,6 +202,20 @@ public sealed class RuntimeTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task An_extra_pad_input_presses_the_deck_key()
+    {
+        _device.Plugged = false;
+        var host = await StartAsync();
+        var runtime = host.Services.GetRequiredService<DeckRuntime>();
+        host.Services.GetRequiredService<GateService>().Open();
+        await Wait.Until(() => runtime.Snapshot().Frames?.GetValueOrDefault(0) is not null, because: "key 0 shows");
+
+        var downs = CounterAction.Downs;
+        runtime.Trigger(new InputBinding { Chord = "F13", Control = "key", Index = 0 });
+        await Wait.Until(() => CounterAction.Downs > downs, because: "the pad's shortcut presses the deck key");
+    }
+
+    [Fact]
     public async Task Style_changes_in_the_profile_redraw_keys()
     {
         var host = await StartAsync();

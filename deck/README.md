@@ -143,6 +143,12 @@ firewall, choose *Private networks*). `backup` copies every change to `folder` a
 file and keeps the newest `keep`; identical saves are skipped. `connect` (`enabled`, `port`, default
 `true` and 8766) is the local interface for other apps, see [Connecting other apps](#connecting-other-apps).
 
+`inputs` lets extra keyboards, macro pads and knobs act as deck controls: each entry is a `chord` the
+device sends (`Ctrl+Alt+Shift+F12`, or `F13` to `F24` on their own), the deck control it stands for
+(`control` key/button/knob, `index` from 0) and its `kind` (`press`, or `turnLeft`/`turnRight` for a
+knob). Settings > Other inputs edits them and has a *Learn* button that reads the shortcut from the pad.
+Whatever sits on that control on the current page runs, menus included.
+
 A key can show another action's picture than the one it does when pressed: `"display": { "action": "info.clock" }` next to its `action`. `"display": { "action": "" }` means the action's own picture even if an app gave it a default one.
 
 A page can belong to programs: `"code": { "apps": ["Code.exe", "devenv"], "keys": [ … ] }`. The deck
@@ -361,6 +367,7 @@ Decisions that shape the code, and why. New ones get added here.
 | **`profile.json` is the single source of truth** | Hand-editable, diffable, reloaded on save; the editor just writes the same file (atomic, with a one-time `.bak` of hand-written files). | A database or hidden settings store. |
 | **Secrets in Windows Credential Manager** | Tokens never end up in the profile or the repo. | Tokens in plugin settings. |
 | **Logo as SVG outlines, small variant for 16–24 px** | Text-free files render the same everywhere; the knob's inner ring disappears at tray size, so the small mark keeps only the D and a thick pointer. | One mark scaled down. |
+| **Extra pads and knobs send shortcuts that Dockhand registers with `RegisterHotKey`** (`InputBinding`, `TrayIcon.UpdateInputs`) | Windows removes a registered shortcut from the key stream, so it never types into another app, and no driver is needed. Raw Input can tell keyboards apart but cannot block one device's keys, and the hook trick that does is timing-based and sometimes leaks. A lone key is allowed only for F13 to F24, which no keyboard has. The shortcut triggers the deck control, so actions, menus and styles are shared with the real deck. | A kernel keyboard filter driver (exact, but kernel code); a low-level hook correlated with Raw Input (can leak keys). |
 | **On-screen deck is the editor app in a small window** (`Dockhand popup`) | It reuses the editor's deck view and the control pipe, so the background process still loads no UI framework. A global hotkey (`RegisterHotKey`) in the tray toggles it; a second launch closes the open one. | A Win32 window drawn by the background process. |
 | **Phone remote: a tiny HTTP server on a socket, one page, polling** | `HttpListener` needs an admin-made URL reservation to listen beyond localhost; a `TcpListener` with a 16 KB request limit doesn't. The page is one self-contained HTML file in the app (no CDN). It polls every 0.7 s and only gets key images that changed. | ASP.NET Core (adds ~20 MB), WebSockets, a phone app. |
 | **Remote is off by default, LAN-only, with a token** | Only private, link-local and loopback addresses get an answer. Every API call needs a random token that lives after the `#` in the link, so it never shows up in a request line or log. It can press keys, so it can do what your keys do: leave it off if you don't use it. The connection is plain HTTP, so use it only on Wi-Fi you trust; delete `%LOCALAPPDATA%\Dockhand\remote-token` to make old links stop working. Requests time out after 10 s and at most 32 run at once. | Open port, or a password form. |

@@ -17,7 +17,7 @@ using Dockhand.Core.Runtime;
 
 namespace Dockhand.Editor;
 
-internal enum SettingsTab { Screen, Popup, Remote, Apps, Backup, Usage }
+internal enum SettingsTab { Screen, Popup, Inputs, Remote, Apps, Backup, Usage }
 
 /// <summary>Everything that isn't about one key or how keys look. Changes apply right away, like in the editor.</summary>
 internal sealed class SettingsWindow : Window
@@ -40,7 +40,7 @@ internal sealed class SettingsWindow : Window
         var nav = new StackPanel { Spacing = 4, Margin = new Thickness(12, 18) };
         foreach (var (tab, name) in new[]
         {
-            (SettingsTab.Screen, "Screensaver and sleep"), (SettingsTab.Popup, "On-screen deck"), (SettingsTab.Remote, "Phone remote"),
+            (SettingsTab.Screen, "Screensaver and sleep"), (SettingsTab.Popup, "On-screen deck"), (SettingsTab.Inputs, "Other inputs"), (SettingsTab.Remote, "Phone remote"),
             (SettingsTab.Apps, "Connected apps"), (SettingsTab.Backup, "Backups"), (SettingsTab.Usage, "Usage"),
         })
         {
@@ -54,6 +54,12 @@ internal sealed class SettingsWindow : Window
         var side = new Border { Width = 216, Background = Ui.Surface, BorderBrush = Ui.LineSoft, BorderThickness = new Thickness(0, 0, 1, 0), Child = nav };
         DockPanel.SetDock(side, Dock.Left);
         Content = new DockPanel { Children = { side, _content } };
+        // Tunnelled, so a key that is being learned never also presses a button or closes the window.
+        AddHandler(Avalonia.Input.InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (_content.Capture(e.Key, e.KeyModifiers))
+                e.Handled = true;
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         KeyDown += (_, e) =>
         {
             if (e.Key == Avalonia.Input.Key.Escape)
@@ -79,11 +85,14 @@ internal sealed class SettingsPanel(EditorSession session) : FormPanel(session)
         try
         {
             _panel.Children.Clear();
+            if (tab != SettingsTab.Inputs)
+                _inputsLoaded = false;
             var profile = _session.Document.Profile;
             switch (tab)
             {
                 case SettingsTab.Screen: BuildScreen(); break;
                 case SettingsTab.Popup: BuildPopup(profile); break;
+                case SettingsTab.Inputs: BuildInputs(profile); break;
                 case SettingsTab.Remote: BuildRemote(profile); break;
                 case SettingsTab.Apps: BuildApps(profile); break;
                 case SettingsTab.Backup: BuildBackup(profile); break;
@@ -119,6 +128,133 @@ internal sealed class SettingsPanel(EditorSession session) : FormPanel(session)
     private void BuildPopup(Profile profile) =>
         SectionCard<PopupSettings>("On-screen deck", "Your keys in a small window, for when the deck is unplugged or out of reach. The tray icon opens it too.",
             profile.Popup, (p, v) => p.Popup = v, v => v.IsDefault);
+
+    // ---- other inputs ----
+
+    private List<InputBinding> _inputs = [];
+    private int _listening = -1;
+    private bool _inputsLoaded;
+
+    private void SaveInputs() => _session.SetInputs(_inputs.Where(i => i.IsValid).ToList());
+
+    /// <summary>One entry in the "acts as" list: a control and what is done to it.</summary>
+    private IReadOnlyList<(string Text, string Control, int Index, string Kind)> Targets()
+    {
+        var list = new List<(string, string, int, string)>();
+        for (var i = 0; i < _session.Keys; i++)
+            list.Add(($"Key {i + 1}", "key", i, InputBinding.Press));
+        for (var i = 0; i < _session.Buttons; i++)
+            list.Add(($"Round button {i + 1}", "button", i, InputBinding.Press));
+        for (var i = 0; i < 3; i++)
+        {
+            list.Add(($"Knob {i + 1} pressed", "knob", i, InputBinding.Press));
+            list.Add(($"Knob {i + 1} turned left", "knob", i, InputBinding.TurnLeft));
+            list.Add(($"Knob {i + 1} turned right", "knob", i, InputBinding.TurnRight));
+        }
+        return list;
+    }
+
+    private void BuildInputs(Profile profile)
+    {
+        if (!_inputsLoaded)
+        {
+            // Rows being edited (still without a shortcut) live only here, so keep them while the page is redrawn.
+            _inputs = (profile.Inputs ?? []).Select(i => new InputBinding { Chord = i.Chord, Control = i.Control, Index = i.Index, Kind = i.Kind }).ToList();
+            _inputsLoaded = true;
+            _listening = -1;
+        }
+        var card = Section("Other inputs",
+            "A macro pad, extra keyboard or USB knob can run your deck. Program its keys to send a shortcut such as Ctrl+Alt+Shift+F12 "
+            + "(or F13 to F24 alone) and pick here which deck key, button or knob it stands for. Windows keeps these shortcuts from reaching other apps, "
+            + "so use ones nothing else needs. Everything on that key (action, menu, style) comes from your deck, on whatever page is showing.");
+        var targets = Targets();
+        for (var at = 0; at < _inputs.Count; at++)
+        {
+            var row = at; // each row's handlers need their own copy
+            var index = row;
+            var input = _inputs[row];
+            var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("170,*,Auto,Auto"), Margin = new Thickness(0, 2) };
+            var chord = new TextBlock
+            {
+                Text = _listening == row ? "Press the key on the pad\u2026" : string.IsNullOrWhiteSpace(input.Chord) ? "No shortcut yet" : input.Chord,
+                Foreground = string.IsNullOrWhiteSpace(input.Chord) || _listening == row ? Ui.Amber : Ui.Text, VerticalAlignment = VerticalAlignment.Center,
+                Name = "Chord_" + row,
+            };
+            var acts = new ComboBox { ItemsSource = targets.Select(t => t.Text).ToList(), HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 190, Margin = new Thickness(8, 0), Name = "Acts_" + row };
+            acts.SelectedIndex = targets.ToList().FindIndex(t => string.Equals(t.Control, input.Control, StringComparison.OrdinalIgnoreCase) && t.Index == input.Index && t.Kind == input.Kind);
+            acts.SelectionChanged += (_, _) =>
+            {
+                if (_building || acts.SelectedIndex < 0)
+                    return;
+                var t = targets[acts.SelectedIndex];
+                (input.Control, input.Index, input.Kind) = (t.Control, t.Index, t.Kind);
+                SaveInputs();
+            };
+            var learn = Ui.Button(_listening == row ? "Cancel" : "Learn", "ghost", "Then press the key on the pad or knob");
+            learn.Name = "Learn_" + row;
+            learn.Click += (_, _) =>
+            {
+                if (_listening == row)
+                {
+                    _listening = -1; // the shortcut stays cleared; pick again
+                }
+                else
+                {
+                    // Windows would swallow the shortcut before this window sees it, so release it first.
+                    _listening = row;
+                    input.Chord = null;
+                    SaveInputs();
+                }
+                Dispatcher.UIThread.Post(() => Show(SettingsTab.Inputs));
+            };
+            var remove = Ui.Button("Remove", "ghost");
+            remove.Name = "Remove_" + row;
+            remove.Click += (_, _) =>
+            {
+                _inputs.RemoveAt(index);
+                SaveInputs();
+                Dispatcher.UIThread.Post(() => Show(SettingsTab.Inputs));
+            };
+            Grid.SetColumn(acts, 1);
+            Grid.SetColumn(learn, 2);
+            Grid.SetColumn(remove, 3);
+            foreach (var c in new Avalonia.Controls.Control[] { chord, acts, learn, remove })
+                grid.Children.Add(c);
+            card.Children.Add(grid);
+        }
+        if (_inputs.Count == 0)
+            card.Children.Add(new TextBlock { Text = "Nothing added yet.", Foreground = Ui.Dim });
+        var add = Ui.Button("Add input", "primary", "A new row; then press Learn and hit the key on your pad");
+        add.Name = "AddInput";
+        add.HorizontalAlignment = HorizontalAlignment.Left;
+        add.Click += (_, _) =>
+        {
+            _inputs.Add(new InputBinding { Control = "key", Index = Math.Min(_inputs.Count, Math.Max(_session.Keys - 1, 0)), Kind = InputBinding.Press });
+            Dispatcher.UIThread.Post(() => Show(SettingsTab.Inputs));
+        };
+        card.Children.Add(add);
+    }
+
+    /// <summary>While "Learn" is on, takes the next key as the shortcut. True if the key was used up.</summary>
+    public bool Capture(Avalonia.Input.Key key, Avalonia.Input.KeyModifiers modifiers)
+    {
+        if (_listening < 0 || _listening >= _inputs.Count)
+            return false;
+        if (key == Avalonia.Input.Key.Escape)
+        {
+            _listening = -1;
+            Dispatcher.UIThread.Post(() => Show(SettingsTab.Inputs));
+            return true;
+        }
+        if (ChordCapture.Format(key, modifiers) is not { } chord)
+            return true; // a modifier on its own: wait for the rest
+        var input = _inputs[_listening];
+        input.Chord = chord;
+        _listening = -1;
+        SaveInputs();
+        Dispatcher.UIThread.Post(() => Show(SettingsTab.Inputs));
+        return true;
+    }
 
     private void BuildRemote(Profile profile)
     {

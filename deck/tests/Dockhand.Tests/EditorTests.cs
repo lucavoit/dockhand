@@ -289,6 +289,68 @@ public sealed class EditorTests : IDisposable
     }
 
     [Fact]
+    public async Task Other_inputs_tab_learns_a_shortcut_and_saves_the_row()
+    {
+        var path = Profile(Sample);
+        await HeadlessApp.Session.Dispatch(() =>
+        {
+            using var session = OfflineSession(path);
+            var window = new SettingsWindow(session);
+            window.Show();
+            window.Show(SettingsTab.Inputs);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(session.Document.Profile.Inputs);
+
+            Click(window, "AddInput");
+            Click(window, "Learn_0");
+            Assert.Null(session.Document.Profile.Inputs); // no shortcut yet, so nothing to register
+            Assert.Contains(window.GetLogicalDescendantsOfType<Avalonia.Controls.TextBlock>(), t => t.Text?.StartsWith("Press the key") == true);
+
+            // A lone modifier keeps waiting; the real key finishes.
+            window.KeyPress(Avalonia.Input.Key.LeftCtrl, Avalonia.Input.RawInputModifiers.Control, Avalonia.Input.PhysicalKey.ControlLeft, null);
+            Assert.Null(session.Document.Profile.Inputs);
+            window.KeyPress(Avalonia.Input.Key.F13, Avalonia.Input.RawInputModifiers.None, Avalonia.Input.PhysicalKey.F13, null);
+            Dispatcher.UIThread.RunJobs();
+            var input = Assert.Single(session.Document.Profile.Inputs!);
+            Assert.Equal(("F13", "key", 0, "press"), (input.Chord, input.Control, input.Index, input.Kind));
+
+            // Pick what it stands for.
+            var acts = window.GetLogicalDescendantsOfType<Avalonia.Controls.ComboBox>().Single(c => c.Name == "Acts_0");
+            acts.SelectedIndex = acts.Items.Cast<string>().ToList().IndexOf("Knob 2 turned right");
+            Dispatcher.UIThread.RunJobs();
+            input = Assert.Single(session.Document.Profile.Inputs!);
+            Assert.Equal(("knob", 1, "turnRight"), (input.Control, input.Index, input.Kind));
+
+            if (Environment.GetEnvironmentVariable("DOCKHAND_SCREENSHOTS") is { Length: > 0 } output)
+            {
+                Click(window, "AddInput");
+                Click(window, "Learn_1");
+                window.KeyPress(Avalonia.Input.Key.F12, Avalonia.Input.RawInputModifiers.Control | Avalonia.Input.RawInputModifiers.Alt | Avalonia.Input.RawInputModifiers.Shift, Avalonia.Input.PhysicalKey.F12, null);
+                Click(window, "Add" + "Input");
+                Click(window, "Learn_2");
+                Dispatcher.UIThread.RunJobs();
+                Avalonia.Headless.AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+#pragma warning disable CS0618 // simplest way to write a PNG
+                Avalonia.Headless.HeadlessWindowExtensions.CaptureRenderedFrame(window)?.Save(Path.Combine(output, "settings-inputs.png"));
+#pragma warning restore CS0618
+                Click(window, "Remove_2");
+                Click(window, "Remove_1");
+            }
+
+            Click(window, "Remove_0");
+            Assert.Null(session.Document.Profile.Inputs);
+            window.Close();
+        }, CancellationToken.None);
+    }
+
+    private static void Click(Avalonia.Controls.Window window, string name)
+    {
+        var button = window.GetLogicalDescendantsOfType<Avalonia.Controls.Button>().Single(b => b.Name == name);
+        button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    [Fact]
     public async Task Settings_window_shows_every_tab_without_changing_anything()
     {
         var path = Profile(Sample);
