@@ -618,21 +618,22 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
 
     /// <summary>
     /// The menu an input opens: the one set on the control, or the one a knob's action brings along
-    /// (<see cref="DeckActionRegistration.Menu"/>). That one is turned with the same knob, and looks and
+    /// (<see cref="DeckActionRegistration.Menu"/>). A knob turns that one itself. It looks and
     /// offers what the profile's menu of this kind says, if there is one.
     /// </summary>
     private (string? Name, DeckMenu? Menu, bool OnTurn) MenuFor(InputEvent input, Slot? slot)
     {
         var set = (slot?.Menu, _profile.FindMenu(slot?.Menu), false);
-        if (slot is null || input.Control.Type != ControlType.Knob || input.Kind == InputKind.Up
+        if (slot is null || input.Kind == InputKind.Up || (input.Control.Type != ControlType.Knob && input.Kind != InputKind.Down)
             || (input.Kind == InputKind.Down && slot.Menu is not null)
-            || _registry.Get(slot.Action) is not { Menu: { } kind } action)
+            || _registry.Get(slot.Action) is not { Menu: { } kind } action
+            || (action.Placement == ActionPlacement.Knob) != (input.Control.Type == ControlType.Knob))
             return set;
         bool Fits(DeckMenu? m) => string.Equals(m?.Show, kind, StringComparison.OrdinalIgnoreCase);
         var (name, menu) = Fits(set.Item2) ? (slot.Menu!, set.Item2!)
             : _profile.Menus.FirstOrDefault(m => Fits(m.Value)) is { Value: { } own } found ? (found.Key, own)
             : (action.DisplayName, new DeckMenu { Show = kind });
-        return (name, menu with { Knob = input.Control.Index }, true);
+        return input.Control.Type == ControlType.Knob ? (name, menu with { Knob = input.Control.Index }, true) : (name, menu, false);
     }
 
     public Task PressAsync(string actionId, JsonElement? settings, CancellationToken cancellationToken = default) =>

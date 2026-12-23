@@ -95,7 +95,7 @@ public sealed class Profile
         name is null ? null : Menus.GetValueOrDefault(name) ?? Menus.FirstOrDefault(m => string.Equals(m.Key, name, StringComparison.OrdinalIgnoreCase)).Value;
 
     /// <summary>The menus every profile has: kind and first name. They can be renamed, but not deleted.</summary>
-    private static readonly (string Show, string Name)[] ReadyMade = [("toggl", "Toggl"), ("media", "Songs")];
+    private static readonly (string Show, string Name)[] ReadyMade = [("toggl", "Toggl"), ("media", "Songs"), ("capture", "Capture"), ("latestCapture", "Latest capture")];
 
     private string? FirstOfKind(string show) =>
         Menus.FirstOrDefault(m => string.Equals(m.Value?.Show, show, StringComparison.OrdinalIgnoreCase)).Key;
@@ -282,7 +282,7 @@ public sealed record DeckMenu
     /// <summary>The kind whose entries are written in the profile.</summary>
     public const string Own = "own";
 
-    /// <summary>What it offers: "own" (<see cref="Entries"/>), "toggl" (projects) or "media" (previous and next song).</summary>
+    /// <summary>What it offers: "own" (<see cref="Entries"/>), "toggl" (projects), "media" (previous and next song), "capture" or "latestCapture".</summary>
     public string Show { get; init; } = Own;
 
     /// <summary>How it looks, e.g. "list" or "dial"; empty = the first one.</summary>

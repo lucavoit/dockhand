@@ -1097,6 +1097,8 @@ public sealed partial class MainWindow : Window
                 var page => page,
             };
         }
+        if (slot.Action == "system.screenshot" && Setting("capture") is "gif" or "mp4")
+            return $"Record {Setting("capture")!.ToUpperInvariant()}";
         if (slot is { Action.Length: 0, Menu: { } menu })
             return menu;
         return session.Catalog.Registry.Get(slot.Action)?.DisplayName ?? slot.Action;

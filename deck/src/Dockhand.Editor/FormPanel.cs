@@ -104,6 +104,7 @@ internal abstract partial class FormPanel : UserControl
                 {
                     ChoicesAttribute.Pages => _session.Document.Pages,
                     ChoicesAttribute.Fonts => KeyCanvas.InstalledFonts(),
+                    Dockhand.Actions.ShareNot.WorkflowSettings.ShareNotWorkflows => _session.Catalog.ShareNotWorkflows,
                     _ => [c],
                 }).Distinct().ToList();
                 var current = editor.GetText(field);
