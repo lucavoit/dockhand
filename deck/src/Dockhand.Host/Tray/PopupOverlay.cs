@@ -17,6 +17,9 @@ internal sealed class PopupOverlay(ILogger<PopupOverlay> log) : IPopupDisplay, I
     private readonly object _gate = new();
     private Thread? _thread;
     private WndProc? _proc; // keeps the delegate alive for the native callback
+    private static int _instances;
+    // One per instance: Windows keeps a class, and with it the first instance's callback, for the whole process.
+    private readonly string _class = $"Dockhand.Popup.{Interlocked.Increment(ref _instances)}";
     private IntPtr _hwnd;
     private PopupPicture? _picture; // the newest one; older ones are skipped
     private bool _posted, _disposed, _failed;
@@ -69,7 +72,7 @@ internal sealed class PopupOverlay(ILogger<PopupOverlay> log) : IPopupDisplay, I
                 cbSize = Marshal.SizeOf<WndClassEx>(),
                 lpfnWndProc = Marshal.GetFunctionPointerForDelegate(_proc),
                 hInstance = instance,
-                lpszClassName = "Dockhand.Popup",
+                lpszClassName = _class,
             };
             RegisterClassExW(ref wc);
             var window = CreateWindowExW(WsExLayered | WsExTransparent | WsExTopmost | WsExToolWindow | WsExNoActivate,
@@ -95,6 +98,7 @@ internal sealed class PopupOverlay(ILogger<PopupOverlay> log) : IPopupDisplay, I
             FreeBitmap();
             if (_memory != IntPtr.Zero)
                 DeleteDC(_memory);
+            UnregisterClassW(_class, GetModuleHandleW(null));
         }
     }
 
@@ -270,6 +274,7 @@ internal sealed class PopupOverlay(ILogger<PopupOverlay> log) : IPopupDisplay, I
     }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern ushort RegisterClassExW(ref WndClassEx wc);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool UnregisterClassW(string cls, IntPtr instance);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern IntPtr CreateWindowExW(int exStyle, string cls, string name, int style, int x, int y, int w, int h, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
     [DllImport("user32.dll")] private static extern IntPtr DefWindowProcW(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] private static extern int GetMessageW(out Msg msg, IntPtr hwnd, int min, int max);
