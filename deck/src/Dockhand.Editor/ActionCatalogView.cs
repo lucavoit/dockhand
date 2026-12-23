@@ -133,6 +133,10 @@ public sealed class ActionCatalogView : IDisposable
     public IEnumerable<(string Source, string Name)> AppLists =>
         ConnectedApps.SelectMany(a => a.Lists.Select(l => ($"{a.Id}/{l.Key}", $"{a.Name}: {l.Key} ({l.Value.Count})")));
 
+    /// <summary>The entries a ready-made menu always has, or null if it has none to arrange.</summary>
+    public IReadOnlyList<MenuEntry>? Entries(PopupMenuRegistration menu, Profile profile) =>
+        menu.Entries is { } type ? ((IMenuEntries)ActivatorUtilities.CreateInstance(_provider, type)).All(profile) : null;
+
     /// <summary>What a menu can be limited to, or null if it can't.</summary>
     public ISettingOptions? Options(PopupMenuRegistration menu) =>
         menu.Options is { } source ? (ISettingOptions?)_provider.GetService(source) : null;

@@ -20,8 +20,11 @@ public abstract class PopupMenu
     /// <summary>For menus of a connected app's list: <c>app/list</c>.</summary>
     public string? Source { get; internal set; }
 
-    /// <summary>What the profile limits the menu to, in this order; empty = everything.</summary>
-    public IReadOnlyList<MenuPick> Only { get; internal set; } = [];
+    /// <summary>What the profile says about the entries: their order, names and hidden ones; empty = as they come.</summary>
+    public IReadOnlyList<MenuPick> Picks { get; internal set; } = [];
+
+    /// <summary>Whether a menu that is limited to its picks offers the others too.</summary>
+    public bool Others { get; internal set; }
 
     /// <summary>The actions of a menu written in the profile.</summary>
     public IReadOnlyList<Slot> Entries { get; internal set; } = [];
@@ -35,7 +38,8 @@ public abstract class PopupMenu
         Title = name;
         Look = menu.Look;
         Source = menu.Source;
-        Only = menu.Items ?? [];
+        Picks = menu.Items ?? [];
+        Others = menu.Others;
         Entries = menu.Entries ?? [];
     }
 
@@ -64,6 +68,9 @@ public sealed record PopupMenuRegistration(string Id, Type Type, string Name, st
     /// <summary>An <see cref="Actions.ISettingOptions"/> with everything the menu can offer, if the list can be picked in the editor.</summary>
     public Type? Options { get; init; }
 
+    /// <summary>An <see cref="IMenuEntries"/> with the entries the menu always has, if they can be arranged in the editor.</summary>
+    public Type? Entries { get; init; }
+
     /// <summary>An <see cref="IMenuKeyState"/> for keys that only open such a menu, or null.</summary>
     public Type? KeyState { get; init; }
 
@@ -75,6 +82,14 @@ public sealed record PopupMenuRegistration(string Id, Type Type, string Name, st
     public SKColor AccentOf(DeckMenu? menu) =>
         menu?.Color is { } c ? KeyCanvas.Color(c) : IconLibrary.KeyColor(menu?.Icon) ?? Color;
 }
+
+/// <summary>The entries of a ready-made menu, for the editor, from the PC or the profile: they can be sorted, renamed and hidden.</summary>
+public interface IMenuEntries
+{
+    IReadOnlyList<MenuEntry> All(Profile profile);
+}
+
+public sealed record MenuEntry(string Id, string Name, string Icon, SKColor Color);
 
 /// <summary>
 /// Lets a key that only opens a menu show that something is going on, e.g. a recording. Each key

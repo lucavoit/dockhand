@@ -64,10 +64,10 @@ public static class DeckServiceCollectionExtensions
     /// <see cref="ISettingOptions"/> to pick its choices from, if they can be limited.
     /// </summary>
     public static IServiceCollection AddPopupMenu<TMenu>(this IServiceCollection services, string id, string name, string description,
-        string icon = "list", string? color = null, Type? options = null, Type? keyState = null, params PopupMenuLook[] looks) where TMenu : PopupMenu =>
+        string icon = "list", string? color = null, Type? options = null, Type? keyState = null, Type? entries = null, params PopupMenuLook[] looks) where TMenu : PopupMenu =>
         services.AddSingleton(new PopupMenuRegistration(id, typeof(TMenu), name, description, looks)
         {
-            Options = options, KeyState = keyState, Icon = icon, Color = color is null ? Theme.Accent : KeyCanvas.Color(color),
+            Options = options, KeyState = keyState, Entries = entries, Icon = icon, Color = color is null ? Theme.Accent : KeyCanvas.Color(color),
         });
 
     /// <summary>Registers a service that the host starts, health-checks and restarts.</summary>

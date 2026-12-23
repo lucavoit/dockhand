@@ -197,6 +197,33 @@ public sealed class ShareNotTests : IDisposable
     }
 
     [Fact]
+    public void Entries_can_be_sorted_renamed_and_hidden()
+    {
+        Directory.CreateDirectory(Personal);
+        File.WriteAllText(Path.Combine(Personal, "HotkeysConfig.json"), """{ "Hotkeys": [ { "TaskSettings": { "Description": "Bug report" } } ] }""");
+        CaptureMenu Menu()
+        {
+            var menu = new CaptureMenu(_client);
+            menu.Bind("Capture", new DeckMenu
+            {
+                Items = [new("workflow:Bug report", "Bug report") { Label = "Bug" }, new("workflow:Gone", "Gone"), new("gif", "GIF"), new("screenshot", "Screenshot") { Hidden = true }, new("last", "x") { Hidden = true }],
+            });
+            return menu;
+        }
+        Assert.Equal(["Bug", "GIF", "MP4", "Window", "Whole screen", "Read text"], Names(Menu())); // what isn't listed follows
+        _running.AddRange([new(1, 0, "ShareNot.exe"), new(987_654_321, 1, "ffmpeg.exe")]);
+        Assert.Equal(["Stop recording", "Bug", "Window"], Names(Menu()).Take(3));
+
+        Capture("a.png");
+        var latest = new LatestCaptureMenu(_client);
+        latest.Bind("Latest capture", new DeckMenu { Items = [new("pin", "Pin on top") { Label = "Stick" }, new("edit", "Edit") { Hidden = true }] });
+        Assert.Equal(["Stick", "Copy", "Read its text", "Show in folder"], Names(latest));
+        var none = new LatestCaptureMenu(_client);
+        none.Bind("Latest capture", new DeckMenu { Items = [.. CaptureTools.All.Select(t => new MenuPick(t.Id, t.Name) { Hidden = true })] });
+        Assert.Empty(Names(none));
+    }
+
+    [Fact]
     public async Task Choosing_sends_after_the_menu_is_gone()
     {
         var menu = new CaptureMenu(_client);

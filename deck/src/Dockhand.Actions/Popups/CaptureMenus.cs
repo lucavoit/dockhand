@@ -1,4 +1,6 @@
 using Dockhand.Actions.ShareNot;
+using Dockhand.Core.Configuration;
+using Dockhand.Core.Popups;
 using Dockhand.Core.Rendering;
 using SkiaSharp;
 
@@ -16,40 +18,41 @@ public sealed class CaptureMenu(ShareNotClient client) : ChoiceMenu
     private List<Choice>? _choices;
     private readonly List<Action> _work = [];
 
-    protected override string EmptyText => "";
+    protected override string EmptyText => "Every entry of this menu is hidden";
 
     protected override IReadOnlyList<Choice> Choices => _choices ??= Fill();
 
     private List<Choice> Fill()
     {
-        var choices = new List<Choice>();
-        void Add(string name, string icon, SKColor color, string note, Action work)
-        {
-            choices.Add(new Choice(name, color, () => note, (canvas, x, y, size) => canvas.Icon(icon, x, y, size, color)));
-            _work.Add(work);
-        }
-        var red = KeyCanvas.Color("#f87171");
         var installed = client.IsInstalled;
         client.CheckRecording();
-        if (installed && client.State == RecordState.Recording)
-            Add("Stop recording", "square", red, "", () => client.Run("StopScreenRecording"));
         var tool = installed ? "sharenot" : "windows";
-        void Shot(string name, string icon, string note, string mode) =>
-            Add(name, icon, CaptureTools.Green, note, () => ScreenshotAction.Take(client, "screenshot", mode, tool));
-        Shot("Screenshot", "crop", "pick an area", "snip");
-        if (installed && client.State == RecordState.Idle)
+        var choices = new List<Choice>();
+        void Add(MenuEntry entry, string? label, string note, Action work)
         {
-            Add("GIF", "film", red, "pick an area", () => client.Record(ScreenshotAction.Command("gif", "snip")));
-            Add("MP4", "video", red, "pick an area", () => client.Record(ScreenshotAction.Command("mp4", "snip")));
+            choices.Add(new Choice(label ?? entry.Name, entry.Color, () => note, (canvas, x, y, size) => canvas.Icon(entry.Icon, x, y, size, entry.Color)));
+            _work.Add(work);
         }
-        Shot("Window", "app-window", "screenshot", "window");
-        Shot("Whole screen", "monitor", "screenshot", "screen");
-        if (!installed)
-            return choices;
-        Shot("Same area again", "history", "screenshot", "last");
-        Add("Read text", "scan-text", KeyCanvas.Color("#38bdf8"), "", () => client.Run("OCR"));
-        foreach (var workflow in client.Workflows())
-            Add(workflow, "workflow", CaptureTools.Green, "", () => client.Run("workflow", workflow));
+        // Always first, whatever the profile says: it is what the menu is opened for then.
+        if (installed && client.State == RecordState.Recording)
+            Add(new("stop", "Stop recording", "square", RecordingKeyState.Accent), null, "", () => client.Run("StopScreenRecording"));
+        foreach (var (entry, label) in MenuPick.Arrange(Picks, new CaptureEntries(client).All(null), e => e.Id))
+        {
+            (string Note, Action Work)? choice = entry.Id switch
+            {
+                "screenshot" => ("pick an area", () => ScreenshotAction.Take(client, "screenshot", "snip", tool)),
+                "window" => ("screenshot", () => ScreenshotAction.Take(client, "screenshot", "window", tool)),
+                "screen" => ("screenshot", () => ScreenshotAction.Take(client, "screenshot", "screen", tool)),
+                _ when !installed => null,
+                "gif" or "mp4" when client.State != RecordState.Idle => null,
+                "gif" or "mp4" => ("pick an area", () => client.Record(ScreenshotAction.Command(entry.Id, "snip"))),
+                "last" => ("screenshot", () => ScreenshotAction.Take(client, "screenshot", "last", tool)),
+                "readText" => ("", () => client.Run("OCR")),
+                _ => ("", () => client.Run("workflow", entry.Id[CaptureEntries.Workflow.Length..])),
+            };
+            if (choice is var (note, work))
+                Add(entry, label, note, work);
+        }
         return choices;
     }
 
@@ -64,13 +67,38 @@ public sealed class CaptureMenu(ShareNotClient client) : ChoiceMenu
     }
 }
 
+/// <summary>What the Capture menu can offer; ShareNot's workflows come last.</summary>
+public sealed class CaptureEntries(ShareNotClient client) : IMenuEntries
+{
+    internal const string Workflow = "workflow:";
+    private static readonly SKColor Red = RecordingKeyState.Accent;
+
+    public IReadOnlyList<MenuEntry> All(Profile? profile) =>
+    [
+        new("screenshot", "Screenshot", "crop", CaptureTools.Green),
+        new("gif", "GIF", "film", Red),
+        new("mp4", "MP4", "video", Red),
+        new("window", "Window", "app-window", CaptureTools.Green),
+        new("screen", "Whole screen", "monitor", CaptureTools.Green),
+        new("last", "Same area again", "history", CaptureTools.Green),
+        new("readText", "Read text", "scan-text", KeyCanvas.Color("#38bdf8")),
+        .. client.Workflows().Select(w => new MenuEntry(Workflow + w, w, "workflow", CaptureTools.Green)),
+    ];
+}
+
+public sealed class LatestCaptureEntries : IMenuEntries
+{
+    public IReadOnlyList<MenuEntry> All(Profile profile) => [.. CaptureTools.All.Select(t => new MenuEntry(t.Id, t.Name, t.Icon, CaptureTools.Green))];
+}
+
 /// <summary>What to do with the newest capture.</summary>
 public sealed class LatestCaptureMenu(ShareNotClient client) : ChoiceMenu
 {
     private List<Choice>? _choices;
     private List<CaptureTools.Tool> _tools = [];
+    private bool _hidden;
 
-    protected override string EmptyText => client.IsInstalled ? "ShareNot has no capture yet" : "ShareNot was not found on this PC";
+    protected override string EmptyText => _hidden ? "Every entry for this capture is hidden" : client.IsInstalled ? "ShareNot has no capture yet" : "ShareNot was not found on this PC";
 
     protected override IReadOnlyList<Choice> Choices => _choices ??= Fill();
 
@@ -79,9 +107,11 @@ public sealed class LatestCaptureMenu(ShareNotClient client) : ChoiceMenu
         if (client.LatestPath() is not { } path)
             return [];
         var video = ShareNotClient.IsVideo(path);
-        _tools = [.. CaptureTools.All.Where(t => t.ForVideo || !video)];
-        return [.. _tools.Select(t => new Choice(video && t.Id == "edit" ? "Trim" : t.Name, CaptureTools.Green, () => "",
-            (canvas, x, y, size) => canvas.Icon(t.Icon, x, y, size, CaptureTools.Green)))];
+        var picked = MenuPick.Arrange(Picks, CaptureTools.All, t => t.Id).Where(t => t.Entry.ForVideo || !video).ToList();
+        _tools = [.. picked.Select(t => t.Entry)];
+        _hidden = picked.Count == 0;
+        return [.. picked.Select(t => new Choice(t.Label ?? (video && t.Entry.Id == "edit" ? "Trim" : t.Entry.Name), CaptureTools.Green, () => "",
+            (canvas, x, y, size) => canvas.Icon(t.Entry.Icon, x, y, size, CaptureTools.Green)))];
     }
 
     protected override Func<Task>? Take(int index)
