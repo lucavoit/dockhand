@@ -20,7 +20,7 @@ public static class DeckProtocol
     };
 }
 
-/// <summary>One editor request. <see cref="Cmd"/>: snapshot, input, page, brightness, screensaver (Value 1 = show, 0 = end), connect.list, connect.revoke (Name = app).</summary>
+/// <summary>One editor request. <see cref="Cmd"/>: snapshot, input, page, brightness, screensaver (Value 1 = show, 0 = end), test (light every key for a moment), reconnect, connect.list, connect.revoke (Name = app).</summary>
 public sealed record DeckRequest(
     string Cmd,
     long? Since = null,
@@ -59,7 +59,7 @@ public sealed class DeckClient(string pipeName = DeckProtocol.PipeName) : IDispo
         }
         try
         {
-            for (var attempt = 0; attempt < 2; attempt++)
+            for (var attempt = 0; attempt < 2 && !_disposed; attempt++)
             {
                 try
                 {
@@ -101,6 +101,11 @@ public sealed class DeckClient(string pipeName = DeckProtocol.PipeName) : IDispo
         {
             return false;
         }
+        if (_disposed)
+        {
+            pipe.Dispose();
+            return false;
+        }
         _pipe = pipe;
         _reader = new StreamReader(pipe, leaveOpen: true);
         _writer = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true, NewLine = "\n" };
@@ -109,8 +114,7 @@ public sealed class DeckClient(string pipeName = DeckProtocol.PipeName) : IDispo
 
     private void Close()
     {
-        _reader?.Dispose();
-        _writer?.Dispose();
+        // Only the pipe: the writer refuses to be disposed while a request is being written, and holds nothing back anyway.
         _pipe?.Dispose();
         _pipe = null;
         _reader = null;

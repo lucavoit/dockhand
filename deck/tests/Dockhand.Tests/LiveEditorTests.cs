@@ -91,6 +91,82 @@ public sealed class LiveEditorTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task The_wizard_finds_the_dock_and_lights_it_up()
+    {
+        var (_, paths) = await StartDeckAsync();
+        await HeadlessApp.Session.Dispatch(async () =>
+        {
+            using var session = new EditorSession(paths);
+            Directory.CreateDirectory(paths.DataDirectory);
+            File.WriteAllText(paths.FirstRunPath, "");
+            var window = new MainWindow(session) { Width = 980, Height = 620 };
+            window.Show();
+            T Find<T>(string name) where T : Avalonia.Controls.Control => Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(window).OfType<T>().Single(c => c.Name == name);
+            void Click(string name) => Find<Avalonia.Controls.Button>(name).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+            async Task Settle(Func<bool> until)
+            {
+                for (var i = 0; i < 100 && !until(); i++)
+                {
+                    await session.PollAsync();
+                    Dispatcher.UIThread.RunJobs();
+                    await Task.Delay(30);
+                }
+                Assert.True(until());
+            }
+            Click("WizardNext"); // it may ask before the running deck has answered; then the page changes by itself
+            await Settle(() => session.Device is not null && Find<Avalonia.Controls.Button>("WizardNext").Content is "Next");
+            Click("WizardTest");
+            await Settle(() => Find<Avalonia.Controls.TextBlock>("WizardMessage").Text?.StartsWith("Every key", StringComparison.Ordinal) == true);
+            if (Environment.GetEnvironmentVariable("DOCKHAND_SCREENSHOTS") is { Length: > 0 } output)
+            {
+                await Task.Delay(300);
+                Dispatcher.UIThread.RunJobs();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                window.CaptureRenderedFrame()!.Save(Path.Combine(output, "wizard-2-dock.png"));
+            }
+            Click("WizardSkip");
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            if (Environment.GetEnvironmentVariable("DOCKHAND_SCREENSHOTS") is { Length: > 0 } folder)
+                window.CaptureRenderedFrame()!.Save(Path.Combine(folder, "editor-narrow.png"));
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task A_poll_that_ends_after_the_editor_closed_says_nothing()
+    {
+        var (_, paths) = await StartDeckAsync();
+        var session = new EditorSession(paths);
+        for (var i = 0; i < 25 && !session.Live; i++)
+            await session.PollAsync(); // the pipe may not be open yet; each try waits a moment for it
+        Assert.True(session.Live);
+        var changes = 0;
+        session.Changed += () => changes++;
+        var poll = session.PollAsync();
+        session.Dispose();
+        await poll;
+        Assert.Equal(0, changes);
+    }
+
+    [Fact]
+    public async Task Closing_the_client_while_a_request_is_being_written_is_fine()
+    {
+        var name = "dockhand-test-" + Guid.NewGuid().ToString("N");
+        await using var server = DeckPipe.CreateServer(name);
+        var connected = server.WaitForConnectionAsync();
+        var client = new DeckClient(name);
+        // More than the pipe holds, and nobody reads it: the write can't finish.
+        var request = client.SendAsync(new DeckRequest("page", Name: new string('x', 8_000_000)), 5000);
+        await connected;
+        await Task.Delay(200);
+        Assert.False(request.IsCompleted);
+        client.Dispose();
+        Assert.Null(await request.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
     public async Task Page_buttons_cycle_and_go_home()
     {
         var (host, _) = await StartDeckAsync();

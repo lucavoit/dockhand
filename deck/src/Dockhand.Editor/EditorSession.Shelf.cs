@@ -246,6 +246,8 @@ public sealed partial class EditorSession
         if (_disposed)
             return;
         var apps = Live && Catalog.ConnectedApps.Count > 0 ? await ConnectedAppsAsync() : null;
+        if (_disposed)
+            return; // the editor was closed meanwhile
         var now = apps?.ToDictionary(a => a.App, a => a.Online, StringComparer.OrdinalIgnoreCase);
         string Key(IReadOnlyDictionary<string, bool>? d) => d is null ? "-" : string.Join(',', d.OrderBy(a => a.Key).Select(a => $"{a.Key}={a.Value}"));
         if (Key(now) == Key(AppsOnline))

@@ -39,6 +39,11 @@ reasoning: [docs/DESIGN.md](docs/DESIGN.md).
   `Ctrl+Z` and `Ctrl+Y` undo and redo any change. The **Screensaver** tab beside the
   pages is always there: it designs what the deck shows while nobody uses it (see below). The gear
   opens the settings: on-screen deck, phone remote, backups, usage.
+- **Getting started.** The very first start opens the editor with a short wizard: it checks that the
+  dock is found (and can light up all keys), offers a starter layout, has you drag the first tile onto
+  a key, shows how to use Dockhand without the dock, and sets up an extra pad. It works without a dock
+  too, and never opens by itself again; the *?* at the top right does. Opened later, a starter layout
+  becomes a new page, so your own pages stay as they are.
 - **Your own look.** Font, text colour, text size and background can be set for the whole deck
   and overridden per key, for every action, in the editor or in `profile.json`.
 - **No deck plugged in? Use it on screen.** `Ctrl+Alt+D` (changeable), or a left click on the tray
@@ -408,6 +413,8 @@ Decisions that shape the code, and why. New ones get added here.
 | **Actions and menus are tiles on a shelf** (`Shelf`, `EditorSession.Assign`) | You see what a key will look like before you pick it, and where you drop a tile says whether it is the picture, the press or both. Menus are filled from the same tiles. A tile dropped on the press part leaves the picture as it was: the old action's picture is written into the slot's `display`. Whether the two halves are linked isn't stored; it follows from the slot (no `display`, no menu over an action). | A dropdown of 25 names per half; a gallery window that hides the deck. |
 | **The sidebar shows a key's main settings first** (`Inspector`, `[Advanced]`, `SettingField.IsLook`) | What the action needs, then how the key looks; rare options and the key's own style are folded. The order comes from the settings class, so every action, also an app's, gets it without editor code. The sidebar has the full window height, and the shelf only the width of the deck. | One long form in the order of the class; a tab per kind of setting. |
 | **Shortcuts are recorded, typing stays possible** (`ChordCapture`, `FormPanel.Inputs.cs`) | Pressing the keys can't be misspelt. Keys a keyboard doesn't have (F13 to F24) can only be typed, and typed ones are checked right away. | A text box with the names of the keys to learn. |
+| **The getting-started wizard is a layer over the editor, shown once by a mark in the data folder** (`Wizard`, `FirstRun`) | The mark is only left when the example profile is copied, so nobody who updates sees the wizard. Its steps make ordinary edits through `EditorSession`, so they save, show on the deck and undo like any other. | A flag in `profile.json`, which would travel with exports; a separate window with its own copy of the editing code. |
+| **The light test runs in the deck process** (`DeckRuntime.LightTest`) | Only one process can own the USB device. Keys drawn during the three seconds are dropped, then the page is sent again. | The editor opening the dock itself. |
 | **Recently used actions are kept in a file on this PC** (`recent-actions.json`), not in the profile | They are a habit, not a setting, so exports and backups stay the same. | A list in `profile.json`. |
 | **Copied keys stay inside the editor**, drag and drop uses plain pointer events | Copying a key never overwrites the text on your clipboard, and key settings never end up in another program. | The Windows clipboard and system drag and drop. |
 | **Undo keeps whole-profile snapshots** (last 100 edits, until the editor closes) | A profile is a few KB, and one mechanism covers every edit, including pages, settings and imports. Quick edits to one field count as one step. | An undo command per kind of edit, easy to forget for a new one. |

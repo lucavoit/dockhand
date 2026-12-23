@@ -166,10 +166,10 @@ public sealed class ProfileDocument
         Changed("style");
     }
 
-    public void Edit(Action<Profile> change)
+    public void Edit(Action<Profile> change, string? mergeKey = "section")
     {
         change(Profile);
-        Changed("section");
+        Changed(mergeKey);
     }
 
     /// <summary>Stands for the screensaver where an undo step names its page; no page can be called that.</summary>

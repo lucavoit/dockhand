@@ -107,7 +107,9 @@ public sealed partial class MainWindow : Window
         Grid.SetRowSpan(inspectorHost, 2);
         root.Children.Add(inspectorHost);
         SizeChanged += (_, e) => _shelf.SetRows(e.NewSize.Height < 760 ? 1 : 2);
-        Content = new Panel { Children = { root, _dragLayer } };
+        _root = root;
+        _layers = new Panel { Children = { root, _dragLayer } };
+        Content = _layers;
         KeyDown += OnShortcut;
 
         session.Changed += OnSessionChanged;
@@ -135,13 +137,44 @@ public sealed partial class MainWindow : Window
 
         Refresh();
         _inspector.Rebuild();
-        Opened += (_, _) => _pollTimer.Start();
+        Opened += (_, _) =>
+        {
+            _pollTimer.Start();
+            if (_session.IsFirstRun)
+                ShowWizard();
+        };
         Closing += (_, _) =>
         {
             _pollTimer.Stop();
             _edgeScroll.Stop();
             _session.SaveIfDirty();
+            if (_wizard is not null)
+                _session.EndFirstRun(); // shown is shown
         };
+    }
+
+    private readonly Grid _root;
+    private readonly Panel _layers;
+    private Wizard? _wizard;
+
+    /// <summary>Opens the getting-started wizard over the editor, which waits underneath.</summary>
+    internal void ShowWizard()
+    {
+        if (_wizard is not null)
+            return;
+        var wizard = _wizard = new Wizard(_session, _session.IsFirstRun, StartDockhand);
+        wizard.Closed += () =>
+        {
+            _layers.Children.Remove(wizard);
+            _wizard = null;
+            _root.IsEnabled = true;
+            _session.EndFirstRun();
+            if (wizard.ResultPage is { } page)
+                _session.SelectPage(page);
+            _inspector.Rebuild();
+        };
+        _root.IsEnabled = false;
+        _layers.Children.Add(wizard);
     }
 
     internal Border FrameOf(DeckControl control) => _controls.First(c => c.Control == control).Frame;
@@ -228,7 +261,10 @@ public sealed partial class MainWindow : Window
             await new SettingsWindow(_session).ShowDialog(this);
             _inspector.Rebuild();
         };
-        right.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { _deckButton, settings } });
+        var help = IconButton("circle-question-mark", "Getting started");
+        help.Name = "HelpButton";
+        help.Click += (_, _) => ShowWizard();
+        right.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { _deckButton, settings, help } });
 
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"), Margin = new Thickness(22, 12, 18, 12) };
         grid.Children.Add(title);
@@ -744,6 +780,8 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private void OnShortcut(object? sender, KeyEventArgs e)
     {
+        if (_wizard is not null)
+            return;
         if (e.Key == Key.Escape && _itemMoved)
         {
             EndItemDrag(drop: false);

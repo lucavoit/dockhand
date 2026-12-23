@@ -39,7 +39,7 @@ try
 {
     return options.Verb switch
     {
-        null or "run" => Run(paths, options.NoTray),
+        null or "run" => Run(paths, options.NoTray, defaultPaths: options is { Profile: null, Data: null }),
         "start" => StartDetached(),
         "edit" => Edit(paths),
         "popup" => await ControlPipe.SendAsync("popup"),
@@ -63,7 +63,7 @@ catch (Exception ex) when (options.Verb is not (null or "run"))
     return 1;
 }
 
-static int Run(DeckPaths paths, bool noTray)
+static int Run(DeckPaths paths, bool noTray, bool defaultPaths)
 {
     Mutex? mutex = null;
     var first = false;
@@ -89,8 +89,7 @@ static int Run(DeckPaths paths, bool noTray)
     {
     }
 
-    Directory.CreateDirectory(paths.ConfigDirectory);
-    SeedProfile(paths);
+    var firstRun = SeedProfile(paths);
 
     var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { ContentRootPath = AppContext.BaseDirectory });
     builder.Logging.ClearProviders();
@@ -116,6 +115,13 @@ static int Run(DeckPaths paths, bool noTray)
         builder.Services.AddHostedService<Dockhand.Host.Tray.TrayIcon>();
 
     using var host = builder.Build();
+    // The very first start opens the editor by itself, with the getting-started wizard.
+    if (firstRun && !noTray && defaultPaths)
+        host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStarted.Register(() =>
+        {
+            if (OperatingSystem.IsWindows())
+                Dockhand.Host.Tray.TrayIcon.OpenEditor();
+        });
     host.Run();
     return 0;
 }
@@ -123,7 +129,6 @@ static int Run(DeckPaths paths, bool noTray)
 /// <summary>The editor runs in its own process on an STA thread (Windows UI requirement); the deck keeps running.</summary>
 static int Edit(DeckPaths paths)
 {
-    Directory.CreateDirectory(paths.ConfigDirectory);
     SeedProfile(paths);
     var code = 0;
     var ui = new Thread(() => code = Dockhand.Editor.EditorApp.Run(paths, []));
@@ -144,13 +149,9 @@ static int StartDetached()
     return 0;
 }
 
-/// <summary>First run: copy the example so there is something to edit.</summary>
-static void SeedProfile(DeckPaths paths)
-{
-    var example = Path.Combine(AppContext.BaseDirectory, "profile.example.json");
-    if (!File.Exists(paths.ProfilePath) && File.Exists(example))
-        File.Copy(example, paths.ProfilePath);
-}
+/// <summary>First run: copy the example so there is something to edit. True if it was the first run.</summary>
+static bool SeedProfile(DeckPaths paths) =>
+    FirstRun.Seed(paths, Path.Combine(AppContext.BaseDirectory, "profile.example.json"));
 
 static int ExportProfile(DeckPaths paths, string file)
 {
@@ -229,17 +230,11 @@ static async Task<int> TestPatternAsync()
     connection.Faulted += ex => Console.Error.WriteLine("Disconnected: " + ex.Message);
     connection.Start(brightness: 80);
 
-    string[] colors = ["#ef4444", "#f59e0b", "#34d399", "#38bdf8", "#a78bfa", "#f472b6"];
     var t0 = stopwatch.ElapsedMilliseconds;
     for (var key = 0; key < candidate.Model.DisplayKeys; key++)
     {
         var k = key;
-        connection.QueueFrame(k, KeyRenderer.Render(candidate.Model, c =>
-        {
-            c.Clear(colors[k % colors.Length]);
-            c.Text((k + 1).ToString(), KeyCanvas.Center, 92, 72, SKColors.White, FontWeight.Bold);
-            c.Text("▲ top", KeyCanvas.Center, 26, 18, SKColors.White, FontWeight.SemiBold); // shows if rotation is right
-        }));
+        connection.QueueFrame(k, KeyRenderer.Render(candidate.Model, c => TestPattern.Draw(c, k)));
     }
     Console.WriteLine($"Queued {candidate.Model.DisplayKeys} frames in {stopwatch.ElapsedMilliseconds - t0} ms (rendering + encoding).");
     Console.WriteLine("Each key should show its number upright with '▲ top' at the top, numbered left to right, top to bottom.");

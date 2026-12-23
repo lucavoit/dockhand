@@ -612,6 +612,8 @@ public sealed partial class EditorSession : IDisposable
         {
             var wasLive = Live;
             var reply = await _client.SendAsync(new DeckRequest("snapshot", Since: _live?.Version ?? -1));
+            if (_disposed)
+                return; // the editor was closed meanwhile
             if (reply?.Snapshot is not { } snapshot)
             {
                 _live = null;
