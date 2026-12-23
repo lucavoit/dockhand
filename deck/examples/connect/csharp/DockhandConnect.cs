@@ -22,14 +22,6 @@ public sealed record ActionDef(string Id, string Name)
 
     public bool Live { get; init; }
     public string? Icon { get; init; }
-
-    /// <summary>
-    /// Id of another action of yours whose picture keys with this action show by default (usually a
-    /// "screen" action). The person can change the press and the picture separately. Options the
-    /// picture has under the same name as this action's get this key's values.
-    /// </summary>
-    public string? Display { get; init; }
-
     public IReadOnlyList<OptionDef> Options { get; init; } = [];
 }
 

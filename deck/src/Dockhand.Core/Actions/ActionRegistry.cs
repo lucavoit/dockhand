@@ -40,19 +40,5 @@ public sealed class ActionRegistry
         _builtIn.FirstOrDefault(r => string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase))
         ?? _external?.Actions.FirstOrDefault(r => string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>
-    /// What a key shows when it is not its action's own picture: the key's own choice, or else the
-    /// default an app gave its action. Settings the picture has none of come from the key, so options
-    /// with the same name (e.g. a project) are shared. Null = the action draws itself.
-    /// </summary>
-    public Configuration.SlotDisplay? DisplayOf(Configuration.Slot slot)
-    {
-        if (slot.Display is { } chosen)
-            return chosen.Action.Length == 0 ? null : new Configuration.SlotDisplay { Action = chosen.Action, Settings = chosen.Settings ?? slot.Settings };
-        return Get(slot.Action) is { AppId: { } app, External.Display: { Length: > 0 } preset }
-            ? new Configuration.SlotDisplay { Action = ConnectCatalog.ActionId(app, preset), Settings = slot.Settings }
-            : null;
-    }
-
     public Type? Find(string id) => _types.GetValueOrDefault(id) ?? (Get(id) is { AppId: not null } r ? r.ActionType : null);
 }

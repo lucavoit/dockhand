@@ -274,7 +274,7 @@ public sealed class ProfileDocument
         {
             var slot = Get(page, control)!;
             slot.Menu = null;
-            if (slot.Action.Length == 0 && slot.Display is null)
+            if (slot.Action.Length == 0)
                 Place(page, control, null);
         }
         Changed();

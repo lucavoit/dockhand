@@ -112,13 +112,6 @@ public sealed class Slot
     /// <summary>This key's style; overrides the profile's.</summary>
     public KeyStyle? Style { get; set; }
 
-    /// <summary>
-    /// What the key shows, when that is not the action's own picture: another action's face, e.g. a
-    /// connected app's live value. The press still does <see cref="Action"/> (or opens <see cref="Menu"/>).
-    /// </summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public SlotDisplay? Display { get; set; }
-
     /// <summary>The menu (by name, see <see cref="Profile.Menus"/>) a press opens, instead of the action's own press.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Menu { get; set; }
@@ -129,19 +122,10 @@ public sealed class Slot
 
     /// <summary>Identity used to decide whether a key's action must be re-created after an edit.</summary>
     internal string Fingerprint => Action + "\u0001" + Title + "\u0001" + (Settings?.GetRawText() ?? "") + "\u0001" + StyleKey(Style)
-        + "\u0001" + Menu + "\u0001" + Display?.Fingerprint;
+        + "\u0001" + Menu;
 
     internal static string StyleKey(KeyStyle? style) =>
         style is null || style.IsEmpty ? "" : $"{style.Preset}|{style.Font}|{style.TextColor}|{style.TextSize}|{style.IconSize}|{style.Background}";
-}
-
-/// <summary>The action whose picture a key shows, with its settings. Same shape as the key's own action.</summary>
-public sealed class SlotDisplay
-{
-    public string Action { get; set; } = "";
-    public JsonElement? Settings { get; set; }
-
-    internal string Fingerprint => Action + "\u0001" + (Settings?.GetRawText() ?? "");
 }
 
 /// <summary>A menu on the PC's screen. Any control can open it; one knob turns and chooses.</summary>

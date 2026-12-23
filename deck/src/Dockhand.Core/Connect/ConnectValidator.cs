@@ -59,9 +59,6 @@ public static partial class ConnectValidator
             a.Description = Text(a.Description, $"Action '{a.Id}' description", 300) is { Length: > 0 } d ? d : null;
             a.Group = Text(a.Group, $"Action '{a.Id}' group", 40) is { Length: > 0 } g ? g : null;
             a.Icon = Text(a.Icon, $"Action '{a.Id}' icon", 120) is { Length: > 0 } i ? i : null;
-            a.Display = Text(a.Display, $"Action '{a.Id}' display", 64) is { Length: > 0 } disp ? disp : null;
-            if (a.Display is not null && (!ActionIdPattern().IsMatch(a.Display) || a.Display.Equals(a.Id, StringComparison.OrdinalIgnoreCase)))
-                throw Bad($"Action '{a.Id}': display must be the id of another action of your app.");
             a.Placement = (a.Placement ?? "press").ToLowerInvariant();
             if (!Placements.Contains(a.Placement))
                 throw Bad($"Action '{a.Id}': placement must be press, knob or screen.");
