@@ -29,7 +29,7 @@ internal sealed partial class Inspector : FormPanel
         _draggable = draggable;
     }
 
-    private string SelectionKey => $"{_session.OnSaver}|{_session.OnSaver && _session.SaverShows}|{(_session.OnSaver ? _session.TileOf(_session.Selected)?.Show : null)}|{_session.EditingDeckStyle}|{_session.Page}|{_session.Selected}|{_session.SelectedSlot?.Action}|{_session.SelectedSlot?.Menu}|{_session.SelectedSlot?.Display?.Action}|{MenuKey}|{_session.Document.Pages.Count}|{_session.ActivePart}|{_session.Live}|{_session.Revision}";
+    private string SelectionKey => $"{_session.OnSaver}|{_session.OnSaver && _session.SaverShows}|{(_session.OnSaver ? _session.TileOf(_session.Selected)?.Show : null)}|{_session.EditingDeckStyle}|{_session.Page}|{_session.Selected}|{_session.SelectedSlot?.Action}|{_session.SelectedSlot?.Menu}|{_session.SelectedSlot?.Display?.Action}|{MenuKey}|{_session.Document.Pages.Count}|{_session.ActivePart}|{_session.Live}|{_session.Revision}|{_session.GroupsKey}|{_session.SelectedSlot?.Indicator}";
 
     public void RebuildIfSelectionChanged()
     {
@@ -82,7 +82,10 @@ internal sealed partial class Inspector : FormPanel
             }
 
             if (whole is null)
+            {
+                BuildGroup(control);
                 return;
+            }
 
             // What the action needs comes first, then how the key looks, then what few people change.
             var fields = slot is null ? [] : _session.Catalog.Fields(slot.Action);
@@ -129,6 +132,8 @@ internal sealed partial class Inspector : FormPanel
                 foreach (var field in _session.Catalog.StyleFields)
                     appearance.Children.Add(FieldEditor(style, field, v => _session.SetStyle(control, v)));
             }
+
+            BuildGroup(control);
         }
         finally
         {

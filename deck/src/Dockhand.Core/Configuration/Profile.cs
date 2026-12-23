@@ -100,6 +100,21 @@ public sealed class Page
     /// <summary>The six display keys, left to right, top to bottom. null = empty.</summary>
     public List<Slot?> Keys { get; set; } = [];
 
+    /// <summary>Rectangles of keys that show one picture together. Their presses stay per key.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<KeyGroup>? Groups { get; set; }
+
+    /// <summary>The group a display key belongs to on a deck with <paramref name="columns"/> columns, with the key's cell in it.</summary>
+    public (KeyGroup Group, int Column, int Row)? GroupOf(int key, int columns)
+    {
+        foreach (var group in Groups ?? [])
+        {
+            if (group.CellOf(key, columns) is { } cell)
+                return (group, cell.Column, cell.Row);
+        }
+        return null;
+    }
+
     /// <summary>The three plain buttons below the keys.</summary>
     public List<Slot?> Buttons { get; set; } = [];
 
@@ -139,6 +154,13 @@ public sealed class Slot
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SlotDisplay? Display { get; set; }
 
+    /// <summary>
+    /// For a key in a <see cref="KeyGroup"/>: whether it names its action on the picture, "off", "icon", "text" or "both".
+    /// null = what the group says.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Indicator { get; set; }
+
     /// <summary>The menu (by name, see <see cref="Profile.Menus"/>) a press opens, instead of the action's own press.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Menu { get; set; }
@@ -149,7 +171,7 @@ public sealed class Slot
 
     /// <summary>Identity used to decide whether a key's action must be re-created after an edit.</summary>
     internal string Fingerprint => Action + "\u0001" + Title + "\u0001" + (Settings?.GetRawText() ?? "") + "\u0001" + StyleKey(Style)
-        + "\u0001" + Menu + "\u0001" + Display?.Fingerprint;
+        + "\u0001" + Menu + "\u0001" + Display?.Fingerprint + "\u0001" + Indicator;
 
     internal static string StyleKey(KeyStyle? style) =>
         style is null || style.IsEmpty ? "" : $"{style.Preset}|{style.Font}|{style.TextColor}|{style.TextSize}|{style.IconSize}|{style.Background}";

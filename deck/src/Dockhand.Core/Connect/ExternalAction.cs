@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Dockhand.Core.Actions;
+using Dockhand.Core.Configuration;
 using Dockhand.Core.Rendering;
 using Dockhand.Device;
 using SkiaSharp;
@@ -147,6 +148,17 @@ public sealed class ExternalAction(ConnectHub? hub = null) : DeckAction
             var icon = Str(options, "icon") ?? def.Icon;
             return new ActionFace(Str(options, "label") ?? Title ?? def.Name, color, icon is null ? null : (c, x, y, size) => c.Icon(icon, x, y, size, color));
         }
+    }
+
+    /// <summary>What this key shows right now, for a key group that shows the app's display across several keys.</summary>
+    public GroupAppFace? GroupFace()
+    {
+        var def = Def;
+        var options = Options();
+        var state = hub is not null && _instance is not null ? hub.StateOf(_app, _instance) : null;
+        var color = state?.Color ?? Str(options, "accent") ?? Str(options, "color");
+        return new GroupAppFace(state?.Title ?? Title ?? Str(options, "label") ?? def?.Name ?? _actionId, state?.Value, state?.Progress,
+            state?.Icon ?? Str(options, "icon") ?? def?.Icon, color is not null && ConnectValidator.IsColor(color) ? color : null, state?.Badge);
     }
 
     public override void RenderPlaceholder(KeyCanvas c) => Draw(c, live: false);
