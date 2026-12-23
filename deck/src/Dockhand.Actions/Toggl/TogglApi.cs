@@ -32,7 +32,7 @@ public sealed record TogglProject(
     [property: JsonPropertyName("color")] string? Color,
     [property: JsonPropertyName("active")] bool Active);
 
-/// <summary>Minimal Toggl Track API v9 client, ported from plugins/toggl/.../toggl.js. Token: the "toggl" secret.</summary>
+/// <summary>Minimal Toggl Track API v9 client, ported from the earlier Stream Dock plugin. Token: the "toggl" secret.</summary>
 public sealed class TogglApi(HttpClient http, ISecretStore secrets)
 {
     public const string SecretName = "toggl";

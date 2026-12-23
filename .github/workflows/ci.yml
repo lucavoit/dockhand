@@ -94,17 +94,3 @@ jobs:
           name: Dockhand-msi
           path: deck/installer/Dockhand.Installer/bin/installer/Release/*.msi
           if-no-files-found: error
-
-  plugins:
-    name: Plugins (syntax check)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: lts/*
-      - name: Check JavaScript and manifests
-        run: |
-          set -e
-          for f in $(git ls-files 'plugins/**/*.js'); do node --check "$f"; done
-          for f in $(git ls-files 'plugins/**/manifest.json'); do node -e "JSON.parse(require('fs').readFileSync('$f','utf8'))"; done

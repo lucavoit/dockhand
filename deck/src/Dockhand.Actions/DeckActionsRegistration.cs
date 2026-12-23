@@ -58,13 +58,13 @@ public static class DeckActionsRegistration
         services.AddDeckAction<StatsAction>("info.stats", "PC stats", "Info", "CPU, RAM, GPU, temperature, disk or network, as a gauge or a graph. Press opens Task Manager.", ActionPlacement.Screen);
         services.AddDeckAction<TimerAction>("info.timer", "Timer", "Info", "Stopwatch or countdown. Press to start or pause, press twice or hold to reset.");
 
-        // AI usage (replaces plugins/ai-usage and its Node helper)
+        // AI usage (replaces the old Stream Dock plugin and its Node helper)
         services.AddSingleton(_ => new ClaudeUsageReader());
         services.AddDeckHttpClient<CopilotQuotaClient>(CopilotQuotaClient.Hosts);
         services.AddDeckService<AiUsageService>();
         services.AddDeckAction<AiUsageAction>("ai.usage", "AI usage", "Info", "Copilot requests or Claude Code tokens as a gauge.", ActionPlacement.Screen);
 
-        // Toggl (replaces plugins/toggl)
+        // Toggl (replaces the old Stream Dock plugin)
         services.AddDeckHttpClient<TogglApi>(TogglApi.Host);
         services.AddDeckService<TogglService>();
         services.AddSingleton<TogglProjectOptions>();
