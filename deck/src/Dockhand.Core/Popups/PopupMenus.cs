@@ -60,21 +60,22 @@ public sealed class PopupMenus : IDisposable
     /// Handles an input if it belongs to a menu. False = the control does its normal job.
     /// <paramref name="name"/> and <paramref name="opens"/> are the menu this control opens, if any,
     /// and <paramref name="style"/> is how the control looks; the menu's own style wins over it.
+    /// A turn opens it only with <paramref name="onTurn"/>, and already moves the choice.
     /// </summary>
-    public bool Handle(InputEvent input, string? name, DeckMenu? opens, KeyStyle? style = null)
+    public bool Handle(InputEvent input, string? name, DeckMenu? opens, KeyStyle? style = null, bool onTurn = false)
     {
         lock (_gate)
         {
             if (input.Kind == InputKind.Up)
                 return _taken.Remove(input.Control);
-            var taken = HandleLocked(input, name, opens, style);
+            var taken = HandleLocked(input, name, opens, style, onTurn);
             if (input.Kind == InputKind.Down)
                 _ = taken ? _taken.Add(input.Control) : _taken.Remove(input.Control);
             return taken;
         }
     }
 
-    private bool HandleLocked(InputEvent input, string? name, DeckMenu? opens, KeyStyle? style)
+    private bool HandleLocked(InputEvent input, string? name, DeckMenu? opens, KeyStyle? style, bool onTurn)
     {
         if (_menu is { } menu)
         {
@@ -102,8 +103,8 @@ public sealed class PopupMenus : IDisposable
                     return true;
             }
         }
-        if (input.Kind != InputKind.Down || string.IsNullOrEmpty(name))
-            return false;
+        if (input.Kind != InputKind.Down && (!onTurn || IsOpen) || string.IsNullOrEmpty(name))
+            return false; // turning another knob must not replace an open menu
         var kind = Kind(opens?.Show);
         if (opens is null || kind is null || !_display.IsAvailable)
         {
@@ -113,6 +114,8 @@ public sealed class PopupMenus : IDisposable
         }
         _log.LogInformation("{Control} opens menu '{Menu}', turned with {Knob}", input.Control, name, Control.Knob(opens.Knob));
         Open(input.Control, kind, name, opens, style);
+        if (input.Kind == InputKind.Turn && input.Control == _knob)
+            _menu!.Turn(input.Delta);
         return true;
     }
 

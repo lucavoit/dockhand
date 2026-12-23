@@ -200,6 +200,12 @@ internal sealed partial class Inspector : FormPanel
             if (slot is null)
                 card.Children.Add(Note("Drag a tile here from the shelf below, or click one."));
         }
+        if (control.Type == ControlType.Knob && action?.Menu is { } kind)
+        {
+            var from = _session.Document.Profile.Menus.FirstOrDefault(m => string.Equals(m.Value.Show, kind, StringComparison.OrdinalIgnoreCase)).Key;
+            card.Children.Add(Note((menu is null ? "Turning or pressing the knob opens a popup on the screen." : "Turning the knob opens a popup on the screen.")
+                + (from is null ? " To choose what it lists, add a menu of this kind in the shelf below." : $" It lists what the menu \u201C{from}\u201D says.")));
+        }
         if (menu is null)
             return;
         var exists = _session.MenuOf(menu) is not null;

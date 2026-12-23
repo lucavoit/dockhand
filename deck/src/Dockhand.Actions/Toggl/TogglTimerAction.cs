@@ -138,7 +138,8 @@ public sealed class TogglTimerAction(TogglService toggl) : DeckAction<TogglTimer
 }
 
 /// <summary>
-/// toggl.knob: turn to pick a project (shown on the Toggl timer key), press to start it. Pressing
+/// toggl.knob: opens the project menu (see its registration). What is here runs only where menus
+/// can't be shown: turn to pick a project (shown on the Toggl timer key), press to start it. Pressing
 /// without a pick stops the running timer, or resumes the last one.
 /// </summary>
 public sealed class TogglKnobAction(TogglService toggl) : DeckAction
