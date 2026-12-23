@@ -371,6 +371,20 @@ public sealed class EditorTests : IDisposable
 
             Click(window, "AddKey_Pad 1");
             Assert.Equal(2, session.Document.Profile.Pads!["Pad 1"].Keys.Count);
+
+            // A knob on the pad: an action that turns gets a shortcut per direction.
+            var volume = session.Catalog.Registry.Get("media.volume")!;
+            var items = window.GetLogicalDescendantsOfType<Avalonia.Controls.ComboBox>().Single(c => c.Name == "PadAction_Pad 1_1");
+            items.SelectedIndex = items.Items.Cast<string>().ToList().IndexOf(volume.Group is { Length: > 0 } g ? $"{g} \u00B7 {volume.DisplayName}" : volume.DisplayName);
+            Dispatcher.UIThread.RunJobs();
+            Click(window, "PadLearn_Pad 1_1_turnLeft");
+            window.KeyPress(Avalonia.Input.Key.F14, Avalonia.Input.RawInputModifiers.None, Avalonia.Input.PhysicalKey.F14, null);
+            Click(window, "PadLearn_Pad 1_1_turnRight");
+            window.KeyPress(Avalonia.Input.Key.F15, Avalonia.Input.RawInputModifiers.None, Avalonia.Input.PhysicalKey.F15, null);
+            Dispatcher.UIThread.RunJobs();
+            var knob = session.Document.Profile.Pads!["Pad 1"].Keys[1]!;
+            Assert.Equal(("F14", "F15"), (knob.TurnLeft, knob.TurnRight));
+            Assert.Equal(["F13", "F14", "F15"], session.Document.Profile.AllInputs().Select(i => i.Chord));
             if (Environment.GetEnvironmentVariable("DOCKHAND_SCREENSHOTS") is { Length: > 0 } output)
             {
                 window.Height = 900;

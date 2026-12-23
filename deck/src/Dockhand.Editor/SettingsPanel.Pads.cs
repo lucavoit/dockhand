@@ -12,7 +12,7 @@ internal sealed partial class SettingsPanel
 {
     private Dictionary<string, Pad> _pads = new(StringComparer.OrdinalIgnoreCase);
     private bool _padsLoaded;
-    private (string Pad, int Key)? _listeningPad;
+    private (string Pad, int Key, string Which)? _listeningPad;
 
     private void SavePads() =>
         _session.SetPads(_pads.Count == 0 ? null : _pads.ToDictionary(p => p.Key, p => new Pad { Keys = [.. p.Value.Keys] }, StringComparer.OrdinalIgnoreCase));
@@ -36,7 +36,7 @@ internal sealed partial class SettingsPanel
         }
         var intro = Section("Pads with their own keys",
             "Instead of standing in for a key of the deck, a pad key can run its own action. Add a pad, add a key for each button on it, press Learn and hit "
-            + "the button, and pick what it does. Knob-like keys can also turn: write their left and right shortcuts as turnLeft and turnRight in the profile.");
+            + "the button, and pick what it does. Actions that turn (volume, brightness) also get a shortcut for each turning direction.");
         var actions = PadActions();
         foreach (var name in _pads.Keys.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList())
             BuildPad(name, _pads[name], actions);
@@ -102,7 +102,7 @@ internal sealed partial class SettingsPanel
         {
             var index = at;
             var key = pad.Keys[at] ??= new PadKey();
-            var listening = _listeningPad == (name, index);
+            var listening = _listeningPad == (name, index, InputBinding.Press);
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions("170,*,Auto,Auto"), Margin = new Thickness(0, 4, 0, 0) };
             var chord = new TextBlock
             {
@@ -136,7 +136,7 @@ internal sealed partial class SettingsPanel
                 else
                 {
                     // Windows would swallow the shortcut before this window sees it, so release it first.
-                    _listeningPad = (name, index);
+                    _listeningPad = (name, index, InputBinding.Press);
                     key.Chord = null;
                     SavePads();
                 }
@@ -157,6 +157,12 @@ internal sealed partial class SettingsPanel
                 row.Children.Add(c);
             card.Children.Add(row);
 
+            if (key.Action.Length > 0 && actions.Find(a => string.Equals(a.Id, key.Action, StringComparison.OrdinalIgnoreCase))?.CanTurn == true)
+            {
+                // A knob on the pad sends one shortcut per direction; each turns the action by one step.
+                card.Children.Add(TurnRow(name, index, key, InputBinding.TurnLeft, "Turn left", key.TurnLeft, pad));
+                card.Children.Add(TurnRow(name, index, key, InputBinding.TurnRight, "Turn right", key.TurnRight, pad));
+            }
             if (key.Action.Length > 0)
             {
                 var fields = _session.Catalog.Fields(key.Action).Where(f => !f.IsLook && !f.Advanced).ToList();
@@ -173,6 +179,59 @@ internal sealed partial class SettingsPanel
             card.Children.Add(new TextBlock { Text = "No keys yet. Add one for each button on the pad.", Foreground = Ui.Dim });
     }
 
+    private Grid TurnRow(string name, int index, PadKey key, string which, string label, string? chord, Pad pad)
+    {
+        var listening = _listeningPad == (name, index, which);
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("170,*,Auto,Auto"), Margin = new Thickness(0, 0, 0, 0) };
+        var text = new TextBlock
+        {
+            Text = listening ? "Press the key on the pad\u2026" : string.IsNullOrWhiteSpace(chord) ? "none" : chord,
+            Foreground = listening ? Ui.Amber : string.IsNullOrWhiteSpace(chord) ? Ui.Dim : Ui.Text, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(16, 0, 0, 0),
+        };
+        var title = new TextBlock { Text = label, Foreground = Ui.Dim, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0) };
+        var learn = Ui.Button(listening ? "Cancel" : "Learn", "ghost", "Then turn the knob that way, or press its key");
+        learn.Name = $"PadLearn_{name}_{index}_{which}";
+        learn.Click += (_, _) =>
+        {
+            if (listening)
+            {
+                _listeningPad = null;
+            }
+            else
+            {
+                _listeningPad = (name, index, which);
+                SetTurn(key, which, null);
+                SavePads();
+            }
+            RebuildInputs();
+        };
+        var clear = Ui.Button("Clear", "ghost");
+        clear.Name = $"PadClear_{name}_{index}_{which}";
+        clear.Click += (_, _) =>
+        {
+            SetTurn(key, which, null);
+            SavePads();
+            RebuildInputs();
+        };
+        Grid.SetColumn(title, 1);
+        Grid.SetColumn(learn, 2);
+        Grid.SetColumn(clear, 3);
+        foreach (var c in new Avalonia.Controls.Control[] { text, title, learn, clear })
+            row.Children.Add(c);
+        return row;
+    }
+
+    private static void SetTurn(PadKey key, string which, string? chord)
+    {
+        if (which == InputBinding.TurnLeft)
+            key.TurnLeft = chord;
+        else if (which == InputBinding.TurnRight)
+            key.TurnRight = chord;
+        else
+            key.Chord = chord;
+    }
+
     /// <summary>While a pad key learns, takes the next key as its shortcut. True if the key was used up.</summary>
     private bool CapturePad(Avalonia.Input.Key key, Avalonia.Input.KeyModifiers modifiers)
     {
@@ -186,7 +245,7 @@ internal sealed partial class SettingsPanel
         }
         if (ChordCapture.Format(key, modifiers) is not { } chord)
             return true;
-        (pad.Keys[at.Key] ??= new PadKey()).Chord = chord;
+        SetTurn(pad.Keys[at.Key] ??= new PadKey(), at.Which, chord);
         _listeningPad = null;
         SavePads();
         RebuildInputs();
