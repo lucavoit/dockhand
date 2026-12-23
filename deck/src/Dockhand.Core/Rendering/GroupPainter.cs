@@ -11,6 +11,11 @@ public sealed record GroupIndicator(string Mode, string Text, string? Icon, bool
 /// <summary>The live data one drawing of a group needs.</summary>
 public sealed record GroupFrame(DateTime Now, IReadOnlyList<GroupMetric> Metrics, GroupTrack? Track, AnimatedImage? Picture, GroupAppFace? App = null)
 {
+    private static readonly System.Diagnostics.Stopwatch Clock = System.Diagnostics.Stopwatch.StartNew();
+
+    /// <summary>The picture's frame for this moment: for a GIF, the one that is due; all groups play in step.</summary>
+    public SKImage? PictureFrame { get; } = Picture?.FrameAt(Clock.Elapsed);
+
     private static readonly ConcurrentDictionary<string, (DateTime Stamp, AnimatedImage? Image)> Pictures = new(StringComparer.OrdinalIgnoreCase);
 
     public static GroupFrame Take(KeyGroup group, IGroupData? data, DateTime now, GroupAppFace? app = null) => new(
@@ -41,7 +46,7 @@ public sealed record GroupFrame(DateTime Now, IReadOnlyList<GroupMetric> Metrics
             ? $"{t.Title}|{t.Artist}|{t.Playing}|{t.Cover?.UniqueId}|{(GroupLayouts.Resolve(group.Show, group.Layout, group.Columns, group.Rows) == GroupLayouts.Side && group.Columns >= 3 ? (long)t.Position.TotalSeconds / 5 : 0)}"
             : "none",
         GroupOptions.AppKind => App is { } a ? $"{a.Title}|{a.Value}|{a.Progress:0.00}|{a.Icon}|{a.Color}|{a.Badge}" : "none",
-        _ => Picture is null ? "-" : "picture",
+        _ => PictureFrame is null ? "-" : $"picture{PictureFrame.UniqueId}",
     };
 }
 
@@ -130,8 +135,8 @@ public static class GroupPainter
                 break;
             default:
                 canvas.Clear(SKColors.Black);
-                if (f.Picture is { } picture)
-                    CoverFit(canvas, picture.FrameAt(TimeSpan.Zero), w, h);
+                if (f.PictureFrame is { } picture)
+                    CoverFit(canvas, picture, w, h);
                 else if (IconLibrary.Contains(g.Image))
                     c.Icon(g.Image!, w / 2, h / 2, Math.Min(w, h) * 0.8f, IconLibrary.KeyColor(g.Image) ?? Theme.Accent);
                 break;

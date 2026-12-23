@@ -46,7 +46,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     private long _previewLeaseUntil;
     private static readonly TimeSpan PreviewLease = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan IdleCheck = TimeSpan.FromSeconds(15);
-    private static readonly TimeSpan GroupTick = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan GroupTick = TimeSpan.FromMilliseconds(200); // a GIF in a group moves at up to 5 frames a second
     private readonly object _saverGate = new();
     private readonly Stopwatch _saverClock = new();
     private Timer? _saverTimer;
@@ -869,7 +869,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         Upload(session, page, key, KeyRenderer.Render(session.Model, Draw, _profile.Style), cache: false);
     }
 
-    /// <summary>Once a second: draws a group again when what it shows has changed (the minute, a reading, the song).</summary>
+    /// <summary>Five times a second, which is cheap because nothing is drawn unless it changed: draws a group again when what it shows has changed (the minute, a reading, the song).</summary>
     private void TickGroups()
     {
         try

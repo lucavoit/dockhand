@@ -146,6 +146,23 @@ public sealed class GroupTests : IDisposable
     }
 
     [Fact]
+    public async Task A_gif_in_a_group_moves()
+    {
+        const string twoFrameGif = "R0lGODlhBAAEAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQACgAAACwAAAAABAAEAAAICQABCBxIsCCAgAAh+QQBFAABACwAAAAABAAEAIEAAP8AAAAAAAAAAAAICQABCBxIsCCAgAA7";
+        Directory.CreateDirectory(_dir);
+        var path = Path.Combine(_dir, "two.gif");
+        File.WriteAllBytes(path, Convert.FromBase64String(twoFrameGif));
+        var group = new KeyGroup { Columns = 2, Rows = 1, Show = "image", Image = path };
+        var stamps = new HashSet<string>();
+        for (var i = 0; i < 30; i++)
+        {
+            stamps.Add(GroupFrame.Take(group, null, DateTime.Now).Stamp(group));
+            await Task.Delay(20);
+        }
+        Assert.True(stamps.Count >= 2, "the stamp changes with the frame, so the deck draws the group again");
+    }
+
+    [Fact]
     public void Stamp_changes_with_the_minute_and_the_song_not_with_seconds()
     {
         var group = new KeyGroup { Columns = 2, Rows = 1, Show = "clock" };
