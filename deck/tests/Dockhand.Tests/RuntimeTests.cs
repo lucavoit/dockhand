@@ -287,6 +287,69 @@ public sealed class RuntimeTests : IAsyncDisposable
         Assert.True(runtime.IsAsleep);
     }
 
+    /// <summary>Standby locks the PC and leaves a connection that takes presses but shows no pictures.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Keys_come_back_after_standby(bool unlockFirst)
+    {
+        var host = await StartAsync();
+        var runtime = host.Services.GetRequiredService<DeckRuntime>();
+        runtime.ResumeDelay = TimeSpan.FromMilliseconds(100);
+        host.Services.GetRequiredService<GateService>().Open();
+        await Wait.Until(() => LastFrame(0) is { } f && IsColor(f, SKColors.Red), because: "live render");
+        runtime.SetLocked(true);
+        await Wait.Until(() => LastFrame(0) is { } f && IsColor(f, SKColors.Black), because: "screensaver frame");
+        var old = _device.Stream!;
+        old.HalfDead = true;
+
+        if (unlockFirst)
+            runtime.SetLocked(false);
+        runtime.OnPcResumed();
+        runtime.OnPcResumed(); // Windows sends several signals; one reconnect is enough
+        await Wait.Until(() => !ReferenceEquals(_device.Stream, old), because: "opened afresh");
+        var fresh = _device.Stream!;
+        if (!unlockFirst)
+        {
+            await Wait.Until(() => LastFrame(0) is not null, because: "screensaver again");
+            Assert.True(runtime.IsScreensaverOn);
+            Assert.All(fresh.Frames(Model.PacketSize), f => Assert.False(f.Key == 0 && IsColor(f.Jpeg, SKColors.Red), "no key shows while locked"));
+            runtime.SetLocked(false);
+        }
+        await Wait.Until(() => LastFrame(0) is { } f && IsColor(f, SKColors.Red), because: "keys are back");
+        var downs = CounterAction.Downs;
+        fresh.Press(0x01);
+        await Wait.Until(() => CounterAction.Downs > downs, because: "keys work");
+        await Task.Delay(200);
+        Assert.Same(fresh, _device.Stream);
+    }
+
+    [Fact]
+    public async Task A_screen_turned_off_stays_off_when_the_pc_wakes()
+    {
+        var host = await StartAsync();
+        var runtime = host.Services.GetRequiredService<DeckRuntime>();
+        var old = _device.Stream!;
+        runtime.Sleep();
+        runtime.ReconnectDeck();
+        Assert.NotSame(old, _device.Stream);
+        Assert.True(runtime.IsAsleep);
+        await Wait.Until(() => _device.Stream!.Writes.Any(w => w.AsSpan(6, 3).SequenceEqual("HAN"u8)), because: "screen off again");
+        _device.Stream!.Press(0x01);
+        await Wait.Until(() => !runtime.IsAsleep, because: "a press wakes it");
+    }
+
+    [Fact]
+    public async Task A_deck_that_fails_on_the_first_write_is_opened_again()
+    {
+        var host = await StartAsync();
+        var runtime = host.Services.GetRequiredService<DeckRuntime>();
+        _device.FailNext = true;
+        runtime.ReconnectDeck();
+        var failed = _device.Stream;
+        await Wait.Until(() => !ReferenceEquals(_device.Stream, failed) && LastFrame(1) is not null, because: "retried");
+    }
+
     [Fact]
     public async Task Screensaver_while_locked_can_be_turned_off()
     {
@@ -360,6 +423,11 @@ public sealed class RuntimeTests : IAsyncDisposable
             await Wait.Until(() => runtime.IsScreensaverOn, because: "locked");
             PostMessageW(tray.Window, 0x02B1, 8, 0);
             await Wait.Until(() => !runtime.IsScreensaverOn, because: "unlocked");
+
+            Assert.True(tray.WatchesDisplay);
+            var before = _device.Stream;
+            PostMessageW(tray.Window, 0x0218, 0x12, 0); // the PC woke up
+            await Wait.Until(() => !ReferenceEquals(_device.Stream, before), because: "deck opened afresh");
         }
         finally
         {

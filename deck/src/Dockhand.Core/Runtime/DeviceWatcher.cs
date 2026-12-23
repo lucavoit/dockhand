@@ -80,7 +80,30 @@ public sealed class DeviceWatcher : IHostedService, IDisposable
 
     private void OnDevicesChanged(object? sender, EventArgs e) => TryConnect();
 
-    public void TryConnect()
+    /// <summary>
+    /// Closes the deck and opens it afresh. After standby the old connection can be half dead: presses
+    /// arrive, pictures are accepted but never shown, and nothing reports an error.
+    /// </summary>
+    /// <param name="showCached">False while something else than the keys should show (screensaver, screen off).</param>
+    public void Reconnect(bool showCached = true)
+    {
+        DeckSession? old;
+        lock (_gate)
+        {
+            if (_stopped)
+                return;
+            old = Current;
+            Current = null;
+            old?.Connection.Dispose(); // inside the lock: nobody may open the deck before it is closed
+        }
+        if (old is not null)
+            Disconnected?.Invoke(old);
+        TryConnect(showCached);
+    }
+
+    public void TryConnect() => TryConnect(showCached: true);
+
+    private void TryConnect(bool showCached)
     {
         DeckSession? session = null;
         lock (_gate)
@@ -107,20 +130,21 @@ public sealed class DeviceWatcher : IHostedService, IDisposable
             {
                 var stream = _source.Open(candidate);
                 var connection = new DeckConnection(stream, candidate, _loggers.CreateLogger<DeckConnection>());
-                connection.Start(profile.Brightness);
-
                 // Instant-on: whatever the keys showed last time, before anything else loads.
                 var page = _cache.LoadLastPage(candidate.Model) is { } last && profile.Pages.ContainsKey(last) ? last : profile.FirstPage;
                 var hashes = new Dictionary<int, string>();
-                foreach (var (key, jpeg) in _cache.Load(candidate.Model, page))
-                {
-                    connection.QueueFrame(key, jpeg);
+                var frames = showCached ? _cache.Load(candidate.Model, page) : new Dictionary<int, byte[]>();
+                foreach (var (key, jpeg) in frames)
                     hashes[key] = FrameCache.Hash(jpeg);
-                }
 
+                // Listen before starting: a deck that isn't ready yet (just woken) can fail on the first write.
                 session = new DeckSession(connection, page, hashes);
-                connection.Faulted += _ => OnFaulted(session);
+                var opened = session;
+                connection.Faulted += _ => OnFaulted(opened);
                 Current = session;
+                connection.Start(profile.Brightness);
+                foreach (var (key, jpeg) in frames)
+                    connection.QueueFrame(key, jpeg);
                 _waitingLogged = false;
                 _log.LogInformation("Connected to {Model}, pushed {Frames} cached frame(s) for page '{Page}'", candidate.Model, hashes.Count, page);
             }
