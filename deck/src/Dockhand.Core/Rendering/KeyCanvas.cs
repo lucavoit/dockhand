@@ -497,15 +497,33 @@ public sealed class KeyCanvas
     }
 
     /// <summary>
-    /// Draws this key's part of a picture spread over a grid of keys (screensaver). The picture
-    /// covers the whole grid, cropped to fit, like a desktop wallpaper.
+    /// Draws this key's part of a picture spread over a grid of keys (screensaver), placed like a
+    /// desktop wallpaper: <paramref name="fit"/> is one of <see cref="Configuration.ScreenSettings"/>'s choices,
+    /// <paramref name="zoom"/> makes the result larger or smaller.
     /// </summary>
-    public void Tile(SKImage image, int column, int row, int columns, int rows)
+    public void Spread(SKImage image, int column, int row, int columns, int rows, string fit = "fill", float zoom = 1)
     {
-        var scale = Math.Max(columns * Size / image.Width, rows * Size / image.Height);
-        var offsetX = (columns * Size - image.Width * scale) / 2;
-        var offsetY = (rows * Size - image.Height * scale) / 2;
-        var dest = SKRect.Create(offsetX - column * Size, offsetY - row * Size, image.Width * scale, image.Height * scale);
+        var (width, height) = (columns * Size, rows * Size);
+        var (x, y) = (width / image.Width, height / image.Height);
+        var (scaleX, scaleY) = fit switch
+        {
+            Configuration.ScreenSettings.Fit => (Math.Min(x, y), Math.Min(x, y)),
+            Configuration.ScreenSettings.Stretch => (x, y),
+            Configuration.ScreenSettings.Tile or Configuration.ScreenSettings.Center => (1, 1),
+            _ => (Math.Max(x, y), Math.Max(x, y)),
+        };
+        (scaleX, scaleY) = (scaleX * zoom, scaleY * zoom);
+        if (fit == Configuration.ScreenSettings.Tile)
+        {
+            var place = SKMatrix.CreateScaleTranslation(scaleX, scaleY, -column * Size, -row * Size);
+            using var paint = new SKPaint();
+            using var shader = image.ToShader(SKShaderTileMode.Repeat, SKShaderTileMode.Repeat, new SKSamplingOptions(SKCubicResampler.Mitchell), place);
+            paint.Shader = shader;
+            Canvas.DrawPaint(paint);
+            return;
+        }
+        var (w, h) = (image.Width * scaleX, image.Height * scaleY);
+        var dest = SKRect.Create((width - w) / 2 - column * Size, (height - h) / 2 - row * Size, w, h);
         Canvas.DrawImage(image, dest, new SKSamplingOptions(SKCubicResampler.Mitchell));
     }
 
