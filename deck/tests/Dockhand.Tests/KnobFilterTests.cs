@@ -15,9 +15,9 @@ public sealed class KnobFilterTests
     public void A_bouncing_contact_counts_as_one_press()
     {
         Assert.True(Down(0));
-        Assert.True(Up(8));
+        Assert.False(Up(8)); // not let go yet: a knob held for a long press must not end here
         Assert.False(Down(15));
-        Assert.False(Up(120));
+        Assert.True(Up(120));
 
         // Bounce when letting go after a long press.
         Assert.True(Down(1000));

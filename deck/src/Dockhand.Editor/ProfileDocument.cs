@@ -232,15 +232,20 @@ public sealed class ProfileDocument
         Profile.Pages = pages;
         if (string.Equals(Profile.StartPage, from, StringComparison.OrdinalIgnoreCase))
             Profile.StartPage = to;
+        JsonElement? Renamed(string action, JsonElement? settings)
+        {
+            if (action != "deck.page" || settings is not { ValueKind: JsonValueKind.Object } s
+                || !s.TryGetProperty("page", out var target) || !string.Equals(target.GetString(), from, StringComparison.OrdinalIgnoreCase))
+                return settings;
+            var obj = System.Text.Json.Nodes.JsonNode.Parse(s.GetRawText())!.AsObject();
+            obj["page"] = to;
+            return JsonSerializer.SerializeToElement(obj);
+        }
         foreach (var slot in Slots().Select(s => s.Slot).Concat(Profile.Menus.Values.SelectMany(m => m.Entries ?? [])))
         {
-            if (slot.Action == "deck.page" && slot.Settings is { ValueKind: JsonValueKind.Object } s
-                && s.TryGetProperty("page", out var target) && string.Equals(target.GetString(), from, StringComparison.OrdinalIgnoreCase))
-            {
-                var obj = System.Text.Json.Nodes.JsonNode.Parse(s.GetRawText())!.AsObject();
-                obj["page"] = to;
-                slot.Settings = JsonSerializer.SerializeToElement(obj);
-            }
+            slot.Settings = Renamed(slot.Action, slot.Settings);
+            foreach (var extra in slot.Extras)
+                extra.Settings = Renamed(extra.Action, extra.Settings);
         }
         Changed();
     }
@@ -265,9 +270,12 @@ public sealed class ProfileDocument
         where item.slot is not null
         select (page.Key, new Control(list.Item1, item.index), item.slot);
 
+    /// <summary>The menus a control opens, with any kind of press.</summary>
+    private static IEnumerable<string> MenusOf(Slot slot) => slot.Extras.Select(e => e.Menu).Prepend(slot.Menu).OfType<string>();
+
     /// <summary>The controls that open a menu.</summary>
     public IReadOnlyList<(string Page, Control Control)> OpenersOf(string menu) =>
-        [.. Slots().Where(s => string.Equals(s.Slot.Menu, menu, StringComparison.OrdinalIgnoreCase)).Select(s => (s.Page, s.Control))];
+        [.. Slots().Where(s => MenusOf(s.Slot).Contains(menu, StringComparer.OrdinalIgnoreCase)).Select(s => (s.Page, s.Control))];
 
     /// <summary>Adds a menu, or replaces the one with that name.</summary>
     public void SetMenu(string name, DeckMenu menu, string? mergeKey = null)
@@ -289,7 +297,13 @@ public sealed class ProfileDocument
         // Keep the order: rebuild the dictionary.
         Profile.Menus = Profile.Menus.ToDictionary(m => string.Equals(m.Key, from, StringComparison.OrdinalIgnoreCase) ? to : m.Key, m => m.Value, StringComparer.OrdinalIgnoreCase);
         foreach (var (page, control) in OpenersOf(from))
-            Get(page, control)!.Menu = to;
+        {
+            var slot = Get(page, control)!;
+            if (string.Equals(slot.Menu, from, StringComparison.OrdinalIgnoreCase))
+                slot.Menu = to;
+            foreach (var extra in slot.Extras.Where(e => string.Equals(e.Menu, from, StringComparison.OrdinalIgnoreCase)))
+                extra.Menu = to;
+        }
         Changed();
     }
 
@@ -303,8 +317,14 @@ public sealed class ProfileDocument
         foreach (var (page, control) in openers)
         {
             var slot = Get(page, control)!;
-            slot.Menu = null;
-            if (slot.Action.Length == 0 && slot.Display is null)
+            bool Opens(string? menu) => string.Equals(menu, name, StringComparison.OrdinalIgnoreCase);
+            if (Opens(slot.Menu))
+                slot.Menu = null;
+            if (Opens(slot.Double?.Menu))
+                slot.Double = null;
+            if (Opens(slot.Long?.Menu))
+                slot.Long = null;
+            if (slot.Action.Length == 0 && slot.Menu is null && slot.Display is null && !slot.Extras.Any())
                 Place(page, control, null);
         }
         Changed();

@@ -128,6 +128,12 @@ internal sealed class DeckOverlay(DeckRuntime runtime, ProfileStore profiles, IL
                 case HideMessage:
                     Hide(hwnd);
                     return IntPtr.Zero;
+                case KeyUpMessage:
+                    LetGo(hwnd, (uint)wParam.ToInt64());
+                    return IntPtr.Zero;
+                case WmLButtonUp or WmCaptureChanged:
+                    LetGo(hwnd, 0);
+                    return IntPtr.Zero;
                 case KeyMessage:
                     OnKey(hwnd, (uint)wParam.ToInt64(), lParam != IntPtr.Zero);
                     return IntPtr.Zero;
@@ -135,7 +141,10 @@ internal sealed class DeckOverlay(DeckRuntime runtime, ProfileStore profiles, IL
                     Refresh(hwnd);
                     return IntPtr.Zero;
                 case WmLButtonDown:
-                    Run(hwnd, _model.Click(X(lParam) / _scale, Y(lParam) / _scale));
+                    SetCapture(hwnd); // so that letting go outside is noticed too
+                    Run(hwnd, _model.Click(X(lParam) / _scale, Y(lParam) / _scale), by: 0);
+                    if (_held is null)
+                        ReleaseCapture();
                     Draw(hwnd);
                     return IntPtr.Zero;
                 case WmMouseMove:
@@ -189,6 +198,12 @@ internal sealed class DeckOverlay(DeckRuntime runtime, ProfileStore profiles, IL
         if (!_shown)
             return;
         _shown = false;
+        if (_held is { } held)
+        {
+            _held = null;
+            runtime.Simulate(new InputEvent(held.Control, InputKind.Up));
+        }
+        ReleaseCapture();
         KillTimer(hwnd, 1);
         Unhook();
         ShowWindow(hwnd, 0);
@@ -231,19 +246,37 @@ internal sealed class DeckOverlay(DeckRuntime runtime, ProfileStore profiles, IL
             >= 0x61 and <= 0x69 => _model.Digit((int)vk - 0x60),
             _ => null,
         };
-        Run(hwnd, command);
+        Run(hwnd, command, by: vk);
         Draw(hwnd);
     }
 
-    private void Run(IntPtr hwnd, OverlayCommand? command)
+    /// <summary>The control being pressed here, and by which keyboard key (0 = the mouse).</summary>
+    private (Control Control, uint By)? _held;
+
+    /// <summary>The key or mouse button came up. Together with the press this makes long presses work here too.</summary>
+    private void LetGo(IntPtr hwnd, uint by)
+    {
+        if (_held is not { } held || held.By != by)
+            return;
+        _held = null;
+        runtime.Simulate(new InputEvent(held.Control, InputKind.Up));
+        if (by == 0)
+            ReleaseCapture();
+        // A press that can still become a double press keeps the window open for the second one.
+        var page = profiles.Current.Pages.GetValueOrDefault(runtime.CurrentPage);
+        if (profiles.Current.Popup?.CloseAfterPress == true && page?.Get(held.Control)?.Double is null)
+            Hide(hwnd);
+    }
+
+    private void Run(IntPtr hwnd, OverlayCommand? command, uint by)
     {
         switch (command)
         {
             case OverlayCommand.PressControl press:
+                if (_held is { } before)
+                    runtime.Simulate(new InputEvent(before.Control, InputKind.Up));
+                _held = (press.Control, by);
                 runtime.Simulate(new InputEvent(press.Control, InputKind.Down));
-                runtime.Simulate(new InputEvent(press.Control, InputKind.Up));
-                if (profiles.Current.Popup?.CloseAfterPress == true)
-                    Hide(hwnd);
                 break;
             case OverlayCommand.TurnKnob turn:
                 runtime.Simulate(new InputEvent(Control.Knob(turn.Index), InputKind.Turn, turn.Delta));
@@ -273,12 +306,16 @@ internal sealed class DeckOverlay(DeckRuntime runtime, ProfileStore profiles, IL
             var injected = (flags & 0x10) != 0;
             if (!injected && message is WmKeyDown or WmSysKeyDown && Handled.Contains(vk) && !Held(0x11) && !Held(0x12) && !Held(0x5B) && !Held(0x5C))
             {
-                _swallowed.Add(vk);
+                if (!_swallowed.Add(vk) && vk is 0x0D or 0x20 or >= 0x31 and <= 0x39 or >= 0x61 and <= 0x69)
+                    return new IntPtr(1); // held down: the keyboard repeats, the deck's key doesn't
                 PostMessageW(_hwnd, KeyMessage, new IntPtr(vk), Held(0x10) ? new IntPtr(1) : IntPtr.Zero);
                 return new IntPtr(1);
             }
             if (message is WmKeyUp or WmSysKeyUp && _swallowed.Remove(vk))
+            {
+                PostMessageW(_hwnd, KeyUpMessage, new IntPtr(vk), IntPtr.Zero);
                 return new IntPtr(1); // the key was ours, so the matching release must not reach the other app
+            }
         }
         return CallNextHookEx(IntPtr.Zero, code, wParam, lParam);
     }
@@ -365,9 +402,9 @@ internal sealed class DeckOverlay(DeckRuntime runtime, ProfileStore profiles, IL
 
     // ---- Win32 ----
 
-    private const int ToggleMessage = 0x8001, HideMessage = 0x8002, KeyMessage = 0x8003;
+    private const int ToggleMessage = 0x8001, HideMessage = 0x8002, KeyMessage = 0x8003, KeyUpMessage = 0x8004;
     private const int WmClose = 0x0010, WmDestroy = 0x0002, WmTimer = 0x0113, WmMouseMove = 0x0200, WmMouseWheel = 0x020A, WmMouseActivate = 0x0021;
-    private const int WmLButtonDown = 0x0201, WmRButtonDown = 0x0204, WmMButtonDown = 0x0207;
+    private const int WmLButtonDown = 0x0201, WmLButtonUp = 0x0202, WmCaptureChanged = 0x0215, WmRButtonDown = 0x0204, WmMButtonDown = 0x0207;
     private const int WmKeyDown = 0x0100, WmKeyUp = 0x0101, WmSysKeyDown = 0x0104, WmSysKeyUp = 0x0105;
     private const int MaNoActivate = 3, WhKeyboardLl = 13, WhMouseLl = 14;
     private const int WsPopup = unchecked((int)0x80000000);
@@ -417,6 +454,8 @@ internal sealed class DeckOverlay(DeckRuntime runtime, ProfileStore profiles, IL
     [DllImport("user32.dll")] private static extern IntPtr DispatchMessageW(ref Msg msg);
     [DllImport("user32.dll")] private static extern bool PostMessageW(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] private static extern void PostQuitMessage(int code);
+    [DllImport("user32.dll")] private static extern IntPtr SetCapture(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool ReleaseCapture();
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hwnd, int command);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, int flags);
     [DllImport("user32.dll", SetLastError = true)] private static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr screen, ref Point at, ref Point size, IntPtr source, ref Point from, int key, ref BlendFunction blend, int flags);

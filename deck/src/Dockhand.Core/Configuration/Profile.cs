@@ -28,6 +28,10 @@ public sealed class Profile
     /// <summary>On-screen deck: shortcut and behaviour.</summary>
     public PopupSettings? Popup { get; set; }
 
+    /// <summary>Timing and signs of double and long presses; null = the defaults.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PressSettings? Presses { get; set; }
+
     /// <summary>Phone and browser remote on the local network.</summary>
     public RemoteSettings? Remote { get; set; }
 
@@ -207,6 +211,33 @@ public sealed class Slot
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Menu { get; set; }
 
+    /// <summary>What pressing twice quickly does; null = nothing of its own.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ExtraPress? Double { get; set; }
+
+    /// <summary>What holding the control does; null = nothing of its own.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ExtraPress? Long { get; set; }
+
+    /// <summary>
+    /// With a <see cref="Double"/> or <see cref="Long"/>: the normal press runs at the first touch instead of
+    /// waiting for what follows. A double or long press then runs it too.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PressAtOnce { get; set; }
+
+    /// <summary>Whether the key shows that it has more presses; null = what <see cref="PressSettings.Marks"/> says.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Marks { get; set; }
+
+    /// <summary>The double and the long press, if set.</summary>
+    [JsonIgnore]
+    public IEnumerable<ExtraPress> Extras => new[] { Double, Long }.OfType<ExtraPress>();
+
+    /// <summary>True if nothing is shown or done here, so the control counts as empty.</summary>
+    [JsonIgnore]
+    public bool IsEmpty => Action.Length == 0 && Menu is null && Display is null or { Action.Length: 0 } && !Extras.Any();
+
     /// <summary>An early version kept a knob's menu here; <see cref="ProfileJson.Parse"/> moves it to <see cref="Profile.Menus"/>.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DeckMenu? Popup { get; set; }
@@ -234,7 +265,8 @@ public sealed class Slot
 
     /// <summary>Identity used to decide whether a key's action must be re-created after an edit.</summary>
     internal string Fingerprint => Action + "\u0001" + Title + "\u0001" + (Settings?.GetRawText() ?? "") + "\u0001" + StyleKey(Style)
-        + "\u0001" + Menu + "\u0001" + Display?.Fingerprint + "\u0001" + Indicator;
+        + "\u0001" + Menu + "\u0001" + Display?.Fingerprint + "\u0001" + Indicator
+        + "\u0001" + Double?.Fingerprint + "\u0001" + Long?.Fingerprint + "\u0001" + PressAtOnce + "\u0001" + Marks;
 
     internal static string StyleKey(KeyStyle? style) =>
         style is null || style.IsEmpty ? "" : $"{style.Preset}|{style.Font}|{style.TextColor}|{style.TextSize}|{style.IconSize}|{style.Background}";

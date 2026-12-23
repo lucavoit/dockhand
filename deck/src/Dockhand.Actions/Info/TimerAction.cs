@@ -31,18 +31,14 @@ public sealed class TimerSettings
 }
 
 /// <summary>
-/// info.timer: a stopwatch or countdown. Press starts and pauses; a double press or holding the
-/// key for a second resets. On a knob, turning sets the countdown a minute at a time.
+/// info.timer: a stopwatch or countdown. Press starts and pauses; a double or long press
+/// resets. On a knob, turning sets the countdown a minute at a time.
 /// </summary>
 public sealed class TimerAction : DeckAction<TimerSettings>
 {
-    private static readonly TimeSpan DoublePress = TimeSpan.FromMilliseconds(400);
-    private static readonly TimeSpan Hold = TimeSpan.FromMilliseconds(900);
-
     private readonly Stopwatch _running = new();
     private readonly Func<long> _now;
     private TimeSpan _offset;          // countdown: extra time set by the knob
-    private long _downAt = -1, _lastPressAt = long.MinValue / 2;
     private bool _finished, _beeped;
 
     [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
@@ -68,28 +64,12 @@ public sealed class TimerAction : DeckAction<TimerSettings>
 
     public override Task OnKeyDownAsync()
     {
-        _downAt = _now();
-        return Task.CompletedTask;
-    }
-
-    public override Task OnKeyUpAsync()
-    {
-        var now = _now();
-        var held = _downAt >= 0 ? now - _downAt : 0;
-        _downAt = -1;
-        if (_finished || held >= Hold.TotalMilliseconds || now - _lastPressAt <= DoublePress.TotalMilliseconds)
-        {
-            Reset();
-            _lastPressAt = long.MinValue / 2;
-        }
+        if (_finished)
+            Reset(); // the first press only quiets it
+        else if (_running.IsRunning)
+            _running.Stop();
         else
-        {
-            if (_running.IsRunning)
-                _running.Stop();
-            else
-                _running.Start();
-            _lastPressAt = now;
-        }
+            _running.Start();
         Redraw();
         return Task.CompletedTask;
     }
@@ -101,6 +81,15 @@ public sealed class TimerAction : DeckAction<TimerSettings>
         var next = _offset + TimeSpan.FromMinutes(ticks);
         if (Length - _offset + next >= TimeSpan.FromSeconds(10))
             _offset = next;
+        Redraw();
+        return Task.CompletedTask;
+    }
+
+    public override string? OwnExtraPress => "Reset";
+
+    public override Task OnOwnExtraPressAsync()
+    {
+        Reset();
         Redraw();
         return Task.CompletedTask;
     }
