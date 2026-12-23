@@ -9,8 +9,6 @@
     <ApplicationIcon>Assets\dockhand.ico</ApplicationIcon>
     <ServerGarbageCollection>false</ServerGarbageCollection>
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
-    <!-- Small and quiet beats fast here: a program that runs all day and draws a few keys. "Dockhand loadtest" shows the difference. -->
-    <TieredPGO>false</TieredPGO>
     <InvariantGlobalization>false</InvariantGlobalization>
   </PropertyGroup>
   <!-- dotnet publish -r win-x64: one self-contained exe, pre-compiled for fast start-up. -->
@@ -19,13 +17,11 @@
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <PublishReadyToRun>true</PublishReadyToRun>
+    <!-- A compressed file is half as big, but unpacks itself into memory at every start: 180 MB instead of 70 MB while running. -->
     <EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
     <CopyDebugSymbolFilesFromPackages>false</CopyDebugSymbolFilesFromPackages>
     <DebugType>none</DebugType>
   </PropertyGroup>
-  <ItemGroup>
-    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
-  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Dockhand.Actions\Dockhand.Actions.csproj" />
     <!-- The editor's assemblies (Avalonia) are only loaded by "Dockhand edit", not by the running deck. -->

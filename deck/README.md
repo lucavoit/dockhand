@@ -341,6 +341,23 @@ Dockhand ctl connect list                  # allowed apps, online or not
 Dockhand ctl connect revoke <app>          # take an app's permission away
 ```
 
+## Load test
+
+Dockhand runs all day, so it should cost next to nothing. `Dockhand loadtest` runs the real app for about
+a minute and a half on a deck that exists only in memory, and prints processor use, pictures and data sent, memory, and
+the time from a press to the first picture. It covers a resting deck, running timers and PC stats with and
+without visuals, quick presses and page changes, a new album cover every three seconds, six GIFs, and 300
+page changes in a row to find memory that is never given back. It leaves your deck, profile and running
+Dockhand alone, and also says what that one uses.
+
+CI runs it on Windows with the published app for every PR and fails when a limit is passed. The limits stand
+next to each scenario in `src/Dockhand.Host/LoadTest.cs`, well above what a run needs, because CI machines
+vary. How fast the real deck takes pictures is a different question: *Check my deck's speed* in the editor.
+
+```powershell
+Start-Process Dockhand -ArgumentList loadtest, report.md -Wait   # or: Dockhand loadtest --only=gifs
+```
+
 ## CLI
 
 ```
@@ -348,6 +365,7 @@ Dockhand [--no-tray]              run (what the logon task starts)
 Dockhand start                    run in the background and return
 Dockhand edit                     open the editor (same as left-clicking the tray icon)
 Dockhand detect | test            hardware check
+Dockhand loadtest [report.md]     what Dockhand costs this PC (see Load test)
 Dockhand ctl status               page, brightness, every key's action, every service's state
 Dockhand popup                    open or close the on-screen deck
 Dockhand profile export <file>    profile + its pictures -> one .dockhand file
@@ -476,6 +494,8 @@ Decisions that shape the code, and why. New ones get added here.
 | **Day and night looks replace the deck's style, never a key's own** | The order is deck style, day or night look, the key's own style, so what is set by hand always wins. Text and icons move towards black or white where they couldn't be read; tests check that on every palette. | A second full set of styles per key. |
 | **Album colors tint backgrounds and icons only** | Three colors come from the cover (its largest field, a second one, its most vivid spot), toned down so text stays readable. States, red and amber keep theirs, so a red cover can't hide a muted mic. Tinted pictures aren't kept for the next start. | Recoloring everything. |
 | **Animations run by time, and wait for the deck** (`KeyAnimator`) | A picture is only sent when the deck has taken the last ones, at most 15 a second. A slow deck shows fewer steps, but a page change never takes longer and nothing piles up. Presses count for the new page from the start. | A fixed number of steps, which would lag behind on a slow deck. |
+| **The app file isn't compressed** | Compressed it is half the size on disk, but unpacks itself into memory at every start. Measured on Windows: 180 MB while running instead of 70 MB. | A smaller `Dockhand.exe`. |
+| **The load test runs the real app on a deck in memory** (`Dockhand loadtest`) | The same measurement works in CI and on any PC, without a deck and without touching the one that is there. It counts processor time rather than elapsed time, so a slow machine changes little. | Timing single functions, which says nothing about a program that mostly waits. |
 | **MSI via InstallKit, for all users, autostart from Task Scheduler** | The installer adds a task that starts Dockhand when you sign in, without the Startup folder's delay. The deck itself runs without admin rights. | Startup folder shortcut. |
 
 ## Brand

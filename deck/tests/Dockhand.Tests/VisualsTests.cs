@@ -141,9 +141,10 @@ public sealed class VisualsTests : IAsyncDisposable
     {
         var runtime = await StartAsync($$"""{ "visuals": { "motion": { "press": "{{kind}}" } }, {{TwoPages}} }""");
         await Wait.Until(() => Shows(0, SKColors.Red) && Shows(1, SKColors.Red));
-        var (rest, other) = (Sent(0)[^1], Sent(1).Count);
+        var (rest, before, other) = (Sent(0)[^1], Sent(0).Count, Sent(1).Count);
         runtime.Simulate(new InputEvent(Control.Key(0), InputKind.Down));
-        await Wait.Until(() => !Sent(0)[^1].AsSpan().SequenceEqual(rest), because: "it moves");
+        // Looks through all pictures: on a busy PC the movement can be over before the next look at the last one.
+        await Wait.Until(() => Sent(0).Skip(before).Any(p => !p.AsSpan().SequenceEqual(rest)), because: "it moves");
         await Wait.Until(() => Sent(0)[^1].AsSpan().SequenceEqual(rest), because: "it comes to rest");
         Assert.Equal(other, Sent(1).Count);
     }

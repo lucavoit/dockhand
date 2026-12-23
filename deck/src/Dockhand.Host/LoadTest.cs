@@ -27,7 +27,7 @@ internal static class LoadTest
     private sealed record Result(Scenario Scenario, double Cpu, double PicturesPerSecond, double KilobytesPerSecond, double AllocatedPerMinute, double Memory, double? Reaction);
 
     /// <summary>All of them together, at the end and after collecting garbage.</summary>
-    private const double MaxMemory = 220, MaxGrowth = 15, MaxReaction = 100, MaxStart = 5000;
+    private const double MaxMemory = 110, MaxGrowth = 15, MaxReaction = 100, MaxStart = 5000;
     private const int MaxHandleGrowth = 40;
 
     private static readonly DeviceModel Model = DeviceModels.Find(0x0300, 0x3002)!;
@@ -222,7 +222,7 @@ internal static class LoadTest
     private static double Memory()
     {
         using var me = Process.GetCurrentProcess();
-        // Linux counts address space as private memory, so there it's what is really in use.
+        // The limit is for the published app on Windows. Linux counts address space as private memory, so there it's what is really in use.
         return (OperatingSystem.IsWindows() ? me.PrivateMemorySize64 : me.WorkingSet64) / 1048576.0;
     }
 
