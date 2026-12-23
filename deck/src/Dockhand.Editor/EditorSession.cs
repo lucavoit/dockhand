@@ -437,6 +437,13 @@ public sealed partial class EditorSession : IDisposable
         Changed?.Invoke();
     }
 
+    /// <summary>Sets the extra pads and their keys (null removes the block).</summary>
+    public void SetPads(Dictionary<string, Pad>? pads)
+    {
+        Document.Edit(p => p.Pads = pads);
+        Changed?.Invoke();
+    }
+
     /// <summary>Sets one of the profile's settings blocks (popup, remote, backup) from editor values.</summary>
     public void SetSection<T>(JsonElement? values, Action<Profile, T?> assign, Func<T, bool> isDefault) where T : class, new()
     {

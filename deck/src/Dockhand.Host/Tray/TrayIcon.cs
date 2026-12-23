@@ -94,7 +94,7 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore 
     /// </summary>
     private void UpdateInputs()
     {
-        var wanted = (profiles.Current.Inputs ?? []).Where(i => i.IsValid).ToList();
+        var wanted = profiles.Current.AllInputs().Where(i => i.IsValid).ToList();
         var key = string.Join("|", wanted.Select(i => $"{i.Chord}>{i.Control}{i.Index}{i.Kind}"));
         if (key == _inputsKey)
             return;

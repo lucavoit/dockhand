@@ -343,6 +343,50 @@ public sealed class EditorTests : IDisposable
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task Pads_get_keys_with_their_own_shortcut_and_action()
+    {
+        var path = Profile(Sample);
+        await HeadlessApp.Session.Dispatch(() =>
+        {
+            using var session = OfflineSession(path);
+            var window = new SettingsWindow(session);
+            window.Show();
+            window.Show(SettingsTab.Inputs);
+            Dispatcher.UIThread.RunJobs();
+
+            Click(window, "AddPad");
+            Assert.Equal("Pad 1", Assert.Single(session.Document.Profile.Pads!).Key);
+            Click(window, "PadLearn_Pad 1_0");
+            window.KeyPress(Avalonia.Input.Key.F13, Avalonia.Input.RawInputModifiers.None, Avalonia.Input.PhysicalKey.F13, null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("F13", session.Document.Profile.Pads!["Pad 1"].Keys[0]!.Chord);
+
+            var action = window.GetLogicalDescendantsOfType<Avalonia.Controls.ComboBox>().Single(c => c.Name == "PadAction_Pad 1_0");
+            action.SelectedIndex = 0;
+            Dispatcher.UIThread.RunJobs();
+            var key = session.Document.Profile.Pads!["Pad 1"].Keys[0]!;
+            Assert.NotEmpty(key.Action);
+            Assert.Equal(["F13"], session.Document.Profile.AllInputs().Select(i => i.Chord));
+
+            Click(window, "AddKey_Pad 1");
+            Assert.Equal(2, session.Document.Profile.Pads!["Pad 1"].Keys.Count);
+            if (Environment.GetEnvironmentVariable("DOCKHAND_SCREENSHOTS") is { Length: > 0 } output)
+            {
+                window.Height = 900;
+                Dispatcher.UIThread.RunJobs();
+                Avalonia.Headless.AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+#pragma warning disable CS0618 // simplest way to write a PNG
+                Avalonia.Headless.HeadlessWindowExtensions.CaptureRenderedFrame(window)?.Save(Path.Combine(output, "settings-pads.png"));
+#pragma warning restore CS0618
+            }
+            Click(window, "PadRemove_Pad 1_1");
+            Click(window, "RemovePad_Pad 1");
+            Assert.Null(session.Document.Profile.Pads);
+            window.Close();
+        }, CancellationToken.None);
+    }
+
     private static void Click(Avalonia.Controls.Window window, string name)
     {
         var button = window.GetLogicalDescendantsOfType<Avalonia.Controls.Button>().Single(b => b.Name == name);

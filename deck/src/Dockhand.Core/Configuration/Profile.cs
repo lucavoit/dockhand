@@ -38,6 +38,35 @@ public sealed class Profile
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<InputBinding>? Inputs { get; set; }
 
+    /// <summary>
+    /// Extra pads (macro pads, keyboards, USB knobs) with keys of their own: each key has the shortcut the pad
+    /// sends and its own action, like a key of the deck. By name.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, Pad>? Pads { get; set; }
+
+    /// <summary>Every shortcut an extra input sends: the ones mapped to deck controls and the keys of the pads.</summary>
+    public IEnumerable<InputBinding> AllInputs()
+    {
+        foreach (var input in Inputs ?? [])
+            yield return input;
+        var pads = (Pads ?? []).OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase).ToList();
+        for (var p = 0; p < pads.Count; p++)
+            for (var k = 0; k < pads[p].Value.Keys.Count; k++)
+                foreach (var input in pads[p].Value.Keys[k]?.Inputs(InputBinding.PadControl(p, k)) ?? [])
+                    yield return input;
+    }
+
+    /// <summary>The pad keys with their deck-control stand-ins, in the order <see cref="AllInputs"/> numbers them.</summary>
+    public IEnumerable<(int Index, PadKey Key)> PadKeys()
+    {
+        var pads = (Pads ?? []).OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase).ToList();
+        for (var p = 0; p < pads.Count; p++)
+            for (var k = 0; k < pads[p].Value.Keys.Count; k++)
+                if (pads[p].Value.Keys[k] is { } key)
+                    yield return (InputBinding.PadControl(p, k), key);
+    }
+
     /// <summary>Automatic backups into a folder.</summary>
     public BackupSettings? Backup { get; set; }
 
@@ -137,7 +166,7 @@ public sealed class Page
     }
 }
 
-public sealed class Slot
+public class Slot
 {
     /// <summary>Action id, e.g. "system.hotkey" or "ai.usage".</summary>
     public string Action { get; set; } = "";
@@ -179,6 +208,35 @@ public sealed class Slot
 
     internal static string StyleKey(KeyStyle? style) =>
         style is null || style.IsEmpty ? "" : $"{style.Preset}|{style.Font}|{style.TextColor}|{style.TextSize}|{style.IconSize}|{style.Background}";
+}
+
+/// <summary>An extra pad: a list of keys, each with its shortcut and action.</summary>
+public sealed class Pad
+{
+    public List<PadKey?> Keys { get; set; } = [];
+}
+
+/// <summary>A key of an extra pad: what to do, and the shortcuts the pad sends for it.</summary>
+public sealed class PadKey : Slot
+{
+    /// <summary>The shortcut the pad sends when the key is pressed, e.g. <c>Ctrl+Alt+Shift+F12</c> or <c>F13</c>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Chord { get; set; }
+
+    /// <summary>For a knob: the shortcut for turning it left.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TurnLeft { get; set; }
+
+    /// <summary>For a knob: the shortcut for turning it right.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TurnRight { get; set; }
+
+    internal IEnumerable<InputBinding> Inputs(int index)
+    {
+        foreach (var (chord, kind) in new[] { (Chord, InputBinding.Press), (TurnLeft, InputBinding.TurnLeft), (TurnRight, InputBinding.TurnRight) })
+            if (!string.IsNullOrWhiteSpace(chord))
+                yield return new InputBinding { Chord = chord, Control = "key", Index = index, Kind = kind };
+    }
 }
 
 /// <summary>The action whose picture a key shows, with its settings. Same shape as the key's own action.</summary>

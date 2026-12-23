@@ -114,6 +114,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         foreach (var service in _supervisor.Services)
             service.StateChanged += OnServiceStateChanged;
 
+        SyncPads();
         if (_watcher.Current is { } session)
             OnConnected(session);
         else
@@ -266,6 +267,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         }
         if (profile.Brightness != Brightness)
             SetBrightness(profile.Brightness);
+        SyncPads();
         var page = profile.Pages.ContainsKey(CurrentPage) ? CurrentPage : profile.FirstPage;
         ShowPage(page, pushCached: false, onlyChanged: page == CurrentPage);
         if (styleChanged)
@@ -429,6 +431,40 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             binding.Enqueue(binding.AppearAsync);
         }
         RenderEmptyKeys();
+    }
+
+    /// <summary>
+    /// The keys of extra pads. They exist whatever page shows: each has a control number from
+    /// <see cref="InputBinding.PadBase"/> up, so nothing draws them on the deck, and a shortcut sent by the
+    /// pad presses them (<see cref="Trigger"/>) like a key of the deck.
+    /// </summary>
+    private void SyncPads()
+    {
+        List<Binding> removed = [], added = [];
+        lock (_gate)
+        {
+            var wanted = _profile.PadKeys().Where(p => p.Key.Action.Length > 0 || p.Key.Menu is not null)
+                .ToDictionary(p => Control.Key(p.Index), p => p.Key);
+            foreach (var control in _bindings.Keys.Where(c => c.Index >= InputBinding.PadBase).ToList())
+            {
+                if (wanted.TryGetValue(control, out var slot) && _bindings[control].Fingerprint == FingerprintOf(slot))
+                    continue;
+                removed.Add(_bindings[control]);
+                _bindings.Remove(control);
+            }
+            foreach (var (control, slot) in wanted)
+            {
+                if (_bindings.ContainsKey(control))
+                    continue;
+                var binding = CreateBinding(control, slot);
+                _bindings[control] = binding;
+                added.Add(binding);
+            }
+        }
+        foreach (var binding in removed)
+            _ = binding.DisappearAsync();
+        foreach (var binding in added)
+            binding.Enqueue(binding.AppearAsync);
     }
 
     private static IEnumerable<Control> ControlsOf(DeviceModel? model)
