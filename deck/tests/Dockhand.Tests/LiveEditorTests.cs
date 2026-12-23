@@ -135,6 +135,21 @@ public sealed class LiveEditorTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_poll_that_ends_after_the_editor_closed_says_nothing()
+    {
+        var (_, paths) = await StartDeckAsync();
+        var session = new EditorSession(paths);
+        await session.PollAsync();
+        Assert.True(session.Live);
+        var changes = 0;
+        session.Changed += () => changes++;
+        var poll = session.PollAsync();
+        session.Dispose();
+        await poll;
+        Assert.Equal(0, changes);
+    }
+
+    [Fact]
     public async Task Page_buttons_cycle_and_go_home()
     {
         var (host, _) = await StartDeckAsync();
