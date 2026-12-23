@@ -26,6 +26,7 @@ public static class DeckServiceCollectionExtensions
         services.TryAddSingleton<ProfileStore>();
         services.TryAddSingleton(sp => new PressStats(sp.GetRequiredService<DeckPaths>().StatsPath));
         services.TryAddSingleton<IConnectApproval, DenyConnectApproval>();
+        services.TryAddSingleton<Dockhand.Core.Popups.IDeckOverlay, Dockhand.Core.Popups.NoDeckOverlay>(); // the host replaces it where there is a screen
         services.TryAddSingleton<ConnectHub>();
         services.TryAddSingleton<IExternalActionSource>(sp => sp.GetRequiredService<ConnectHub>());
         services.TryAddSingleton<ActionRegistry>();

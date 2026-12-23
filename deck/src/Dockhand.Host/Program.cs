@@ -111,10 +111,7 @@ static int Run(DeckPaths paths, bool noTray)
         builder.Services.AddSingleton<Dockhand.Core.Popups.IPopupDisplay, Dockhand.Host.Tray.PopupOverlay>();
         builder.Services.AddSingleton<Dockhand.Core.Popups.IDeckOverlay, Dockhand.Host.Tray.DeckOverlay>();
     }
-    else
-    {
-        builder.Services.AddSingleton<Dockhand.Core.Popups.IDeckOverlay, Dockhand.Core.Popups.NoDeckOverlay>();
-    }
+
     if (OperatingSystem.IsWindows() && !noTray)
         builder.Services.AddHostedService<Dockhand.Host.Tray.TrayIcon>();
 
