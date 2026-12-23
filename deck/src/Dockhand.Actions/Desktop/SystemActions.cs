@@ -10,16 +10,16 @@ namespace Dockhand.Actions.Desktop;
 public class LabelSettings
 {
     /// <summary>Text on the key; falls back to the slot's "title".</summary>
-    [Description("Text on the key; falls back to the slot's \"title\".")]
+    [Description("The text on the key.")]
     public string? Label { get; set; }
 
     /// <summary>Accent colour as #rrggbb.</summary>
-    [Description("Accent colour as #rrggbb.")]
+    [Description("Without one, the key uses its usual color.")]
     [Color]
     public string? Color { get; set; }
 
     /// <summary>A built-in icon name ("mic") or a PNG/JPEG/GIF file. Files keep their colours unless Color is set.</summary>
-    [Description("A built-in icon, or your own PNG, JPEG or animated GIF. Images keep their colours unless Color is set.")]
+    [Description("A built-in icon or your own picture. A picture keeps its colors unless you set one above.")]
     [Icon]
     public string? Icon { get; set; }
 }
@@ -92,12 +92,18 @@ public abstract class LabelledAction<TSettings> : DeckAction<TSettings> where TS
 public sealed class HotkeySettings : LabelSettings
 {
     /// <summary>"Ctrl+Shift+M", "Win+D", "F13". Several chords run in sequence.</summary>
-    [Description("\"Ctrl+Shift+M\", \"Win+D\", \"F13\". Several chords run in sequence.")]
+    [DisplayName("Shortcut")]
+    [Format(SettingFormat.Shortcut)]
     public List<string> Keys { get; set; } = [];
 
+    [DisplayName("Pause between shortcuts")]
+    [Description("In milliseconds. 1000 is one second.")]
+    [Advanced]
     public int DelayMs { get; set; } = 30;
 
-    [Description("Send as hardware key presses (scan codes), for games that ignore normal shortcuts.")]
+    [DisplayName("Works in games")]
+    [Description("Turn this on if a game ignores the shortcut.")]
+    [Advanced]
     public bool Hardware { get; set; }
 }
 
@@ -141,28 +147,76 @@ public sealed class TypeTextAction : LabelledAction<TypeTextSettings>
 public sealed class LaunchSettings : LabelSettings
 {
     /// <summary>Program, document, folder or URL.</summary>
-    [Description("Program, document, folder or URL.")]
+    [DisplayName("Open")]
+    [Description("A program, document or folder.")]
+    [Format(SettingFormat.File)]
     public string Path { get; set; } = "";
 
+    [Description("Words passed to the program when it starts, one per line.")]
+    [Advanced]
     public List<string> Arguments { get; set; } = [];
 
+    [DisplayName("Start in folder")]
+    [Format(SettingFormat.Folder)]
+    [Advanced]
     public string? WorkingDirectory { get; set; }
 
     /// <summary>Run without a window (scripts). Only applies to programs.</summary>
-    [Description("Run without a window (scripts). Only applies to programs.")]
+    [DisplayName("Without a window")]
+    [Description("For scripts that work in the background.")]
+    [Advanced]
     public bool Hidden { get; set; }
 
     /// <summary>Websites only: open in this browser instead of the default one.</summary>
-    [Description("Websites only: open in this browser instead of the default one, or the path of its .exe.")]
+    [HiddenSetting] // only for websites, which have a form of their own
+    public string? Browser { get; set; }
+}
+
+/// <summary>The settings of a website key. The profile keeps the address as "path", as it always has.</summary>
+public sealed class WebsiteSettings : LabelSettings
+{
+    [DisplayName("Address")]
+    [Description("For example https://github.com")]
+    public string Path { get; set; } = "";
+
+    /// <summary>Open in this browser instead of the default one.</summary>
+    [Description("Default is the one Windows uses.")]
     [Choices("chrome", "msedge", "firefox", "brave", "opera")]
     public string? Browser { get; set; }
 }
 
-/// <summary>system.launch / system.url: opens a program, file, folder or URL.</summary>
+/// <summary>system.url: opens a website.</summary>
+public sealed class WebsiteAction : LabelledAction<WebsiteSettings>
+{
+    protected override string DefaultLabel => Uri.TryCreate(Address(Settings.Path), UriKind.Absolute, out var uri) && uri.Host.Length > 0
+        ? uri.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? uri.Host[4..] : uri.Host : "Website";
+    protected override string? DefaultIcon => "globe";
+    protected override SKColor DefaultAccent => KeyCanvas.Color("#38bdf8");
+
+    public override Task OnKeyDownAsync()
+    {
+        using var _ = Process.Start(LaunchAction.StartInfo(new LaunchSettings { Path = Address(Settings.Path), Browser = Settings.Browser }));
+        return Task.CompletedTask;
+    }
+
+    /// <summary>"github.com" means the website, not a file of that name.</summary>
+    public static string Address(string typed)
+    {
+        var address = typed.Trim();
+        var colon = address.IndexOf(':', StringComparison.Ordinal);
+        // "mailto:me" and "https://x" say how to open them; "localhost:3000" only has a port.
+        if (address.Length == 0 || (colon > 0 && !(colon + 1 < address.Length && char.IsAsciiDigit(address[colon + 1]))))
+            return address;
+        var local = address.StartsWith("localhost", StringComparison.OrdinalIgnoreCase) || address.StartsWith("127.", StringComparison.Ordinal);
+        return (local ? "http://" : "https://") + address;
+    }
+}
+
+/// <summary>system.launch: opens a program, file, folder or URL.</summary>
 public sealed class LaunchAction : LabelledAction<LaunchSettings>
 {
     protected override string DefaultLabel => Path.GetFileNameWithoutExtension(Settings.Path);
-    protected override string? Glyph => Settings.Path.Contains("://", StringComparison.Ordinal) ? "link" : "launch";
+    protected override string? DefaultIcon => Settings.Path.Contains("://", StringComparison.Ordinal) ? "globe" : "app-window";
     protected override SKColor DefaultAccent => KeyCanvas.Color("#34d399");
 
     public override Task OnKeyDownAsync()
@@ -231,7 +285,7 @@ public sealed class MediaKeyAction : LabelledAction<MediaSettings>
 public sealed class VolumeKnobSettings
 {
     /// <summary>Volume key presses per knob tick (each is 2 % on Windows).</summary>
-    [Description("Volume key presses per knob tick (each is 2 % on Windows).")]
+    [Description("How much one click of the knob changes. 1 is 2 %.")]
     public int Step { get; set; } = 1;
 }
 
@@ -254,13 +308,17 @@ public sealed class VolumeKnobAction : DeckAction<VolumeKnobSettings>
 public sealed class KnobKeysSettings
 {
     /// <summary>Chord sent per clockwise tick, e.g. "Ctrl+Right".</summary>
-    [Description("Chord sent per clockwise tick, e.g. \"Ctrl+Right\".")]
+    [DisplayName("Turned right")]
+    [Format(SettingFormat.Shortcut)]
     public string? Clockwise { get; set; }
 
+    [DisplayName("Turned left")]
+    [Format(SettingFormat.Shortcut)]
     public string? CounterClockwise { get; set; }
 
     /// <summary>Chord sent on press.</summary>
-    [Description("Chord sent on press.")]
+    [DisplayName("Pressed")]
+    [Format(SettingFormat.Shortcut)]
     public string? Press { get; set; }
 }
 
@@ -288,15 +346,15 @@ public sealed class KnobKeysAction : DeckAction<KnobKeysSettings>
 
 public sealed class AudioMuteSettings : LabelSettings
 {
-    [Description("Which default device to mute.")]
+    [Description("What to mute.")]
     [Choices("speakers", "microphone")]
     public string Device { get; set; } = "speakers";
 
-    [Description("Icon while sound is on. Empty: a speaker or microphone.")]
+    [DisplayName("Icon while on")]
     [Icon]
     public string? OnIcon { get; set; }
 
-    [Description("Icon while muted. Empty: a crossed-out speaker or microphone.")]
+    [DisplayName("Icon while muted")]
     [Icon]
     public string? MutedIcon { get; set; }
 }

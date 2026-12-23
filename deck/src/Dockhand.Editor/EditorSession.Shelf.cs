@@ -59,6 +59,7 @@ public sealed partial class EditorSession
     {
         if (WhyNot(actionId, control, part) is not null)
             return false;
+        Used(actionId);
         if (!control.HasDisplay)
             part = KeyPart.Both;
         var slot = SlotOf(control) is { } old ? Clone(old) : new Slot();
@@ -147,6 +148,45 @@ public sealed partial class EditorSession
         return true;
     }
 
+    // ---- recently used ----
+
+    private const int RecentCount = 4;
+    private List<string>? _recent;
+
+    private string RecentPath => System.IO.Path.Combine(Paths.DataDirectory, "recent-actions.json");
+
+    /// <summary>The actions put on keys last, for the front of the shelf. Kept between runs, on this PC only.</summary>
+    public IReadOnlyList<string> Recent => _recent ??= LoadRecent();
+
+    private List<string> LoadRecent()
+    {
+        try
+        {
+            return File.Exists(RecentPath) ? System.Text.Json.JsonSerializer.Deserialize<List<string>>(File.ReadAllText(RecentPath)) ?? [] : [];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            return []; // only a convenience
+        }
+    }
+
+    /// <summary>Known ones keep their place, so that the tiles don't jump about under the pointer.</summary>
+    private void Used(string actionId)
+    {
+        if (Recent.Contains(actionId))
+            return;
+        _recent = [actionId, .. Recent.Take(RecentCount - 1)];
+        try
+        {
+            Directory.CreateDirectory(Paths.DataDirectory);
+            File.WriteAllText(RecentPath, System.Text.Json.JsonSerializer.Serialize(_recent));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Next time then.
+        }
+    }
+
     // ---- menus ----
 
     /// <summary>Leaves the menu and shows the selected control again.</summary>
@@ -166,6 +206,7 @@ public sealed partial class EditorSession
     {
         if (MenuOf(menu) is not { Show: DeckMenu.Own } || Catalog.ForMenus.All(r => r.Id != actionId))
             return false;
+        Used(actionId);
         ChangeMenu(menu, m =>
         {
             List<Slot> entries = [.. m.Entries ?? []];

@@ -69,8 +69,8 @@ public sealed class ActionCatalogView : IDisposable
     public IReadOnlyList<SettingField> MenuStyleFields { get; } = [.. SettingsSchema.ForSettings(typeof(KeyStyle)).Where(f => f.Key != "iconSize")
         .Select(f => f.Key switch
         {
-            "textSize" => f with { Label = "Size", Description = "Size of the whole menu in percent of normal, 50–200." },
-            "background" => f with { Description = "Background colour of the menu." },
+            "textSize" => f with { Label = "Size", Description = "The size of the whole menu in percent. 100 is normal." },
+            "background" => f with { Description = "The background of the menu." },
             _ => f,
         })];
 

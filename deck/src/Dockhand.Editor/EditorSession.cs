@@ -58,7 +58,9 @@ public sealed partial class EditorSession : IDisposable
     /// <summary>The image for a key: the running deck's frame when it shows this page, else a local preview.</summary>
     public byte[] KeyImage(int index)
     {
-        if (_live is { Frames: { } frames } live && string.Equals(live.Page, Page, StringComparison.OrdinalIgnoreCase)
+        if (OnSaver)
+            return SaverImage(index);
+        if (_live is { Frames: { } frames, Screensaver: false } live && string.Equals(live.Page, Page, StringComparison.OrdinalIgnoreCase)
             && frames.TryGetValue(index, out var png) && png is not null && !Document.Dirty)
             return png;
         if (GroupCell(index) is { } member)
@@ -76,12 +78,42 @@ public sealed partial class EditorSession : IDisposable
     public void EditDeckStyle()
     {
         EditingDeckStyle = true;
+        _tryKeys = false;
         EditingMenu = null;
         Changed?.Invoke();
     }
 
+    /// <summary>Leaves the deck's settings and shows the selected control again.</summary>
+    public void CloseDeckStyle()
+    {
+        if (!EditingDeckStyle)
+            return;
+        EditingDeckStyle = false;
+        Changed?.Invoke();
+    }
+
+    private bool _tryKeys;
+
+    /// <summary>
+    /// While on, a click presses a control on the running deck instead of selecting it. It is
+    /// switched on in the deck's settings and ends when those are left.
+    /// </summary>
+    public bool TryKeys
+    {
+        get => _tryKeys && EditingDeckStyle && Live;
+        set
+        {
+            _tryKeys = value;
+            if (value)
+                LeaveSaver(); // nothing can be pressed there
+            Changed?.Invoke();
+        }
+    }
+
     public void Select(Control control)
     {
+        if (OnSaver && !control.HasDisplay)
+            return;
         EditingDeckStyle = false;
         EditingMenu = null;
         Selected = control;
@@ -92,6 +124,7 @@ public sealed partial class EditorSession : IDisposable
     {
         if (!Document.Profile.Pages.ContainsKey(page))
             return;
+        LeaveSaver();
         Page = page;
         if (Live)
             _ = _client.SendAsync(new DeckRequest("page", Name: page));
@@ -125,6 +158,13 @@ public sealed partial class EditorSession : IDisposable
         var index = Document.Pages.ToList().FindIndex(p => string.Equals(p, Page, StringComparison.OrdinalIgnoreCase));
         var brightness = Document.Profile.Brightness;
         var page = step();
+        if (page == ProfileDocument.ScreensaverPage)
+        {
+            Revision++;
+            SelectSaver();
+            return;
+        }
+        var stays = OnSaver && page is null; // about no page, e.g. the brightness
         // Show the page the edit was on. If this page is gone or was renamed, stay at its position.
         if (page is null || !Document.Profile.Pages.ContainsKey(page))
             page = Document.Profile.Pages.ContainsKey(Page) ? Page : Document.Pages[Math.Clamp(index, 0, Document.Pages.Count - 1)];
@@ -133,7 +173,9 @@ public sealed partial class EditorSession : IDisposable
         Revision++;
         if (EditingMenu is not null && !Document.Profile.Menus.ContainsKey(EditingMenu))
             EditingMenu = null; // undone, or it has its old name again
-        if (page != Page)
+        if (stays)
+            Page = page;
+        if (page != Page || (OnSaver && !stays))
             SelectPage(page);
         else
             Changed?.Invoke();
@@ -144,13 +186,18 @@ public sealed partial class EditorSession : IDisposable
 
     public void Copy(Control control)
     {
+        if (OnSaver)
+        {
+            _copiedTile = TileOf(control) is { } tile ? CloneOf(tile) : _copiedTile;
+            return;
+        }
         if (SlotOf(control) is { } slot)
             Copied = Clone(slot);
     }
 
     public void Cut(Control control)
     {
-        if (SlotOf(control) is null)
+        if (!IsUsed(control))
             return;
         Copy(control);
         Clear(control);
@@ -158,19 +205,29 @@ public sealed partial class EditorSession : IDisposable
 
     public void Clear(Control control)
     {
-        if (SlotOf(control) is null)
+        if (!IsUsed(control))
             return;
+        if (OnSaver)
+        {
+            SetTile(control, null);
+            return;
+        }
         Document.Set(Page, control, null);
         Revision++;
         Changed?.Invoke();
     }
 
-    public bool CanPaste(Control target) => Copied is { } slot && Fits(slot, target);
+    public bool CanPaste(Control target) => OnSaver ? _copiedTile is not null && target.HasDisplay : Copied is { } slot && Fits(slot, target);
 
     public bool Paste(Control target)
     {
         if (!CanPaste(target))
             return false;
+        if (OnSaver)
+        {
+            SetTile(target, CloneOf(_copiedTile!));
+            return true;
+        }
         Document.Set(Page, target, Clone(Copied!));
         Revision++;
         Changed?.Invoke();
@@ -179,13 +236,22 @@ public sealed partial class EditorSession : IDisposable
 
     /// <summary>True if dragging <paramref name="from"/> onto <paramref name="to"/> works: both actions must fit their new place.</summary>
     public bool CanMove(Control from, Control to) =>
-        from != to && SlotOf(from) is { } slot && Fits(slot, to) && (SlotOf(to) is not { } other || Fits(other, from));
+        OnSaver ? from != to && to.HasDisplay && TileOf(from) is not null
+        : from != to && SlotOf(from) is { } slot && Fits(slot, to) && (SlotOf(to) is not { } other || Fits(other, from));
 
     /// <summary>Moves a control's action to another control; if that one is taken, the two swap.</summary>
     public bool Move(Control from, Control to)
     {
         if (!CanMove(from, to))
             return false;
+        if (OnSaver)
+        {
+            var tiles = Tiles();
+            (tiles[from.Index], tiles[to.Index]) = (tiles[to.Index], tiles[from.Index]);
+            Selected = to;
+            SaveTiles(tiles);
+            return true;
+        }
         var (moved, other) = (SlotOf(from), SlotOf(to));
         var step = $"move{Revision}"; // both halves are one undo step
         Document.Set(Page, from, other, step);
@@ -358,6 +424,8 @@ public sealed partial class EditorSession : IDisposable
     public void SetScreen(JsonElement? values)
     {
         var screen = values is { ValueKind: JsonValueKind.Object } v ? v.Deserialize<ScreenSettings>(ProfileJson.Options) : null;
+        if (screen is not null) // the form doesn't show these, so it may hold old ones
+            (screen.Keys, screen.ScreensaverClock) = (Screen.Keys, Screen.ScreensaverClock);
         Document.SetScreen(screen is null || screen.IsDefault ? null : screen);
         Changed?.Invoke();
     }
@@ -388,6 +456,7 @@ public sealed partial class EditorSession : IDisposable
             File.Copy(Document.Path, $"{Document.Path}.{DateTime.Now:yyyyMMdd-HHmmss}.bak");
         File.WriteAllText(Document.Path, json);
         Document.Reload(undoable: true);
+        LeaveSaver();
         Page = Document.Profile.FirstPage;
         EditingMenu = null;
         Revision++;
@@ -396,9 +465,7 @@ public sealed partial class EditorSession : IDisposable
 
     public JsonElement ScreenValues()
     {
-        var profile = Document.Profile;
-        var screen = profile.Screen ?? new ScreenSettings { SleepAfterMinutes = profile.SleepAfterMinutes };
-        return JsonSerializer.SerializeToElement(screen, ProfileJson.Options);
+        return JsonSerializer.SerializeToElement(Screen, ProfileJson.Options);
     }
 
     public static JsonElement? StyleValues(KeyStyle? style) =>
@@ -488,6 +555,7 @@ public sealed partial class EditorSession : IDisposable
         Document.SetBrightness(value);
         if (Live)
             _ = _client.SendAsync(new DeckRequest("brightness", Value: value));
+        Changed?.Invoke();
     }
 
     /// <summary>Writes pending edits; the running deck reloads the file by itself.</summary>

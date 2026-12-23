@@ -30,12 +30,15 @@ reasoning: [docs/DESIGN.md](docs/DESIGN.md).
 - **Tray icon and editor.** The tray icon shows the connected deck and page; right-click for pages,
   screen off, logs and quit, left-click to open the editor. The editor shows a virtual deck with
   the live key images: click a control, pick an action, fill in its settings. Changes are saved to
-  `profile.json` and appear on the deck within a second. *Test mode* presses keys and turns knobs
-  on the running deck, so you can try a page without the hardware plugged in.
+  `profile.json` and appear on the deck within a second. Shortcuts are
+  recorded by pressing them. *Deck* in the header holds the brightness, the look of all keys and
+  *Try the keys*, where a click presses the control on the running deck, also without the hardware.
+  With the keyboard, `Tab` reaches the deck and the arrow keys go from control to control.
   Drag a control onto another to move it (two used ones swap). Copy, cut, paste and clear with
   `Ctrl+C`, `Ctrl+X`, `Ctrl+V` and `Delete` or the right-click menu, also from one page to another.
-  `Ctrl+Z` and `Ctrl+Y` undo and redo any change. The gear opens the settings: screensaver and
-  sleep, on-screen deck, phone remote, backups, usage.
+  `Ctrl+Z` and `Ctrl+Y` undo and redo any change. The **Screensaver** tab beside the
+  pages is always there: it designs what the deck shows while nobody uses it (see below). The gear
+  opens the settings: on-screen deck, phone remote, backups, usage.
 - **Your own look.** Font, text colour, text size and background can be set for the whole deck
   and overridden per key, for every action, in the editor or in `profile.json`.
 - **No deck plugged in? Use it on screen.** `Ctrl+Alt+D` (changeable), or a left click on the tray
@@ -112,7 +115,7 @@ keeps a copy as `profile.json.bak`.
 ```jsonc
 {
   "brightness": 70,
-  "screen": { "screensaverAfterMinutes": 5, "screensaverWhenLocked": true, "screensaverImage": "C:\\Pictures\\waves.gif", "screensaverFit": "fill", "screensaverScale": 100, "screensaverClock": true, "sleepAfterMinutes": 30 },
+  "screen": { "screensaverAfterMinutes": 5, "screensaverWhenLocked": true, "screensaverImage": "C:\\Pictures\\waves.gif", "screensaverFit": "fill", "screensaverScale": 100, "keys": [ { "show": "clock", "withDate": true }, null, { "show": "text", "label": "Back at 14:00", "icon": "coffee" } ], "sleepAfterMinutes": 30 },
   "popup": { "hotkey": "Ctrl+Alt+D", "closeAfterPress": false },
   "remote": { "enabled": false, "port": 8765 },
   "backup": { "folder": "C:\\Users\\you\\OneDrive\\Dockhand", "keep": 30 },
@@ -135,7 +138,13 @@ keeps a copy as `profile.json.bak`.
 
 `screensaverFit` places the picture like a Windows wallpaper: `fill`, `fit`, `stretch`, `tile` or
 `center`. `screensaverScale` (percent) makes it larger or smaller on top of that, and
-`screensaverBackground` colours what it leaves free. For `tile` and `center` a key counts as 144 pixels.
+`screensaverBackground` colors what it leaves free. For `tile` and `center` a key counts as 144 pixels.
+
+`keys` in `screen` puts something on top of that picture, key by key: `clock` (`withDate`), `date`,
+`text` (`label`, `icon`) or `picture` (`image`, also a GIF). `seeThrough: false` hides the background
+behind it. That is the whole list, because anyone can see the deck while Windows is locked: an action
+or a connected app written there shows only the background. Without `keys`, the time and date stand in
+the middle column, unless `screensaverClock` is `false`.
 
 `popup` is the on-screen deck: its global `hotkey` and whether it closes after a press. `remote`
 turns the phone remote on (the port must be free; Windows asks once to allow it through the
@@ -146,8 +155,8 @@ file and keeps the newest `keep`; identical saves are skipped. `connect` (`enabl
 A key can show another action's picture than the one it does when pressed: `"display": { "action": "info.clock" }` next to its `action`. `"display": { "action": "" }` means the action's own picture even if an app gave it a default one.
 
 A page can belong to programs: `"code": { "apps": ["Code.exe", "devenv"], "keys": [ … ] }`. The deck
-shows it when one of them comes to the front and goes back when you leave it. In the editor: the ⋯
-menu next to the page tabs, *Show while in front*.
+shows it when one of them comes to the front and goes back when you leave it. In the editor:
+click the arrow on the page (or right-click it), *Show for apps…*. The same menu renames, deletes and sets the home page.
 
 **Menus** open on the PC's screen. Any key, button or knob opens one with `"menu": "<name>"`; one knob
 then turns and chooses, and does its normal job again once the menu is closed.
@@ -159,6 +168,8 @@ then turns and chooses, and does its normal job again once the menu is closed.
 - `show` is `own` (default: your `entries`), `toggl` (projects) or `media` (right for the next song,
   left for the previous one). `items` limits the Toggl projects and sets their order:
   `"items": [ { "id": "123", "name": "Website" } ]`; without it all are shown, the ones used today first.
+- Every profile has the menus *Toggl* and *Songs*; if one is missing, it is added. They can be renamed and
+  changed, but not deleted. If there are several of a kind, this goes for the first one.
 - An entry is an action with its settings, as on a key. If it fails, the screen says so.
 - A key with only a menu shows the menu's `icon`, `color` and name. A key with an action and a menu
   keeps showing its action, but a press opens the menu. Both get a small sign in the corner.
@@ -202,7 +213,7 @@ Microsoft Teams) asked Simple Icons to remove theirs, so use your own PNG for th
 | `media.nowPlaying` | key | `look`: title, cover, progress, ring, vinyl, card, blur, ticker, bars, text. `app` (what a press opens: a program or a link, default `spotify:`; other players such as Spotifast work too), `onlyThisApp`, `press` (open, playPause, next), `showPaused`, `icon`, `label`, `color`. Shows the app's logo while nothing plays. |
 | `media.volume` | knob | `step`; press mutes |
 | `knob.keys` | knob | `clockwise`, `counterClockwise`, `press` (hotkeys) |
-| `deck.page` | key/button | `page`: a name, `next`, `previous`, `home` (the profile's `startPage`; set it with ⋯ next to the pages), `back` |
+| `deck.page` | key/button | `page`: a name, `next`, `previous`, `home` (the profile's `startPage`; set it by right-clicking the page), `back` |
 | `deck.brightness` | knob | `step`; press turns the screen off/on |
 | `deck.multi` | key/button | `steps: [{ action, settings, delayMs }]` |
 | `deck.toggle` | key/button | `on`, `off` (each `{ action, settings }`), `onLabel`, `offLabel`, `onIcon`, `offIcon` |
@@ -211,7 +222,7 @@ Microsoft Teams) asked Simple Icons to remove theirs, so use your own PNG for th
 | `info.timer` | key/knob | `mode` (stopwatch, countdown), `minutes`, `seconds`, `label`, `sound`. Press starts/pauses, double press or hold resets; turning a knob sets the countdown. |
 | `ai.usage` | key | `provider` (claude, copilot), `claudeMetric`, `claudeLimit`, `style`, `theme`: same as the old plugin. Copilot uses `Dockhand copilot-login`, else the old plugin's sign-in (copied to Credential Manager the first time it works), else other Copilot clients or `gh`. If none works, the key says *Sign in*: press it and a window shows the code and opens GitHub. |
 | `toggl.timer` | key | `showToday`, `showDescription`, `syncMinutes` (default 5, 0 = only at start and on presses). The running timer, ticking every second: project, description, today's total. Press stops it, or resumes the last entry. Replaces Toggl's mini timer window. |
-| `toggl.knob` | knob | Turn to pick a project (shown on the Toggl timer key for 5 s), press to start it; press without a pick stops or resumes. |
+| `toggl.knob` | knob | Turn or press to open the project popup, turn to pick, press to start (or "Stop timer"). It uses the look and projects of the profile's first `toggl` menu, if there is one. Where no popup can be shown, turning picks on the Toggl timer key instead. |
 | `toggl.switch` | key | `projectId` (empty = stop key), `workspaceId`, `projectName`, `projectColor`, `description`, `label`, `icon`. In the editor, pick the project from a dropdown; it fills in the first four. |
 
 ## Key groups
@@ -245,16 +256,17 @@ In `profile.json`:
 
 ## The editor's shelf
 
-Every action and menu is a tile under the deck that looks like the finished key. Round tiles need a
-knob. Search covers all groups; each connected app has a group of its own, and its tiles carry the
+Every action and menu is a tile under the deck that looks like the finished key. What you used last
+comes first. Tiles that don't fit the selected control are left out until you click *Show … more* at
+the end; round ones need a knob. Search covers all groups; each connected app has a group of its own, and its tiles carry the
 app's icon or initials.
 
 - **Drag a tile onto a key.** The top third sets only the picture, the bottom third only what a press
   does, the middle both. Tiles that have nothing to press (the clock) set the picture. Where a tile
   doesn't fit, the deck says why. Esc cancels.
-- **Or click a tile** to use it on the selected control. For a key, the sidebar shows both halves,
-  *Shows* and *Does when pressed*, with a link between them. Linked, a tile changes both. Click the
-  link to take them apart, and then a half to choose which one tiles change. Linking again drops the
+- **Or click a tile** to use it on the selected control. For a key, a tile changes picture
+  and press together. Click the link in the sidebar to take them apart into *Shows* and *Does when
+  pressed*, and then a half to choose which one tiles change. Linking again drops the
   separate picture; unlinking brings it back while the editor is open.
 - **Menus tab:** drag a menu onto a control and a press opens it (a knob keeps its action for
   turning). Click a menu to edit it in the sidebar; the shelf then offers the tiles that work as
@@ -329,7 +341,8 @@ public sealed class PingAction : DeckAction<PingSettings>
 Then one line in `DeckActionsRegistration.cs`:
 `services.AddDeckAction<PingAction>("net.ping", "Ping", "Network", "Round-trip time to a host.");`.
 The editor builds the settings form from the settings class: `[Description]` adds help text,
-`[Choices(...)]` makes a drop-down, `[Color]` a colour picker, `[Multiline]` a text area.
+`[Choices(...)]` makes a drop-down, `[Color]` a colour picker, `[Multiline]` a text area,
+`[Format(...)]` a shortcut recorder or a folder or file button. `[Advanced]` folds a setting under *More options*.
 Draw on a 144×144 canvas; it is scaled and rotated for the device. `Redraw()` is cheap: a frame is
 only uploaded when its pixels changed.
 
@@ -380,6 +393,9 @@ Decisions that shape the code, and why. New ones get added here.
 | **Menu style: own, then the opening key's, then the deck's** | One theme covers keys and menus, and a single menu can still differ. Glass is see-through but not blurred. | Menus in one fixed look; blurring the screen behind, which needs undocumented Windows calls for such a window. |
 | **Menus are a plain Win32 layered window drawn with SkiaSharp** (`PopupOverlay`) | It opens at once, never takes the keyboard focus, lets clicks through, and the background process still loads no UI framework. It is sharp at any display scaling because only its own thread is DPI-aware. | An Avalonia window (slow to start, large process); a Windows notification (can't follow the knob). |
 | **Actions and menus are tiles on a shelf** (`Shelf`, `EditorSession.Assign`) | You see what a key will look like before you pick it, and where you drop a tile says whether it is the picture, the press or both. Menus are filled from the same tiles. A tile dropped on the press part leaves the picture as it was: the old action's picture is written into the slot's `display`. Whether the two halves are linked isn't stored; it follows from the slot (no `display`, no menu over an action). | A dropdown of 25 names per half; a gallery window that hides the deck. |
+| **The sidebar shows a key's main settings first** (`Inspector`, `[Advanced]`, `SettingField.IsLook`) | What the action needs, then how the key looks; rare options and the key's own style are folded. The order comes from the settings class, so every action, also an app's, gets it without editor code. The sidebar has the full window height, and the shelf only the width of the deck. | One long form in the order of the class; a tab per kind of setting. |
+| **Shortcuts are recorded, typing stays possible** (`ChordCapture`, `FormPanel.Inputs.cs`) | Pressing the keys can't be misspelt. Keys a keyboard doesn't have (F13 to F24) can only be typed, and typed ones are checked right away. | A text box with the names of the keys to learn. |
+| **Recently used actions are kept in a file on this PC** (`recent-actions.json`), not in the profile | They are a habit, not a setting, so exports and backups stay the same. | A list in `profile.json`. |
 | **Copied keys stay inside the editor**, drag and drop uses plain pointer events | Copying a key never overwrites the text on your clipboard, and key settings never end up in another program. | The Windows clipboard and system drag and drop. |
 | **Undo keeps whole-profile snapshots** (last 100 edits, until the editor closes) | A profile is a few KB, and one mechanism covers every edit, including pages, settings and imports. Quick edits to one field count as one step. | An undo command per kind of edit, easy to forget for a new one. |
 | **Each control only offers actions that work on it** (`ActionPlacement`) | Volume needs a knob, a clock needs a screen. On a knob, actions that react to turning are listed first. | One long list for everything. |
@@ -393,6 +409,7 @@ Decisions that shape the code, and why. New ones get added here.
 | **On-screen deck is the editor app in a small window** (`Dockhand popup`) | It reuses the editor's deck view and the control pipe, so the background process still loads no UI framework. A global hotkey (`RegisterHotKey`) in the tray toggles it; a second launch closes the open one. | A Win32 window drawn by the background process. |
 | **Phone remote: a tiny HTTP server on a socket, one page, polling** | `HttpListener` needs an admin-made URL reservation to listen beyond localhost; a `TcpListener` with a 16 KB request limit doesn't. The page is one self-contained HTML file in the app (no CDN). It polls every 0.7 s and only gets key images that changed. | ASP.NET Core (adds ~20 MB), WebSockets, a phone app. |
 | **Remote is off by default, LAN-only, with a token** | Only private, link-local and loopback addresses get an answer. Every API call needs a random token that lives after the `#` in the link, so it never shows up in a request line or log. It can press keys, so it can do what your keys do: leave it off if you don't use it. The connection is plain HTTP, so use it only on Wi-Fi you trust; delete `%LOCALAPPDATA%\Dockhand\remote-token` to make old links stop working. Requests time out after 10 s and at most 32 run at once. | Open port, or a password form. |
+| **The screensaver has its own four kinds of tile** (`SaverTile`), drawn by the runtime | It shows while Windows is locked, so it may only hold what isn't private: time, date, own text, pictures. A type of its own has no field for an action or an app, so a profile edited by hand can't leak live data either, and nothing on the page can be pressed. | A normal page of actions with a list of allowed ones, which every new action could slip through. |
 | **Export as a `.dockhand` zip with the pictures inside** | Icon and screensaver paths are swapped for files in the zip, so a profile works on another PC. Import checks the profile first, unpacks into its own folder and refuses paths that climb out of it. Only pictures travel: scripts and programs keep their original path, so nothing runnable is copied to a synced folder or unpacked. Secrets saved with `Dockhand secret` aren't in the profile, so they are never exported; text you type into an inline script or hotkey text is. | Copying profile.json and fixing paths by hand. |
 | **Backups are the same `.dockhand` files**, 10 s after a change | A synced folder (OneDrive, Dropbox) then gives an off-PC copy with no sync code in Dockhand. Unchanged saves are skipped by hash; the oldest are pruned. | Our own cloud sync. |
 | **Press counts per page and control**, reset when the action changes | A key that got a new action starts at zero, so "never pressed" means the current action. Saved about once a minute, not on every press. | Counting per action type. |

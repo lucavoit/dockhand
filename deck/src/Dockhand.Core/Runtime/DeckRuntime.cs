@@ -256,6 +256,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
 
     private void OnProfileChanged(Profile profile)
     {
+        var covered = IsScreensaverOn;
         StopScreensaver(resync: false);
         bool styleChanged;
         lock (_gate)
@@ -270,6 +271,8 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         if (styleChanged)
             RedrawAll();
         CoverWhileLocked();
+        if (covered)
+            StartScreensaver(); // so that the editor can change it while it shows
     }
 
     public void GoToPage(string page)
@@ -550,8 +553,8 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         lock (_gate)
             _bindings.TryGetValue(input.Control, out binding);
         var wasOpen = _popups?.IsOpen == true;
-        if (_popups?.Handle(input, binding?.Slot.Menu, _profile.FindMenu(binding?.Slot.Menu),
-                KeyStyle.Merge(_profile.Style, binding?.Slot.Style)) == true)
+        var (menuName, menu, onTurn) = MenuFor(input, binding?.Slot);
+        if (_popups?.Handle(input, menuName, menu, KeyStyle.Merge(_profile.Style, binding?.Slot.Style), onTurn) == true)
         {
             if (!wasOpen && input.Kind == InputKind.Down && binding is not null)
                 Stats.Count(CurrentPage, input.Control, binding.Slot.Action);
@@ -575,6 +578,25 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
                     binding.Enqueue(() => binding.Action.OnTurnAsync(input.Delta));
                 break;
         }
+    }
+
+    /// <summary>
+    /// The menu an input opens: the one set on the control, or the one a knob's action brings along
+    /// (<see cref="DeckActionRegistration.Menu"/>). That one is turned with the same knob, and looks and
+    /// offers what the profile's menu of this kind says, if there is one.
+    /// </summary>
+    private (string? Name, DeckMenu? Menu, bool OnTurn) MenuFor(InputEvent input, Slot? slot)
+    {
+        var set = (slot?.Menu, _profile.FindMenu(slot?.Menu), false);
+        if (slot is null || input.Control.Type != ControlType.Knob || input.Kind == InputKind.Up
+            || (input.Kind == InputKind.Down && slot.Menu is not null)
+            || _registry.Get(slot.Action) is not { Menu: { } kind } action)
+            return set;
+        bool Fits(DeckMenu? m) => string.Equals(m?.Show, kind, StringComparison.OrdinalIgnoreCase);
+        var (name, menu) = Fits(set.Item2) ? (slot.Menu!, set.Item2!)
+            : _profile.Menus.FirstOrDefault(m => Fits(m.Value)) is { Value: { } own } found ? (found.Key, own)
+            : (action.DisplayName, new DeckMenu { Show = kind });
+        return (name, menu with { Knob = input.Control.Index }, true);
     }
 
     public Task PressAsync(string actionId, JsonElement? settings, CancellationToken cancellationToken = default) =>
@@ -691,9 +713,8 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         }
         _popups?.Cancel();
         var settings = _profile.Screen ?? new ScreenSettings();
-        var image = IconLibrary.Contains(settings.ScreensaverImage) ? null : AnimatedImage.Load(settings.ScreensaverImage);
-        var interval = image is { IsAnimated: true } ? image.FrameInterval
-            : settings.ScreensaverClock ? TimeSpan.FromSeconds(1) : Timeout.InfiniteTimeSpan;
+        var (columns, rows) = SaverGrid(_session?.Model.DisplayKeys ?? KeysWithoutModel);
+        var interval = SaverInterval(settings, settings.Tiles(columns, rows));
         _saverClock.Restart();
         RenderScreensaver();
         lock (_saverGate)
@@ -737,6 +758,26 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         Changed();
     }
 
+    private static (int Columns, int Rows) SaverGrid(int keys)
+    {
+        var columns = keys <= 6 ? 3 : 5;
+        return (columns, (keys + columns - 1) / columns);
+    }
+
+    /// <summary>How often the screensaver is drawn: as fast as its fastest GIF, each second for a clock, or once.</summary>
+    internal static TimeSpan SaverInterval(ScreenSettings settings, IReadOnlyList<SaverTile?> tiles)
+    {
+        var intervals = tiles.Select(t => t?.Show switch { SaverTile.Picture => t.Image, SaverTile.Text => t.Icon, _ => null })
+            .Append(settings.ScreensaverImage)
+            .Where(path => !IconLibrary.Contains(path))
+            .Select(AnimatedImage.Load)
+            .Where(image => image is { IsAnimated: true })
+            .Select(image => image!.FrameInterval).ToList();
+        if (tiles.Any(t => t?.Show is SaverTile.Clock or SaverTile.Date))
+            intervals.Add(TimeSpan.FromSeconds(1));
+        return intervals.Count > 0 ? intervals.Min() : Timeout.InfiniteTimeSpan;
+    }
+
     private void RenderScreensaver()
     {
         lock (_saverGate)
@@ -749,10 +790,10 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
                 return;
             var settings = _profile.Screen ?? new ScreenSettings();
             var keys = session?.Model.DisplayKeys ?? KeysWithoutModel;
-            var columns = keys <= 6 ? 3 : 5;
-            var rows = (keys + columns - 1) / columns;
+            var (columns, rows) = SaverGrid(keys);
+            var elapsed = _saverClock.Elapsed;
             var icon = IconLibrary.Contains(settings.ScreensaverImage) ? settings.ScreensaverImage : null;
-            var frame = icon is null ? AnimatedImage.Load(settings.ScreensaverImage)?.FrameAt(_saverClock.Elapsed) : null;
+            var frame = icon is null ? AnimatedImage.Load(settings.ScreensaverImage)?.FrameAt(elapsed) : null;
             var now = DateTime.Now;
             string page;
             lock (_gate)
@@ -760,7 +801,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             for (var key = 0; key < keys && IsScreensaverOn; key++)
             {
                 var (column, row) = (key % columns, key / columns);
-                void Draw(KeyCanvas c) => DrawScreensaver(c, settings, frame, icon, column, row, columns, rows, now);
+                void Draw(KeyCanvas c) => DrawScreensaver(c, settings, frame, icon, column, row, columns, rows, now, elapsed);
                 if (session is not null)
                     Upload(session, page, key, KeyRenderer.Render(session.Model, Draw), cache: false);
                 if (preview)
@@ -769,7 +810,16 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         }
     }
 
-    /// <summary>The screensaver on a small deck, as a PNG for the editor.</summary>
+    /// <summary>One key of the screensaver, as a PNG for the editor.</summary>
+    public static byte[] ScreensaverKey(ScreenSettings settings, int key, int keys, DateTime now)
+    {
+        var (columns, rows) = SaverGrid(keys);
+        var icon = IconLibrary.Contains(settings.ScreensaverImage) ? settings.ScreensaverImage : null;
+        var frame = icon is null ? AnimatedImage.Load(settings.ScreensaverImage)?.Frames[0] : null;
+        return KeyRenderer.RenderPreviewPng(c => DrawScreensaver(c, settings, frame, icon, key % columns, key / columns, columns, rows, now));
+    }
+
+    /// <summary>The screensaver on a small deck, as one PNG.</summary>
     public static byte[] ScreensaverPreview(ScreenSettings settings, DateTime now, int columns = 3, int rows = 2)
     {
         const int gap = 14;
@@ -794,7 +844,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     }
 
     internal static void DrawScreensaver(KeyCanvas canvas, ScreenSettings settings, SKImage? frame, string? icon,
-        int column, int row, int columns, int rows, DateTime now)
+        int column, int row, int columns, int rows, DateTime now, TimeSpan elapsed = default)
     {
         canvas.Canvas.Clear(string.IsNullOrEmpty(settings.ScreensaverBackground) ? SKColors.Black : KeyCanvas.Color(settings.ScreensaverBackground));
         var zoom = Math.Clamp(settings.ScreensaverScale, 10, 1000) / 100f;
@@ -807,21 +857,62 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             canvas.Icon(icon, columns * KeyCanvas.Size / 2 - column * KeyCanvas.Size, rows * KeyCanvas.Size / 2 - row * KeyCanvas.Size, size,
                 IconLibrary.KeyColor(icon) ?? Theme.Accent);
         }
-        if (!settings.ScreensaverClock || column != columns / 2)
+        if (settings.Tiles(columns, rows)[row * columns + column] is { } tile)
+            DrawTile(canvas, tile, covered: frame is not null || icon is not null, elapsed, now);
+    }
+
+    /// <summary>
+    /// One key's own content on the screensaver. This is the whole list of what can appear while the
+    /// PC is locked: no actions, no apps, no live data. Unknown kinds draw nothing.
+    /// </summary>
+    private static void DrawTile(KeyCanvas canvas, SaverTile tile, bool covered, TimeSpan elapsed, DateTime now)
+    {
+        const float c = KeyCanvas.Center;
+        if (tile.Show == SaverTile.Picture)
+        {
+            if (IconLibrary.Contains(tile.Image))
+                canvas.Icon(tile.Image!, c, c, 104, IconLibrary.KeyColor(tile.Image!) ?? Theme.Accent);
+            else if (AnimatedImage.Load(tile.Image)?.FrameAt(elapsed) is { } picture)
+                canvas.Spread(picture, 0, 0, 1, 1);
+            else
+                canvas.Icon("image", c, c, 56, Theme.Dim); // none chosen, or the file is gone
             return;
-        var shadow = frame is not null || icon is not null;
-        if (row == 0)
-        {
-            if (shadow)
-                canvas.Circle(KeyCanvas.Center, 84, 66, new SKColor(0, 0, 0, 150));
-            canvas.Text(now.ToString("HH:mm"), KeyCanvas.Center, 100, 50, Theme.Text, FontWeight.Bold);
         }
-        else if (row == 1)
+        if (tile.Show is not (SaverTile.Clock or SaverTile.Date or SaverTile.Text))
+            return;
+        if (!tile.SeeThrough)
+            canvas.Canvas.Clear(new SKColor(0x16, 0x1B, 0x27));
+        else if (covered)
+            canvas.Canvas.DrawColor(new SKColor(0, 0, 0, 130), SKBlendMode.SrcOver); // keeps words readable on any picture
+        switch (tile.Show)
         {
-            if (shadow)
-                canvas.Circle(KeyCanvas.Center, 60, 54, new SKColor(0, 0, 0, 150));
-            canvas.Text(now.ToString("ddd"), KeyCanvas.Center, 52, 22, Theme.Dim, FontWeight.SemiBold);
-            canvas.Text(now.ToString("d MMM"), KeyCanvas.Center, 84, 26, Theme.Text, FontWeight.SemiBold);
+            case SaverTile.Clock:
+                canvas.Text(now.ToString("HH:mm"), c, tile.WithDate ? 78 : 90, 50, Theme.Text, FontWeight.Bold);
+                if (tile.WithDate)
+                    canvas.Text(now.ToString("ddd d MMM"), c, 112, 20, Theme.Text, FontWeight.SemiBold);
+                break;
+            case SaverTile.Date:
+                canvas.Text(now.ToString("ddd"), c, 64, 24, Theme.Dim, FontWeight.SemiBold);
+                canvas.Text(now.ToString("d MMM"), c, 98, 30, Theme.Text, FontWeight.SemiBold);
+                break;
+            default:
+                var (icon, text) = (tile.Icon, tile.Label ?? "");
+                var image = IconLibrary.Contains(icon) ? null : AnimatedImage.Load(icon)?.FrameAt(elapsed);
+                if (image is null && !IconLibrary.Contains(icon))
+                {
+                    const float size = 24, line = 29;
+                    var lines = canvas.Wrap(text, KeyCanvas.Size - 16, size, 4, FontWeight.SemiBold);
+                    canvas.TextBlock(text, c - lines.Count * line / 2 + size * 0.95f, size, Theme.Text, 4, line, FontWeight.SemiBold, KeyCanvas.Size - 16);
+                    break;
+                }
+                canvas.IconAndLabel((x, y, size) =>
+                {
+                    if (image is not null)
+                        canvas.Image(image, x - size / 2, y - size / 2, size);
+                    else
+                        canvas.Icon(icon!, x, y, size, IconLibrary.KeyColor(icon!) ?? Theme.Accent);
+                }, text, Theme.Text);
+                break;
         }
     }
 
@@ -1027,7 +1118,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
                 frames = new Dictionary<int, byte[]?>(_previews);
         }
         return new DeckSnapshot(version, CurrentPage, Pages, model?.ToString(), Brightness, IsAsleep,
-            model?.DisplayKeys ?? KeysWithoutModel, model?.Buttons ?? 3, model?.Knobs ?? 3, frames);
+            model?.DisplayKeys ?? KeysWithoutModel, model?.Buttons ?? 3, model?.Knobs ?? 3, frames, IsScreensaverOn);
     }
 
     /// <summary>Feeds input as if it came from the deck (virtual deck, tray buttons, tests).</summary>

@@ -7,10 +7,10 @@ namespace Dockhand.Actions.Info;
 
 public sealed class ClockSettings
 {
-    [Description(".NET time format, e.g. HH:mm or h:mm tt.")]
+    [Description("HH:mm shows 14:05, h:mm tt shows 2:05 PM.")]
     public string Format { get; set; } = "HH:mm";
 
-    [Description(".NET date format for the second line; empty hides it.")]
+    [Description("ddd d MMM shows Wed 23 Dec. Leave it empty to hide the date.")]
     public string? DateFormat { get; set; } = "ddd d MMM";
 }
 
