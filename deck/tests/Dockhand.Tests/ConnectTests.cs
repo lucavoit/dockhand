@@ -548,4 +548,120 @@ public sealed class ConnectTests : IAsyncDisposable
         Assert.Equal("Start build", kind);
         Assert.NotNull(face.Icon);
     }
+
+    // ---- the picture of a key and its press are two things -----------------------------------------------
+
+    public sealed class FaceAction : DeckAction
+    {
+        public override void Render(Dockhand.Core.Rendering.KeyCanvas c) => c.Clear(SkiaSharp.SKColors.Lime);
+    }
+
+    public sealed class PressAction : DeckAction
+    {
+        public static int Presses;
+        public override Task OnKeyDownAsync() { Interlocked.Increment(ref Presses); return Task.CompletedTask; }
+        public override void Render(Dockhand.Core.Rendering.KeyCanvas c) => c.Clear(SkiaSharp.SKColors.Red);
+    }
+
+    private static bool Is(byte[] jpeg, SkiaSharp.SKColor expected)
+    {
+        using var bitmap = SkiaSharp.SKBitmap.Decode(jpeg);
+        var c = bitmap.GetPixel(bitmap.Width / 2, bitmap.Height / 2);
+        return Math.Abs(c.Red - expected.Red) < 30 && Math.Abs(c.Green - expected.Green) < 30 && Math.Abs(c.Blue - expected.Blue) < 30;
+    }
+
+    [Fact]
+    public async Task A_key_shows_one_action_and_does_another()
+    {
+        PressAction.Presses = 0;
+        Directory.CreateDirectory(_root);
+        File.WriteAllText(Path.Combine(_root, "profile.json"), """
+            { "pages": { "main": { "keys": [
+                { "action": "test.press", "display": { "action": "test.face" } },
+                { "action": "test.press" },
+                { "action": "test.press", "display": { "action": "" } } ] } } }
+            """);
+        var builder = Microsoft.Extensions.Hosting.Host.CreateApplicationBuilder();
+        builder.Logging.ClearProviders();
+        builder.Services.AddDeckRuntime(new DeckPaths(Path.Combine(_root, "profile.json"), Path.Combine(_root, "data")), _device);
+        builder.Services.AddDeckAction<PressAction>("test.press");
+        builder.Services.AddDeckAction<FaceAction>("test.face", placement: ActionPlacement.Screen);
+        _host = builder.Build();
+        await _host.StartAsync();
+
+        byte[]? Last(int key) => _device.Stream?.Frames(Model.PacketSize).LastOrDefault(f => f.Key == key).Jpeg;
+        await Wait.Until(() => Last(0) is { } f0 && Is(f0, SkiaSharp.SKColors.Lime) && Last(1) is { } f1 && Is(f1, SkiaSharp.SKColors.Red), because: "key 1 shows the face, key 2 its own action");
+        Assert.True(Is(Last(2)!, SkiaSharp.SKColors.Red)); // "" means: the action itself
+
+        _device.Stream!.Press(0x01); // the key that shows the face still does the press
+        await Wait.Until(() => PressAction.Presses == 1);
+    }
+
+    [Fact]
+    public async Task An_action_can_come_with_its_own_picture_which_the_key_may_override()
+    {
+        var host = await StartAsync("""
+            { "pages": { "main": { "keys": [
+                { "action": "app.demo.start", "settings": { "project": "api" } },
+                { "action": "app.demo.start", "display": { "action": "" } },
+                { "action": "app.demo.start", "display": { "action": "app.demo.face", "settings": { "project": "web" } } } ] } } }
+            """);
+        var server = Server(host);
+        var hub = host.Services.GetRequiredService<ConnectHub>();
+        var token = Body(await server.HandleAsync(Req("POST", "/v1/apps", """{"app":"demo","name":"Demo"}"""), 8766, default))["token"]!.GetValue<string>();
+        var events = hub.Subscribe("demo", out var close);
+        var list = """
+            { "actions": [
+              { "id": "start", "name": "Start", "display": "face", "options": [ { "key": "project", "label": "Project", "type": "text" } ] },
+              { "id": "face", "name": "Face", "placement": "screen", "live": true, "options": [ { "key": "project", "label": "Project", "type": "text" } ] } ] }
+            """;
+        Assert.Equal(200, (await server.HandleAsync(Req("PUT", "/v1/apps/demo/actions", list, token), 8766, default)).Status);
+
+        var registry = host.Services.GetRequiredService<ActionRegistry>();
+        var profile = host.Services.GetRequiredService<ProfileStore>().Current;
+        var keys = profile.Pages["main"].Keys;
+        var preset = registry.DisplayOf(keys[0]!)!;
+        Assert.Equal("app.demo.face", preset.Action);
+        Assert.Equal("api", preset.Settings!.Value.GetProperty("project").GetString()); // shares the key's options
+        Assert.Null(registry.DisplayOf(keys[1]!));                                       // "the action itself"
+        Assert.Equal("web", registry.DisplayOf(keys[2]!)!.Settings!.Value.GetProperty("project").GetString());
+
+        // Both actions of key 1 tell the app they are on that key.
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var seen = new HashSet<string>();
+        while (!(seen.Contains("start@main:key0") && seen.Contains("face@main:key0")))
+        {
+            var node = JsonNode.Parse(await events.ReadAsync(cts.Token))!;
+            if (node["event"]!.GetValue<string>() == "appear")
+                seen.Add($"{node["action"]}@{node["instance"]}");
+        }
+        close();
+
+        // Bad preset ids are refused.
+        var bad = """{ "actions": [ { "id": "a", "name": "A", "display": "a" } ] }""";
+        Assert.Equal(400, (await server.HandleAsync(Req("PUT", "/v1/apps/demo/actions", bad, token), 8766, default)).Status);
+    }
+
+    [Fact]
+    public void The_editor_changes_the_picture_and_the_press_separately()
+    {
+        Directory.CreateDirectory(_root);
+        var path = Path.Combine(_root, "profile.json");
+        File.WriteAllText(path, """{ "pages": { "main": { "keys": [] } } }""");
+        using var session = new Dockhand.Editor.EditorSession(new DeckPaths(path, Path.Combine(_root, "data")));
+        var key = Control.Key(0);
+        session.SetAction(key, "system.text");
+        session.SetDisplay(key, "info.clock");
+        Assert.Equal("info.clock", session.SlotOf(key)!.Display!.Action);
+
+        session.SetAction(key, "system.url");                       // another press keeps the picture
+        Assert.Equal(("system.url", "info.clock"), (session.SlotOf(key)!.Action, session.SlotOf(key)!.Display!.Action));
+        session.SetAction(key, null);                               // no press at all, still a picture
+        Assert.Equal("info.clock", session.SlotOf(key)!.Display!.Action);
+
+        session.SetDisplay(key, "");
+        Assert.Equal("", session.SlotOf(key)!.Display!.Action);
+        session.SetDisplay(key, null);                              // back to the default: nothing is left on the key
+        Assert.Null(session.SlotOf(key));
+    }
 }
