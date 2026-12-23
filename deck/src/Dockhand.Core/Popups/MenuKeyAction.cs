@@ -6,8 +6,34 @@ using SkiaSharp;
 namespace Dockhand.Core.Popups;
 
 /// <summary>What a key with no action of its own shows: the menu it opens.</summary>
-internal sealed class MenuKeyAction(string name, DeckMenu? menu, PopupMenuRegistration? kind) : DeckAction
+internal sealed class MenuKeyAction(string name, DeckMenu? menu, PopupMenuRegistration? kind, IMenuKeyState? state = null) : DeckAction
 {
+    private IDisposable? _watch;
+
+    /// <summary>What goes on now must not come back from the frame cache later.</summary>
+    public override bool IsAnimated => state is { IsLive: true };
+
+    public override Task OnAppearAsync()
+    {
+        _watch = state?.Watch(Redraw);
+        return Task.CompletedTask;
+    }
+
+    public override Task OnDisappearAsync()
+    {
+        _watch?.Dispose();
+        _watch = null;
+        return Task.CompletedTask;
+    }
+
+    public override void Render(KeyCanvas canvas)
+    {
+        if (state is { IsLive: true })
+            state.Draw(canvas);
+        else
+            RenderPlaceholder(canvas);
+    }
+
     public override void RenderPlaceholder(KeyCanvas canvas)
     {
         var icon = menu?.Icon is { Length: > 0 } own ? own : kind?.Icon ?? "list";

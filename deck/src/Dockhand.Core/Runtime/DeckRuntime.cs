@@ -487,7 +487,9 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         if (slot is { Action.Length: 0, Menu: { } name })
         {
             var menu = _profile.FindMenu(name);
-            binding = new Binding(this, control, slot, new MenuKeyAction(name, menu, _popups?.Kind(menu?.Show)) { Title = slot.Title }, [], _log) { Fingerprint = FingerprintOf(slot) };
+            var kind = _popups?.Kind(menu?.Show);
+            var state = kind?.KeyState is { } type ? (IMenuKeyState)ActivatorUtilities.CreateInstance(_provider, type) : null;
+            binding = new Binding(this, control, slot, new MenuKeyAction(name, menu, kind, state) { Title = slot.Title }, [], _log) { Fingerprint = FingerprintOf(slot) };
         }
         else if (slot.Action.Length == 0 && _registry.DisplayOf(slot) is not null)
             binding = new Binding(this, control, slot, new DisplayOnlyAction(), [], _log) { Fingerprint = FingerprintOf(slot) };

@@ -29,14 +29,13 @@ public sealed class ScreenshotSettings : LabelSettings
 /// </summary>
 public sealed class ScreenshotAction(ShareNotClient client) : LabelledAction<ScreenshotSettings>
 {
-    private static readonly SKColor Red = KeyCanvas.Color("#b91c1c");
+    private readonly RecordingKeyState _recording = new(client) { Caption = "Stop" };
     private IDisposable? _watch;
-    private Timer? _seconds;
 
     private bool Records => IsRecording(Settings.Capture);
 
     /// <summary>The clock must not come back from the cache at the next start.</summary>
-    public override bool IsAnimated => base.IsAnimated || (Records && client.State != RecordState.Idle);
+    public override bool IsAnimated => base.IsAnimated || (Records && _recording.IsLive);
 
     protected override string DefaultIcon => Settings.Capture switch
     {
@@ -59,7 +58,7 @@ public sealed class ScreenshotAction(ShareNotClient client) : LabelledAction<Scr
         },
     };
 
-    protected override SKColor DefaultAccent => Records ? KeyCanvas.Color("#f87171") : CaptureTools.Green;
+    protected override SKColor DefaultAccent => Records ? RecordingKeyState.Accent : CaptureTools.Green;
 
     public static bool IsRecording(string capture) => capture is "gif" or "mp4";
 
@@ -90,38 +89,15 @@ public sealed class ScreenshotAction(ShareNotClient client) : LabelledAction<Scr
     public override Task OnAppearAsync()
     {
         if (Records)
-        {
-            client.Changed += OnChanged;
-            _watch = client.Watch();
-            _seconds = new Timer(_ => Redraw());
-            OnChanged();
-        }
+            _watch = _recording.Watch(Redraw);
         return base.OnAppearAsync();
     }
 
     public override Task OnDisappearAsync()
     {
-        client.Changed -= OnChanged;
         _watch?.Dispose();
         _watch = null;
-        _seconds?.Dispose();
-        _seconds = null;
         return base.OnDisappearAsync();
-    }
-
-    private void OnChanged()
-    {
-        // Four times a second, so that the shown second is never late by much; equal pictures aren't sent.
-        var every = client.State == RecordState.Recording ? 250 : Timeout.Infinite;
-        try
-        {
-            _seconds?.Change(every, every);
-        }
-        catch (ObjectDisposedException)
-        {
-            return; // the key left the deck just now
-        }
-        Redraw();
     }
 
     public override Task OnKeyDownAsync()
@@ -140,25 +116,11 @@ public sealed class ScreenshotAction(ShareNotClient client) : LabelledAction<Scr
             WindowsInput.SendChord(WindowsInput.ParseChord(Chord(mode)));
     }
 
-    /// <summary>Minutes and seconds, with hours only when there are some.</summary>
-    internal static string Clock(TimeSpan time) => time < TimeSpan.Zero ? "0:00" : time.TotalHours >= 1 ? time.ToString(@"h\:mm\:ss") : time.ToString(@"m\:ss");
-
     public override void Render(KeyCanvas canvas)
     {
-        if (!Records || client.State == RecordState.Idle)
-        {
+        if (Records && _recording.IsLive)
+            _recording.Draw(canvas);
+        else
             base.Render(canvas);
-            return;
-        }
-        if (client.State == RecordState.Saving)
-        {
-            canvas.Surface(DefaultAccent);
-            canvas.IconAndLabel((x, y, size) => canvas.Icon("save", x, y, size, DefaultAccent), "Saving", Theme.Text, maxLines: 1);
-            return;
-        }
-        var clock = Clock(DateTime.UtcNow - client.StartedAt);
-        canvas.Canvas.Clear(Red);
-        canvas.Text(clock, KeyCanvas.Center, 80, clock.Length > 5 ? 32 : 44, SKColors.White, FontWeight.Bold, exactColor: true);
-        canvas.Text("Stop", KeyCanvas.Center, 114, 22, SKColors.White, FontWeight.SemiBold, exactColor: true);
     }
 }

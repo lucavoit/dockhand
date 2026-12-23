@@ -110,8 +110,8 @@ public sealed class ShareNotTests : IDisposable
         _running.AddRange([new(1, 0, "ShareNot.exe"), new(987_654_321, 1, "ffmpeg.exe")]);
         ScreenshotAction.Take(_client, "gif", "snip", "windows");
         Assert.Equal(["-StopScreenRecording -silent"], _sent);
-        Assert.Equal("0:07", ScreenshotAction.Clock(TimeSpan.FromSeconds(7.9)));
-        Assert.Equal("1:02:03", ScreenshotAction.Clock(new TimeSpan(1, 2, 3)));
+        Assert.Equal("0:07", RecordingKeyState.Clock(TimeSpan.FromSeconds(7.9)));
+        Assert.Equal("1:02:03", RecordingKeyState.Clock(new TimeSpan(1, 2, 3)));
     }
 
     [Fact]
@@ -258,6 +258,38 @@ public sealed class ShareNotTests : IDisposable
         runtime.Simulate(new(Control.Knob(1), InputKind.Down)); // the menu's own knob, not the key's number
         await Wait.Until(() => _sent.Count == 1);
         Assert.StartsWith("-ImageEditor", _sent[0]);
+        await host.StopAsync();
+    }
+
+    [Fact]
+    public async Task A_key_that_opens_the_capture_menu_shows_the_recording()
+    {
+        var path = Path.Combine(_dir, "deck.json");
+        File.WriteAllText(path, """{ "pages": { "main": { "keys": [ { "menu": "Capture" }, { "menu": "Latest capture" } ] } } }""");
+        var builder = Microsoft.Extensions.Hosting.Host.CreateApplicationBuilder();
+        builder.Logging.ClearProviders();
+        builder.Services.AddDeckRuntime(new DeckPaths(path, Path.Combine(_dir, "data")), new FakeDeviceSource(DeviceModels.Find(0x0300, 0x3002)!));
+        builder.Services.AddBuiltInActions();
+        builder.Services.AddSingleton(_client);
+        var recording = false;
+        _client.Running = () => recording ? [new(1, 0, "ShareNot.exe"), new(987_654_321, 1, "ffmpeg.exe")] : [];
+        using var host = builder.Build();
+        await host.StartAsync();
+        var runtime = host.Services.GetRequiredService<DeckRuntime>();
+        bool Red(int key)
+        {
+            if (runtime.Snapshot().Frames?.GetValueOrDefault(key) is not { } png)
+                return false;
+            using var bitmap = SKBitmap.Decode(png);
+            return bitmap.GetPixel(20, 72) is { Red: > 150, Green: < 60 };
+        }
+        await Wait.Until(() => runtime.Snapshot().Frames?.GetValueOrDefault(0) is not null);
+        Assert.False(Red(0));
+        recording = true;
+        await Wait.Until(() => Red(0));
+        Assert.False(Red(1), "only the capture menu's key");
+        recording = false;
+        await Wait.Until(() => !Red(0));
         await host.StopAsync();
     }
 

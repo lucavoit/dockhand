@@ -187,6 +187,7 @@ then turns and chooses, and does its normal job again once the menu is closed.
   left for the previous one), `capture` (screenshot, GIF, MP4, window, screen, read text, your ShareNot workflows)
   or `latestCapture` (edit, copy or pin the newest capture, read its text, show its folder). `items` limits the Toggl projects and sets their order:
   `"items": [ { "id": "123", "name": "Website" } ]`; without it all are shown, the ones used today first.
+- While ShareNot records, a key that only opens a `capture` menu turns red and shows the time.
 - Every profile has the menus *Toggl*, *Songs*, *Capture* and *Latest capture*; if one is missing, it is added. They can be renamed and
   changed, but not deleted. If there are several of a kind, this goes for the first one.
 - An entry is an action with its settings, as on a key. If it fails, the screen says so.

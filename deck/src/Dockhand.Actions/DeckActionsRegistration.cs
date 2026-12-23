@@ -76,12 +76,12 @@ public static class DeckActionsRegistration
         PopupMenuLook[] looks = [new(ChoiceMenu.List, "List"), new(ChoiceMenu.Dial, "Dial")];
         services.AddPopupMenu<OwnMenu>(DeckMenu.Own, "Your own entries", "Anything a key can do: apps, websites, scripts, hotkeys, text, pages.", looks: looks);
         services.AddPopupMenu<TogglMenu>("toggl", "Toggl projects", "Starts the project you choose.",
-            "clock", "#e57cd8", typeof(TogglProjectOptions), looks);
+            "clock", "#e57cd8", typeof(TogglProjectOptions), looks: looks);
         services.AddPopupMenu<AppListMenu>("app", "App list", "A list that a connected app serves, e.g. its projects. What you pick is sent to the app.",
-            "layers", "#38bdf8", null, looks);
+            "layers", "#38bdf8", null, looks: looks);
         services.AddPopupMenu<SongMenu>("media", "Songs", "Shows what is playing. Turn right for the next song, left for the previous one.", "music", "#4ade80");
-        services.AddPopupMenu<CaptureMenu>("capture", "Capture", "Screenshot, GIF, MP4, read text and your ShareNot workflows.", "crop", "#a3e635", null, looks);
-        services.AddPopupMenu<LatestCaptureMenu>("latestCapture", "Latest capture", "Edit, copy or pin your newest ShareNot capture.", "image", "#a3e635", null, looks);
+        services.AddPopupMenu<CaptureMenu>("capture", "Capture", "Screenshot, GIF, MP4, read text and your ShareNot workflows.", "crop", "#a3e635", keyState: typeof(RecordingKeyState), looks: looks);
+        services.AddPopupMenu<LatestCaptureMenu>("latestCapture", "Latest capture", "Edit, copy or pin your newest ShareNot capture.", "image", "#a3e635", null, looks: looks);
 
         return services;
     }
