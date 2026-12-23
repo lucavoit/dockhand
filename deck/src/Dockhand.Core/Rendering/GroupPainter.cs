@@ -9,15 +9,16 @@ namespace Dockhand.Core.Rendering;
 public sealed record GroupIndicator(string Mode, string Text, string? Icon, bool Plain);
 
 /// <summary>The live data one drawing of a group needs.</summary>
-public sealed record GroupFrame(DateTime Now, IReadOnlyList<GroupMetric> Metrics, GroupTrack? Track, AnimatedImage? Picture)
+public sealed record GroupFrame(DateTime Now, IReadOnlyList<GroupMetric> Metrics, GroupTrack? Track, AnimatedImage? Picture, GroupAppFace? App = null)
 {
     private static readonly ConcurrentDictionary<string, (DateTime Stamp, AnimatedImage? Image)> Pictures = new(StringComparer.OrdinalIgnoreCase);
 
-    public static GroupFrame Take(KeyGroup group, IGroupData? data, DateTime now) => new(
+    public static GroupFrame Take(KeyGroup group, IGroupData? data, DateTime now, GroupAppFace? app = null) => new(
         now,
         group.Show == GroupOptions.StatsKind ? data?.Metrics() ?? [] : [],
         group.Show == GroupOptions.MediaKind ? data?.Track() : null,
-        group.Show == GroupOptions.ImageKind ? LoadPicture(group.Image) : null);
+        group.Show == GroupOptions.ImageKind ? LoadPicture(group.Image) : null,
+        group.Show == GroupOptions.AppKind ? app : null);
 
     private static AnimatedImage? LoadPicture(string? path)
     {
@@ -39,6 +40,7 @@ public sealed record GroupFrame(DateTime Now, IReadOnlyList<GroupMetric> Metrics
         GroupOptions.MediaKind => Track is { } t
             ? $"{t.Title}|{t.Artist}|{t.Playing}|{t.Cover?.UniqueId}|{(GroupLayouts.Resolve(group.Show, group.Layout, group.Columns, group.Rows) == GroupLayouts.Side && group.Columns >= 3 ? (long)t.Position.TotalSeconds / 5 : 0)}"
             : "none",
+        GroupOptions.AppKind => App is { } a ? $"{a.Title}|{a.Value}|{a.Progress:0.00}|{a.Icon}|{a.Color}|{a.Badge}" : "none",
         _ => Picture is null ? "-" : "picture",
     };
 }
@@ -81,14 +83,15 @@ public static class GroupPainter
             case GroupOptions.StatsKind: StatsKeys(c, layout, f, cell, pad); break;
             case GroupOptions.MediaKind: MediaKeys(c, g, layout, f, column, row, cell, pad, background); break;
             case GroupOptions.TextKind: Words(c, g, cell, pad); break;
+            case GroupOptions.AppKind: AppKeys(c, g, f, cell, pad); break;
         }
         if (indicator is { Mode: not GroupLayouts.Off })
             Indicator(c, indicator);
     }
 
     /// <summary>A key of a group as a PNG, for the editor's deck.</summary>
-    public static byte[] Preview(KeyGroup g, int column, int row, IGroupData? data, GroupIndicator? indicator, KeyStyle? style = null) =>
-        KeyRenderer.RenderPreviewPng(c => Draw(c, g, column, row, GroupFrame.Take(g, data, DateTime.Now), indicator), style: style);
+    public static byte[] Preview(KeyGroup g, int column, int row, IGroupData? data, GroupIndicator? indicator, KeyStyle? style = null, GroupAppFace? app = null) =>
+        KeyRenderer.RenderPreviewPng(c => Draw(c, g, column, row, GroupFrame.Take(g, data, DateTime.Now, app), indicator), style: style);
 
     // ---- backgrounds ----
 
@@ -105,6 +108,9 @@ public static class GroupPainter
                 break;
             case GroupOptions.StatsKind:
                 canvas.Clear(Panel);
+                break;
+            case GroupOptions.AppKind:
+                Gradient(canvas, w, h, Night, KeyCanvas.Mix(Night, AppAccent(f.App), 0.35f));
                 break;
             case GroupOptions.MediaKind when layout == GroupLayouts.Cover:
                 if (f.Track?.Cover is { } cover)
@@ -296,6 +302,62 @@ public static class GroupPainter
         track.Length > TimeSpan.Zero ? [(Format(track.Position), 14f, FontWeight.Regular, color)] : [];
 
     private static string Format(TimeSpan t) => t.TotalHours >= 1 ? t.ToString(@"h\:mm\:ss") : t.ToString(@"m\:ss");
+
+    // ---- connected app ----
+
+    private static SKColor AppAccent(GroupAppFace? app) => app?.Color is { } hex ? KeyCanvas.Color(hex) : Theme.Accent;
+
+    private static void AppKeys(KeyCanvas c, KeyGroup g, GroupFrame f, int cell, float pad)
+    {
+        if (f.App is not { } app)
+        {
+            if (cell == 0)
+                Lines(c, ["Connected", "app"], pad, 20, FontWeight.SemiBold, Theme.Dim);
+            else if (cell == 1)
+                Lines(c, ["Its action", "on key 1"], pad, 16, FontWeight.Regular, Theme.Dim);
+            return;
+        }
+        var accent = AppAccent(app);
+        var (top, bottom) = (Margin, S - Margin - pad);
+        if (g.Count == 1)
+        {
+            var hasIcon = app.Icon is not null && c.Icon(app.Icon, S / 2, top + 14, 28, accent);
+            if (app.Value is { Length: > 0 } value)
+                One(c, value, 0, pad + 8, 44, FontWeight.Bold, Theme.Text);
+            c.Text(c.Fit(app.Title, MaxWidth, 15, FontWeight.SemiBold), S / 2, bottom - 2, 15, Theme.Dim, FontWeight.SemiBold);
+            _ = hasIcon;
+            return;
+        }
+        switch (cell)
+        {
+            case 0:
+                var iconSize = Math.Min(54f, bottom - top - 40);
+                if (app.Icon is null || !c.Icon(app.Icon, S / 2, top + iconSize / 2 + 4, iconSize, accent))
+                    c.Text(app.Title.Length > 0 ? app.Title[..1].ToUpperInvariant() : "?", S / 2, top + iconSize * 0.85f, iconSize * 0.9f, accent, FontWeight.Bold);
+                var lines = c.Wrap(app.Title, MaxWidth, 15, 2, FontWeight.SemiBold);
+                Stack(c, [.. lines.Select(l => (l, 15f, FontWeight.SemiBold, Theme.Text))], pad, bottom: true);
+                break;
+            case 1:
+                if (app.Value is { Length: > 0 } text)
+                    Lines(c, [.. c.Wrap(text, MaxWidth, 40, 2, FontWeight.Bold)], pad, 44, FontWeight.Bold, Theme.Text);
+                else if (app.Badge is { Length: > 0 } badge)
+                    One(c, badge, 0, pad, 30, FontWeight.Bold, accent);
+                break;
+            case 2 when app.Progress is { } progress:
+                var fraction = (float)Math.Clamp(progress, 0, 1);
+                var radius = Math.Min(40, (bottom - top) / 2 - 6);
+                var cy = (top + bottom) / 2;
+                c.Arc(S / 2, cy, radius, 0, 360, 9, Theme.Track);
+                if (fraction > 0.01f)
+                    c.Arc(S / 2, cy, radius, -90, 360 * fraction, 9, accent);
+                var percent = $"{fraction * 100:0}%";
+                c.Text(percent, S / 2, cy + 8, FitSize(c, percent, radius * 1.55f, radius * 0.7f, FontWeight.Bold), Theme.Text, FontWeight.Bold);
+                break;
+            case 2 when app.Badge is { Length: > 0 } badge2 && app.Value is { Length: > 0 }:
+                One(c, badge2, 0, pad, 30, FontWeight.Bold, accent);
+                break;
+        }
+    }
 
     // ---- text ----
 

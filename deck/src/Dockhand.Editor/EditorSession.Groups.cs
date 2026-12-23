@@ -14,6 +14,16 @@ public sealed partial class EditorSession
 
     public (KeyGroup Group, int Column, int Row)? GroupCell(int key) => CurrentPage?.GroupOf(key, DeckColumns);
 
+    /// <summary>A stand-in for a group of kind "app" in the editor: the name of the app's action on the first key (the app's live content only exists on the deck).</summary>
+    private GroupAppFace? AppFaceOf(KeyGroup group)
+    {
+        if (group.Show != GroupOptions.AppKind || SlotOf(Control.Key(group.KeyAt(0, 0, DeckColumns))) is not { } slot)
+            return null;
+        var id = slot.Display?.Action is { Length: > 0 } shown ? shown : slot.Action;
+        var registration = Catalog.Registry.Get(id);
+        return id.Length == 0 ? null : new GroupAppFace(slot.Title ?? registration?.DisplayName ?? id, "\u2026", 0.6, null, null, null);
+    }
+
     public KeyGroup? GroupOf(int key) => GroupCell(key)?.Group;
 
     /// <summary>Changes when a group is made, removed or reshaped, or changes kind: the inspector rebuilds then, not while text is typed.</summary>

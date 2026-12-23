@@ -65,7 +65,7 @@ public sealed partial class EditorSession : IDisposable
         {
             var slot = SlotOf(Control.Key(index));
             return GroupPainter.Preview(member.Group, member.Column, member.Row, Catalog.GroupData,
-                GroupPainter.IndicatorOf(slot, member.Group, Catalog.Registry), KeyStyle.Merge(Document.Profile.Style, slot?.Style));
+                GroupPainter.IndicatorOf(slot, member.Group, Catalog.Registry), KeyStyle.Merge(Document.Profile.Style, slot?.Style), AppFaceOf(member.Group));
         }
         return Catalog.Preview(SlotOf(Control.Key(index)), Document.Profile.Style, Document.Profile);
     }

@@ -232,7 +232,7 @@ In `profile.json`:
 ```
 
 - `show`: `clock`, `stats` (CPU, RAM, GPU, disk, temperature, network), `media` (the song that plays), `text`
-  (`text`, spread over the keys word by word) or `image` (`image`: a picture or an icon).
+  (`text`, spread over the keys word by word) or `image` (`image`: a picture or an icon) or `app` (what the connected app's action on the group's first key shows: its title, value and progress; layout `panel`).
 - `layout`: made for the group's shape; empty takes the first that fits. Clock: `time` (hours and minutes, the
   free keys show weekday and date), `digits` (2 × 2, one digit per key). Media: `side` (cover and title, one
   row), `cover` (the cover as background, words on the bottom keys). Stats: `ring` or `bar`, one reading per key.

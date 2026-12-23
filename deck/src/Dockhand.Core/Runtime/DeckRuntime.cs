@@ -837,6 +837,17 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
 
     private IGroupData? Groups => _groupData ??= _provider.GetService<IGroupData>();
 
+    /// <summary>For a group of kind "app": what the connected app's action on the group's first key shows.</summary>
+    private GroupAppFace? AppFaceOf(KeyGroup group)
+    {
+        if (group.Show != GroupOptions.AppKind)
+            return null;
+        Binding? first;
+        lock (_gate)
+            _bindings.TryGetValue(Control.Key(group.KeyAt(0, 0, ColumnsOf(_session?.Model.DisplayKeys ?? KeysWithoutModel))), out first);
+        return (first?.Shown as Connect.ExternalAction)?.GroupFace();
+    }
+
     private static int ColumnsOf(int displayKeys) => displayKeys <= 6 ? 3 : 5;
 
     /// <summary>The group of the current page this key belongs to, with its cell in it.</summary>
@@ -852,7 +863,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     /// <summary>Draws and sends a key of a group that has no action of its own.</summary>
     private void RenderGroupKey(DeckSession session, string page, int key, (KeyGroup Group, int Column, int Row) member)
     {
-        var frame = GroupFrame.Take(member.Group, Groups, DateTime.Now);
+        var frame = GroupFrame.Take(member.Group, Groups, DateTime.Now, AppFaceOf(member.Group));
         void Draw(KeyCanvas c) => GroupPainter.Draw(c, member.Group, member.Column, member.Row, frame);
         SetPreview(key, KeyRenderer.RenderPreviewPng(Draw, style: _profile.Style));
         Upload(session, page, key, KeyRenderer.Render(session.Model, Draw, _profile.Style), cache: false);
@@ -877,7 +888,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             for (var i = 0; i < groups.Count; i++)
             {
                 var group = groups[i];
-                var stamp = GroupFrame.Take(group, Groups, now).Stamp(group);
+                var stamp = GroupFrame.Take(group, Groups, now, AppFaceOf(group)).Stamp(group);
                 lock (_groupStamps)
                 {
                     if (_groupStamps.TryGetValue($"{page}#{i}", out var known) && known == stamp)
@@ -934,7 +945,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             if (grouped is { } member)
             {
                 // The group draws the picture; the key keeps its action, and can say which one on top.
-                GroupPainter.Draw(canvas, member.Group, member.Column, member.Row, GroupFrame.Take(member.Group, Groups, DateTime.Now),
+                GroupPainter.Draw(canvas, member.Group, member.Column, member.Row, GroupFrame.Take(member.Group, Groups, DateTime.Now, AppFaceOf(member.Group)),
                     GroupPainter.IndicatorOf(binding.Slot, member.Group, _registry));
                 DrawStatus(canvas, binding, true);
                 return;

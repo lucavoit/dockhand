@@ -11,14 +11,14 @@ namespace Dockhand.Core.Configuration;
 /// </summary>
 public class GroupOptions
 {
-    public const string ClockKind = "clock", StatsKind = "stats", MediaKind = "media", TextKind = "text", ImageKind = "image";
+    public const string ClockKind = "clock", StatsKind = "stats", MediaKind = "media", TextKind = "text", ImageKind = "image", AppKind = "app";
 
-    [Description("What the keys show together. Their presses stay as they are.")]
-    [Choices(ClockKind, StatsKind, MediaKind, TextKind, ImageKind)]
+    [Description("What the keys show together. Their presses stay as they are. App: what the connected app's action on the first key shows (title, value, progress).")]
+    [Choices(ClockKind, StatsKind, MediaKind, TextKind, ImageKind, AppKind)]
     public string Show { get; set; } = ClockKind;
 
     [Description("A layout made for the size of the group. Empty: the first one that fits. Layouts that don't fit the group are ignored.")]
-    [Choices(GroupLayouts.Time, GroupLayouts.Digits, GroupLayouts.Side, GroupLayouts.Cover, GroupLayouts.Ring, GroupLayouts.Bar)]
+    [Choices(GroupLayouts.Time, GroupLayouts.Digits, GroupLayouts.Side, GroupLayouts.Cover, GroupLayouts.Ring, GroupLayouts.Bar, GroupLayouts.Panel)]
     public string? Layout { get; set; }
 
     [Description("For Text: the words to show. They are spread over the keys, so no word is cut.")]
@@ -94,6 +94,9 @@ public sealed class KeyGroup : GroupOptions
 public sealed record GroupMetric(string Label, double Value, string Unit, double Max = 100);
 
 /// <summary>The song a group of keys shows.</summary>
+/// <summary>What a connected app's action shows right now, for a group of kind "app".</summary>
+public sealed record GroupAppFace(string Title, string? Value, double? Progress, string? Icon, string? Color, string? Badge);
+
 public sealed record GroupTrack(string Title, string Artist, SKImage? Cover, bool Playing, TimeSpan Position, TimeSpan Length);
 
 /// <summary>
@@ -114,7 +117,7 @@ public interface IGroupData
 /// <summary>The built-in layouts and which group shapes they are made for.</summary>
 public static class GroupLayouts
 {
-    public const string Time = "time", Digits = "digits", Side = "side", Cover = "cover", Ring = "ring", Bar = "bar";
+    public const string Time = "time", Digits = "digits", Side = "side", Cover = "cover", Ring = "ring", Bar = "bar", Panel = "panel";
     public const string Off = "off", IconOnly = "icon", TextOnly = "text", Both = "both";
     public const int DefaultGap = 14;
 
@@ -128,6 +131,7 @@ public static class GroupLayouts
         new(Cover, GroupOptions.MediaKind, "Full cover, text on the bottom keys", (_, _) => true),
         new(Ring, GroupOptions.StatsKind, "A ring per key", (_, _) => true),
         new(Bar, GroupOptions.StatsKind, "A bar per key", (_, _) => true),
+        new(Panel, GroupOptions.AppKind, "Icon, title, value and progress", (_, _) => true),
     ];
 
     /// <summary>The layouts made for this kind and size.</summary>

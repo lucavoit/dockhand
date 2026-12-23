@@ -97,12 +97,13 @@ public sealed class GroupTests : IDisposable
     public void Nothing_but_the_picture_touches_the_edge_of_a_key(int columns, int rows)
     {
         var words = "Supercalifragilisticexpialidocious Focus time Phone away today";
-        foreach (var show in new[] { "clock", "stats", "media", "text" })
+        foreach (var show in new[] { "clock", "stats", "media", "text", "app" })
         {
             foreach (var layout in new string?[] { null }.Concat(GroupLayouts.For(show, columns, rows).Select(l => l.Id)))
             {
                 var group = new KeyGroup { Columns = columns, Rows = rows, Show = show, Layout = layout, Text = words, Indicator = GroupLayouts.Both };
-                var frame = GroupFrame.Take(group, new FakeData(), new DateTime(2026, 12, 23, 14, 32, 0));
+                var frame = GroupFrame.Take(group, new FakeData(), new DateTime(2026, 12, 23, 14, 32, 0),
+                    new GroupAppFace("Build queue with a rather long name", "12 minutes left", 0.6, "timer", "#22d3ee", "3"));
                 var indicator = new GroupIndicator(GroupLayouts.Both, "Start Toggl timer with a long name", "timer", Plain: false);
                 for (var row = 0; row < rows; row++)
                 {
@@ -131,13 +132,14 @@ public sealed class GroupTests : IDisposable
     [Fact]
     public void Groups_draw_for_every_kind_and_gap()
     {
-        foreach (var show in new[] { "clock", "stats", "media", "text", "image" })
+        foreach (var show in new[] { "clock", "stats", "media", "text", "image", "app" })
         {
             foreach (var gap in new[] { 0, 14, 40 })
             {
                 var group = new KeyGroup { Columns = 3, Rows = 2, Show = show, Gap = gap, Text = "Hello" };
-                var frame = GroupFrame.Take(group, new FakeData(), DateTime.Now);
-                Assert.NotEmpty(GroupPainter.Preview(group, 1, 1, new FakeData(), null));
+                var app = new GroupAppFace("Build", "12", 0.5, null, null, null);
+                var frame = GroupFrame.Take(group, new FakeData(), DateTime.Now, app);
+                Assert.NotEmpty(GroupPainter.Preview(group, 1, 1, new FakeData(), null, null, app));
                 Assert.False(string.IsNullOrEmpty(frame.Stamp(group)));
             }
         }
@@ -163,7 +165,7 @@ public sealed class GroupTests : IDisposable
         {
             ("clock", null, 3, 2, "off"), ("clock", "digits", 2, 2, "off"), ("stats", "ring", 3, 2, "off"),
             ("stats", "bar", 3, 1, "off"), ("media", "cover", 3, 2, "off"), ("media", "side", 3, 1, "off"),
-            ("text", null, 3, 2, "off"), ("stats", "ring", 3, 2, "both"), ("clock", null, 1, 2, "off"),
+            ("text", null, 3, 2, "off"), ("stats", "ring", 3, 2, "both"), ("app", null, 3, 2, "off"),
         };
         const int cell = 144, gap = 14, margin = 24;
         const int perRow = 3;
@@ -182,7 +184,7 @@ public sealed class GroupTests : IDisposable
             {
                 for (var c = 0; c < columns; c++)
                 {
-                    using var key = SKImage.FromEncodedData(GroupPainter.Preview(group, c, r, new FakeData(), mark));
+                    using var key = SKImage.FromEncodedData(GroupPainter.Preview(group, c, r, new FakeData(), mark, null, new GroupAppFace("Build queue", "12 min", 0.6, "timer", "#22d3ee", null)));
                     var x = originX + c * (cell + gap);
                     var y = originY + r * (cell + gap);
                     surface.Canvas.Save();
