@@ -40,7 +40,7 @@ public sealed class ProfileDocument
         if (!File.Exists(Path))
         {
             _lastWrite = DateTime.MinValue;
-            return new Profile { Pages = new(StringComparer.OrdinalIgnoreCase) { ["main"] = new Page() } };
+            return Parse("{}");
         }
         _lastWrite = File.GetLastWriteTimeUtc(Path);
         return Parse(File.ReadAllText(Path));

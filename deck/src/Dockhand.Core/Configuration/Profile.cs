@@ -52,6 +52,13 @@ public sealed class Profile
     /// <summary>Menus by name. A slot opens one with its <see cref="Slot.Menu"/>.</summary>
     public Dictionary<string, DeckMenu> Menus { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// True once the ready-made menus were added (see <see cref="ProfileJson.Parse"/>), so that ones
+    /// deleted later don't come back.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool MenusSeeded { get; set; }
+
     /// <summary>Upper and lower case don't matter, as for pages.</summary>
     public DeckMenu? FindMenu(string? name) =>
         name is null ? null : Menus.GetValueOrDefault(name) ?? Menus.FirstOrDefault(m => string.Equals(m.Key, name, StringComparison.OrdinalIgnoreCase)).Value;
@@ -209,6 +216,25 @@ public static class ProfileJson
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
     };
 
+    /// <summary>The menus every profile starts with: kind and name.</summary>
+    private static readonly (string Show, string Name)[] ReadyMade = [("toggl", "Toggl"), ("media", "Songs")];
+
+    private static void SeedMenus(Profile profile)
+    {
+        if (profile.MenusSeeded)
+            return;
+        foreach (var (show, name) in ReadyMade)
+        {
+            if (!profile.Menus.Values.Any(m => string.Equals(m?.Show, show, StringComparison.OrdinalIgnoreCase)))
+                profile.Menus[profile.NewMenuName(name)] = new DeckMenu { Show = show };
+        }
+        profile.MenusSeeded = true;
+    }
+
+    /// <summary>
+    /// Reads a profile. Older ones are brought up to date in memory; the file changes with the
+    /// editor's next save.
+    /// </summary>
     public static Profile Parse(string json)
     {
         var profile = JsonSerializer.Deserialize<Profile>(json, Options) ?? new Profile();
@@ -225,6 +251,7 @@ public static class ProfileJson
                 slot.Popup = null;
             }
         }
+        SeedMenus(profile);
         return profile;
     }
 }

@@ -63,7 +63,7 @@ public sealed class ProfileStore : IDisposable
         {
             _log.LogError("Could not read {Path}: {Message}", Path, ex.Message);
         }
-        return new Profile();
+        return ProfileJson.Parse("{}");
     }
 
     public void Dispose()

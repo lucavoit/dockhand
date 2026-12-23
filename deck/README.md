@@ -159,6 +159,8 @@ then turns and chooses, and does its normal job again once the menu is closed.
 - `show` is `own` (default: your `entries`), `toggl` (projects) or `media` (right for the next song,
   left for the previous one). `items` limits the Toggl projects and sets their order:
   `"items": [ { "id": "123", "name": "Website" } ]`; without it all are shown, the ones used today first.
+- Every profile starts with the menus *Toggl* and *Songs*, and older ones get them too. Delete one in
+  the editor and it stays away (`"menusSeeded": true` in the profile).
 - An entry is an action with its settings, as on a key. If it fails, the screen says so.
 - A key with only a menu shows the menu's `icon`, `color` and name. A key with an action and a menu
   keeps showing its action, but a press opens the menu. Both get a small sign in the corner.
