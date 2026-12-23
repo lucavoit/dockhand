@@ -17,6 +17,19 @@ public sealed class ScreenSettings
     [Icon]
     public string? ScreensaverImage { get; set; }
 
+    public const string Fill = "fill", Fit = "fit", Stretch = "stretch", Tile = "tile", Center = "center";
+
+    [Description("Fill: covers all keys, edges are cut off. Fit: the whole picture. Stretch: the whole picture, distorted to cover all keys. Tile: repeats it in its own size. Center: once, in its own size.")]
+    [Choices(Fill, Fit, Stretch, Tile, Center)]
+    public string ScreensaverFit { get; set; } = Fill;
+
+    [Description("Size of the picture in percent, on top of the choice above. 10\u20131000.")]
+    public int ScreensaverScale { get; set; } = 100;
+
+    [Description("Colour where the picture doesn't reach. Empty: black.")]
+    [Color]
+    public string? ScreensaverBackground { get; set; }
+
     [Description("Show the time on the screensaver.")]
     public bool ScreensaverClock { get; set; } = true;
 
@@ -24,5 +37,6 @@ public sealed class ScreenSettings
     public int SleepAfterMinutes { get; set; }
 
     [JsonIgnore]
-    public bool IsDefault => ScreensaverAfterMinutes == 0 && ScreensaverWhenLocked && string.IsNullOrEmpty(ScreensaverImage) && ScreensaverClock && SleepAfterMinutes == 0;
+    public bool IsDefault => ScreensaverAfterMinutes == 0 && ScreensaverWhenLocked && string.IsNullOrEmpty(ScreensaverImage) && ScreensaverClock && SleepAfterMinutes == 0 &&
+        ScreensaverFit == Fill && ScreensaverScale == 100 && string.IsNullOrEmpty(ScreensaverBackground);
 }
