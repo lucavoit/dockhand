@@ -2,7 +2,7 @@
 
 Any program on your PC can offer **actions** to Dockhand. You put them on keys, buttons and knobs in the editor like the built-in ones. Dockhand draws the key and tells the app when it is pressed or turned. The app needs no code from Dockhand, no plugin and no library: it speaks JSON over HTTP to `127.0.0.1`.
 
-- [How it works](#how-it-works) · [Quick start](#quick-start) · [API reference](#api-reference) · [Option types](#option-types)
+- [How it works](#how-it-works) · [Quick start](#quick-start) · [API reference](#api-reference) · [Option types](#option-types) · [Menus](#lists-as-knob-menus-on-the-deck)
 - [Events](#events) · [Live key content](#live-key-content) · [Choice lists](#choice-lists) · [Security](#security) · [Examples](#examples) · [Troubleshooting](#troubleshooting)
 
 ## How it works
@@ -196,6 +196,7 @@ Dockhand tells your app what happens to its keys. Pick whichever is easier; you 
 | `disappear` | It is not shown any more (other page, sleep, removed) | Stop pushing updates for it. |
 | `press` | The key was pressed (on key down) | |
 | `turn` | A knob with your action was turned | `ticks`: positive clockwise |
+| `pick` | An entry of one of your lists was chosen in a [menu on the deck](#lists-as-knob-menus-on-the-deck) | `list`, `value`, `label`, `menu` (no `instance`) |
 
 `instance` names one key. It is `<page>:<control><index>` (`main:key4`, `Media:knob1`) and stays the same as long as the key stays where it is. It is the id you use to push state for a single key. Treat it as an opaque string and URL-encode it in paths (`main%3Akey4`). `options` are that key's options as described above. A `press` from a multi-action step has the instance `multi:<control><index>`.
 
@@ -240,7 +241,17 @@ PUT /v1/apps/mytool/lists/projects
 
 The editor offers the list's values in the dropdown and Dockhand validates the saved value against the current list. Lists are saved with the app, so the dropdown works while the app is off. Up to 20 lists of 200 items.
 
-*Planned:* showing these lists as knob menus on the deck, with a `pick` event back to the app.
+### Lists as knob menus on the deck
+
+Any list can also be shown as a **menu on the deck**: a key or button opens it, a knob turns through the entries and pressing the knob (or a short wait) chooses. In the editor, make a menu (a key's *Press opens* > *New menu…*), set *Shows* to **App list** and pick the app's list. Items show their `label` and `icon`. What you pick arrives as a `pick` event:
+
+```json
+{ "event": "pick", "list": "scenes", "value": "movie", "label": "Movie", "menu": "Scenes" }
+```
+
+The list shown is the one your app served when the menu opened; if your app is not running, Dockhand starts it with `launch` (if you gave one) and otherwise the menu says it is not running.
+
+Actions of an app also work as entries of a menu of *Your own entries*, with their name, icon and accent colour from the options.
 
 ## Security
 
@@ -254,14 +265,30 @@ You asked for fewer third-party plugins, so Connect assumes any program could be
 - **What apps send is checked**: ids, lengths, types, colours, counts; request bodies are limited to 256 KB; at most 32 connections; a request must arrive within 10 s. A bad request changes nothing.
 - **Webhooks stay on this PC** (`localhost`/`127.0.0.1`, no redirects followed, 3 s timeout).
 - **`launch` is yours to judge.** It runs a program with your rights, but only when a key is pressed while the app is offline, only the exact command you approved, and never with a shell. Do not allow an app whose launch command you do not recognise.
-- **Revoking**: `Dockhand ctl connect revoke <app>` (or `DELETE` by the app itself). `Dockhand ctl connect list` shows what is allowed and online.
+- **Revoking**: *Settings > Connected apps* in the editor lists every allowed app (connected or not, how many keys of it are on the deck) with a **Remove** button (click twice). The same from a terminal: `Dockhand ctl connect list` and `Dockhand ctl connect revoke <app>`; an app can also `DELETE` itself. Removing takes effect at once; its keys stay in your profile and show as unknown until the app is allowed again.
 - Exports of a profile (`.dockhand` files) contain the keys' options but never tokens.
 
 What this does *not* protect against: any program running as you can already read your files, so a malicious program that you allowed can do what you allowed it to do, and one you did not allow can still ask (and you can say no). Connect is not a sandbox for the app itself.
 
 ## Examples
 
-See [`deck/examples/connect`](../examples/connect). `demo.py` (Python 3, standard library only) registers, declares a "Timer" action with a duration option, counts down and pushes a progress ring to its key. It shows the whole loop in about 100 lines. `demo.ps1` does the same in PowerShell.
+All in [`deck/examples/connect`](../examples/connect):
+
+- **C#** (`csharp/`): `DockhandConnect.cs` is a complete connector in **one file with no packages** (net8.0 or newer): copy it into your app. It registers (and keeps the token in a file), declares actions and options with small record types, serves lists, pushes key state, and gives you the events as an `IAsyncEnumerable` that reconnects by itself when Dockhand restarts and registers again if the token was removed. `Program.cs` is a sample app with a *Timer* (progress ring) and a *Counter* (badge), and a *scenes* list for the **App list** menu. Run it with `dotnet run` while Dockhand runs. The tests build and run it against the real server, so it cannot go out of date.
+- **Python** (`demo.py`, standard library only) and **PowerShell** (`demo.ps1`): a timer / greeting key in about 100 lines.
+
+```csharp
+using var dock = new DockhandConnection("mytool", "My Tool", tokenFile: "dockhand-token.txt");
+await dock.RegisterAsync();                        // a dialog asks once
+await dock.DeclareActionsAsync([new ActionDef("build", "Start build") with
+{
+    Icon = "play",
+    Options = [OptionDef.Choice("project", "Project", new ListItem("web", "Website"), new ListItem("api"))],
+}]);
+await foreach (var e in dock.EventsAsync(ct))
+    if (e.Kind == "press")
+        await dock.PushStateAsync(e.Instance, new KeyState { Value = "building…", Busy = true });
+```
 
 Smallest possible control from a script (`curl`, after registering):
 

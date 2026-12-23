@@ -3,9 +3,12 @@ using Dockhand.Actions.Deck;
 using Dockhand.Actions.Info;
 using Dockhand.Actions.Desktop;
 using Dockhand.Actions.Media;
+using Dockhand.Actions.Popups;
 using Dockhand.Actions.Toggl;
 using Dockhand.Core;
 using Dockhand.Core.Actions;
+using Dockhand.Core.Configuration;
+using Dockhand.Core.Popups;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Dockhand.Actions;
@@ -59,6 +62,15 @@ public static class DeckActionsRegistration
         services.AddDeckAction<TogglSwitchAction>("toggl.switch", "Toggl project", "Toggl", "Stop the running entry and start this project.");
         services.AddDeckAction<TogglTimerAction>("toggl.timer", "Toggl timer", "Toggl", "The running timer, live. Press stops it or resumes the last one.");
         services.AddDeckAction<TogglKnobAction>("toggl.knob", "Toggl project picker", "Toggl", "Turn to pick a project (shown on the Toggl timer key), press to start it.", ActionPlacement.Knob);
+
+        // Menus: what a key, button or knob can open on the screen
+        PopupMenuLook[] looks = [new(ChoiceMenu.List, "List"), new(ChoiceMenu.Dial, "Dial")];
+        services.AddPopupMenu<OwnMenu>(DeckMenu.Own, "Your own entries", "Anything a key can do: apps, websites, scripts, hotkeys, text, pages.", looks: looks);
+        services.AddPopupMenu<TogglMenu>("toggl", "Toggl projects", "Starts the project you choose.",
+            "clock", "#e57cd8", typeof(TogglProjectOptions), looks);
+        services.AddPopupMenu<AppListMenu>("app", "App list", "A list that a connected app serves, e.g. its projects. What you pick is sent to the app.",
+            "layers", "#38bdf8", null, looks);
+        services.AddPopupMenu<SongMenu>("media", "Songs", "Shows what is playing. Turn right for the next song, left for the previous one.", "music", "#4ade80");
 
         return services;
     }

@@ -219,20 +219,85 @@ public sealed class ConnectServer(ConnectHub hub, ProfileStore profiles, ILogger
         var headers = lines.Skip(1).Select(l => l.Split(':', 2)).Where(p => p.Length == 2)
             .GroupBy(p => p[0].Trim(), StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First()[1].Trim(), StringComparer.OrdinalIgnoreCase);
-        var contentLength = headers.TryGetValue("Content-Length", out var cl) && int.TryParse(cl, out var n) ? n : 0;
-        if (contentLength < 0 || contentLength > MaxBodyBytes)
-            return null;
         var bodyStart = headerEnd + 4;
-        while (length < bodyStart + contentLength)
+        string body;
+        if (headers.TryGetValue("Transfer-Encoding", out var te) && te.Contains("chunked", StringComparison.OrdinalIgnoreCase))
         {
-            var read = await stream.ReadAsync(buffer.AsMemory(length, bodyStart + contentLength - length), ct);
-            if (read == 0)
+            // .NET's HttpClient (and others) send JSON without a length: in chunks.
+            if (await ReadChunkedAsync(stream, buffer.AsSpan(bodyStart, length - bodyStart).ToArray(), ct) is not { } decoded)
                 return null;
-            length += read;
+            body = Encoding.UTF8.GetString(decoded);
+        }
+        else
+        {
+            var contentLength = headers.TryGetValue("Content-Length", out var cl) && int.TryParse(cl, out var n) ? n : 0;
+            if (contentLength < 0 || contentLength > MaxBodyBytes)
+                return null;
+            while (length < bodyStart + contentLength)
+            {
+                var read = await stream.ReadAsync(buffer.AsMemory(length, bodyStart + contentLength - length), ct);
+                if (read == 0)
+                    return null;
+                length += read;
+            }
+            body = Encoding.UTF8.GetString(buffer, bodyStart, contentLength);
         }
         var target = first[1];
         var q = target.IndexOf('?');
-        return new Request(first[0].ToUpperInvariant(), q < 0 ? target : target[..q], headers, Encoding.UTF8.GetString(buffer, bodyStart, contentLength));
+        return new Request(first[0].ToUpperInvariant(), q < 0 ? target : target[..q], headers, body);
+    }
+
+    /// <summary>Decodes a chunked body that started with <paramref name="already"/>; null if it is malformed or too big.</summary>
+    private static async Task<byte[]?> ReadChunkedAsync(NetworkStream stream, byte[] already, CancellationToken ct)
+    {
+        var raw = new List<byte>(already);
+        var body = new List<byte>();
+        var pos = 0;
+        var chunk = new byte[4096];
+
+        async Task<bool> Have(int count)
+        {
+            while (raw.Count - pos < count)
+            {
+                if (raw.Count > 2 * MaxBodyBytes)
+                    return false;
+                var read = await stream.ReadAsync(chunk, ct);
+                if (read == 0)
+                    return false;
+                raw.AddRange(chunk.AsSpan(0, read).ToArray());
+            }
+            return true;
+        }
+
+        while (true)
+        {
+            // size line: hex digits, optional ";extension", CRLF
+            int eol;
+            while ((eol = IndexOfCrLf(raw, pos)) < 0)
+            {
+                if (raw.Count - pos > 64 || !await Have(raw.Count - pos + 1))
+                    return null;
+            }
+            var line = Encoding.ASCII.GetString(raw.GetRange(pos, eol - pos).ToArray());
+            var size = line.Split(';')[0].Trim();
+            if (!int.TryParse(size, System.Globalization.NumberStyles.HexNumber, null, out var n) || n < 0 || body.Count + n > MaxBodyBytes)
+                return null;
+            pos = eol + 2;
+            if (n == 0)
+                return [.. body]; // trailers, if any, are left unread
+            if (!await Have(n + 2))
+                return null;
+            body.AddRange(raw.GetRange(pos, n));
+            pos += n + 2;
+        }
+    }
+
+    private static int IndexOfCrLf(List<byte> bytes, int from)
+    {
+        for (var i = from; i + 1 < bytes.Count; i++)
+            if (bytes[i] == (byte)'\r' && bytes[i + 1] == (byte)'\n')
+                return i;
+        return -1;
     }
 
     private static async Task WriteAsync(NetworkStream stream, int status, string type, byte[] body, CancellationToken ct)

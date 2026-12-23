@@ -75,6 +75,9 @@ public sealed class ConnectAppFile
     public Dictionary<string, List<ConnectChoice>> Lists { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
+/// <summary>An allowed app as the settings window lists it.</summary>
+public sealed record ConnectAppInfo(string App, string Name, bool Online, int Actions, int Keys);
+
 public sealed class RegisterRequest
 {
     public string App { get; set; } = "";

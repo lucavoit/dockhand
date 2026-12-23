@@ -212,14 +212,23 @@ public sealed class ConnectHub : IExternalActionSource, IDisposable
     }
 
     /// <summary>Allowed apps and whether they are connected right now.</summary>
-    public IReadOnlyList<(string App, string Name, bool Online, int Actions)> Apps()
+    public IReadOnlyList<ConnectAppInfo> Connected()
     {
         lock (_gate)
             return _grants.Keys.Order().Select(a =>
             {
                 var e = _apps.GetValueOrDefault(a);
-                return (a, e?.File.Name ?? a, IsOnlineLocked(e), e?.File.Actions.Count ?? 0);
+                return new ConnectAppInfo(a, e?.File.Name ?? a, IsOnlineLocked(e), e?.File.Actions.Count ?? 0, e?.Placed.Count ?? 0);
             }).ToList();
+    }
+
+    public IReadOnlyList<ConnectAppFile> Apps
+    {
+        get
+        {
+            lock (_gate)
+                return [.. _apps.Values.Select(e => e.File)];
+        }
     }
 
     // ---- what apps declare ----
@@ -353,6 +362,13 @@ public sealed class ConnectHub : IExternalActionSource, IDisposable
             e["ticks"] = t;
         return e;
     }
+
+    /// <summary>The person picked an item of one of the app's lists in a menu on the deck.</summary>
+    public void Pick(string app, string list, ConnectChoice item, string menu) =>
+        Emit(app, new JsonObject
+        {
+            ["event"] = "pick", ["list"] = list, ["value"] = item.Value, ["label"] = item.Label ?? item.Value, ["menu"] = menu,
+        });
 
     // ---- delivery ----
 

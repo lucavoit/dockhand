@@ -119,6 +119,10 @@ public sealed class ControlPipe(DeckRuntime runtime, ProfileStore profiles, Dock
             case "page":
                 runtime.GoToPage(r.Name ?? "");
                 return new DeckReply(true);
+            case "connect.list":
+                return new DeckReply(true, Apps: connect.Connected());
+            case "connect.revoke":
+                return new DeckReply(connect.Revoke(r.Name ?? ""), "No such app");
             case "brightness":
                 runtime.SetBrightness(r.Value ?? runtime.Brightness);
                 return new DeckReply(true);
@@ -180,10 +184,10 @@ public sealed class ControlPipe(DeckRuntime runtime, ProfileStore profiles, Dock
                 return connect.Revoke(parts[1]) ? $"{parts[1]} may no longer connect.\n" : $"{parts[1]} is not connected.\n";
             case null:
             case "list":
-                var apps = connect.Apps();
+                var apps = connect.Connected();
                 return apps.Count == 0
                     ? "No app is allowed to connect.\n"
-                    : string.Concat(apps.Select(a => $"{a.App,-20} {(a.Online ? "online " : "offline")} {a.Actions} actions  {a.Name}\n"));
+                    : string.Concat(apps.Select(a => $"{a.App,-20} {(a.Online ? "online " : "offline")} {a.Actions} actions, {a.Keys} keys shown  {a.Name}\n"));
             default:
                 return "Usage: connect [list | revoke <app>]\n";
         }

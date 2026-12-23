@@ -8,6 +8,7 @@
     <ProjectReference Include="..\..\src\Dockhand.Actions\Dockhand.Actions.csproj" />
     <ProjectReference Include="..\..\src\Dockhand.Editor\Dockhand.Editor.csproj" />
     <ProjectReference Include="..\..\src\Dockhand.Host\Dockhand.Host.csproj" />
+    <ProjectReference Include="..\..\examples\connect\csharp\Dockhand.ConnectSample.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />

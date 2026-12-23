@@ -20,7 +20,7 @@ public static class DeckProtocol
     };
 }
 
-/// <summary>One editor request. <see cref="Cmd"/>: snapshot, input, page, brightness.</summary>
+/// <summary>One editor request. <see cref="Cmd"/>: snapshot, input, page, brightness, connect.list, connect.revoke (Name = app).</summary>
 public sealed record DeckRequest(
     string Cmd,
     long? Since = null,
@@ -31,7 +31,7 @@ public sealed record DeckRequest(
     string? Name = null,
     int? Value = null);
 
-public sealed record DeckReply(bool Ok, string? Error = null, DeckSnapshot? Snapshot = null);
+public sealed record DeckReply(bool Ok, string? Error = null, DeckSnapshot? Snapshot = null, IReadOnlyList<Connect.ConnectAppInfo>? Apps = null);
 
 /// <summary>Client side of the pipe, used by the editor. One request at a time; reconnects on demand.</summary>
 public sealed class DeckClient(string pipeName = DeckProtocol.PipeName) : IDisposable

@@ -37,7 +37,7 @@ public sealed class MainWindow : Window
     private readonly Ellipse _statusDot = new() { Width = 8, Height = 8, VerticalAlignment = VerticalAlignment.Center };
     private readonly Button _startButton = Ui.Button("Start", "primary", "Start Dockhand in the background");
     private readonly TextBlock _saved = new() { Foreground = Ui.Faint, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
-    private readonly TextBlock _hint = new() { Foreground = Ui.Faint, FontSize = 12.5, TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 22, 0, 0), MaxWidth = 460 };
+    private readonly TextBlock _hint = new() { Foreground = Ui.Faint, FontSize = 12.5, TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 16, 0, 0), MaxWidth = 460 };
     private IReadOnlyList<string> _shownTabs = [];
     private readonly List<(DeckControl Control, Border Frame)> _controls = [];
     private readonly Image[] _keyImages;
@@ -53,6 +53,8 @@ public sealed class MainWindow : Window
     private Control? _ghost;
     private readonly Button _undo = IconButton("undo-2", "Undo (Ctrl+Z)");
     private readonly Button _redo = IconButton("redo-2", "Redo (Ctrl+Y)");
+    private readonly WrapPanel _menus = new() { MaxWidth = 480, Name = "Menus" };
+    private string? _shownMenus;
     private bool _updatingHeader;
     private int _pollCount;
 
@@ -255,6 +257,44 @@ public sealed class MainWindow : Window
         }
         foreach (var tab in _pageTabs.Children.OfType<Button>())
             tab.Classes.Set("selected", string.Equals((string?)tab.Tag, _session.Page, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static Control WithMargin(Control control, Thickness margin)
+    {
+        control.Margin = margin;
+        control.VerticalAlignment = VerticalAlignment.Center;
+        return control;
+    }
+
+    /// <summary>The menus below the deck; a click opens one in the inspector.</summary>
+    private void RefreshMenus()
+    {
+        var menus = _session.Menus.Select(name => (Name: name, Menu: _session.MenuOf(name)!)).ToList();
+        var shown = string.Join('\n', menus.Select(m => $"{m.Name}|{m.Menu.Show}|{m.Menu.Icon}|{m.Menu.Color}"));
+        if (shown != _shownMenus)
+        {
+            _shownMenus = shown;
+            _menus.Children.Clear();
+            foreach (var (name, menu) in menus)
+            {
+                var icon = menu.Icon is { Length: > 0 } own ? own : _session.Catalog.MenuKinds.FirstOrDefault(k => k.Id == menu.Show)?.Icon ?? "list";
+                var chip = Ui.Button(name, "tab", "Edit this menu");
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7 };
+                if (FormPanel.IconView(icon, 14) is { } view)
+                    row.Children.Add(view);
+                row.Children.Add(new TextBlock { Text = name, MaxWidth = 140, TextTrimming = TextTrimming.CharacterEllipsis });
+                chip.Content = row;
+                chip.Tag = name;
+                chip.Click += (_, _) => _session.EditMenu(name);
+                _menus.Children.Add(chip);
+            }
+            var add = Ui.Button("+ New menu", "ghost", "A small window on your screen: a key opens it, a knob turns and chooses");
+            add.Name = "NewMenu";
+            add.Click += (_, _) => _session.AddMenu();
+            _menus.Children.Add(add);
+        }
+        foreach (var chip in _menus.Children.OfType<Button>())
+            chip.Classes.Set("selected", chip.Tag is string name && name == _session.EditingMenu);
     }
 
     private Flyout PageFlyout()
@@ -496,6 +536,11 @@ public sealed class MainWindow : Window
         var column2 = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16) };
         // Shrinks to fit a narrow window instead of scrolling sideways.
         column2.Children.Add(new Viewbox { Child = device, StretchDirection = StretchDirection.DownOnly });
+        column2.Children.Add(new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 20, 0, 0),
+            Children = { WithMargin(Ui.Label("Menus"), new Thickness(0, 0, 4, 0)), _menus },
+        });
         column2.Children.Add(_hint);
         _saved.HorizontalAlignment = HorizontalAlignment.Center;
         _saved.Margin = new Thickness(0, 6, 0, 0);
@@ -676,7 +721,7 @@ public sealed class MainWindow : Window
                     return;
             }
         }
-        if (TestMode || _session.EditingDeckStyle || !_controls.Any(c => c.Frame.IsFocused))
+        if (TestMode || _session.EditingDeckStyle || _session.EditingMenu is not null || !_controls.Any(c => c.Frame.IsFocused))
             return;
         var control = _session.Selected;
         switch (e.Key, e.KeyModifiers)
@@ -705,6 +750,7 @@ public sealed class MainWindow : Window
         try
         {
             RefreshTabs();
+            RefreshMenus();
             _brightness.Value = _session.Document.Profile.Brightness;
         }
         finally
@@ -766,7 +812,7 @@ public sealed class MainWindow : Window
                 frame.BoxShadow = default;
                 continue;
             }
-            var selected = !TestMode && !_session.EditingDeckStyle && control == _session.Selected;
+            var selected = !TestMode && !_session.EditingDeckStyle && _session.EditingMenu is null && control == _session.Selected;
             frame.BorderBrush = selected ? Ui.Amber : Brushes.Transparent;
             frame.BoxShadow = selected ? BoxShadows.Parse("0 0 22 0 #59F59E0B") : default;
         }
@@ -810,6 +856,8 @@ public sealed class MainWindow : Window
                 var page => page,
             };
         }
+        if (slot is { Action.Length: 0, Menu: { } menu })
+            return menu;
         return session.Catalog.Registry.Get(slot.Action)?.DisplayName ?? slot.Action;
     }
 }

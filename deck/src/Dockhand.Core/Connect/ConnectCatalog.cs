@@ -9,6 +9,9 @@ public interface IExternalActionSource
 {
     IReadOnlyList<DeckActionRegistration> Actions { get; }
 
+    /// <summary>The apps with what they offer, for the editor's menus.</summary>
+    IReadOnlyList<ConnectAppFile> Apps { get; }
+
     /// <summary>The list changed: an app declared, changed or lost actions.</summary>
     event Action? Changed;
 }
@@ -72,6 +75,7 @@ public sealed class FileExternalActions(string directory, ILogger? log = null) :
 {
     private readonly object _gate = new();
     private IReadOnlyList<DeckActionRegistration> _cached = [];
+    private IReadOnlyList<ConnectAppFile> _apps = [];
     private long _stamp = -1;
     private long _checkedAt;
 
@@ -79,6 +83,16 @@ public sealed class FileExternalActions(string directory, ILogger? log = null) :
     {
         add { }
         remove { }
+    }
+
+    public IReadOnlyList<ConnectAppFile> Apps
+    {
+        get
+        {
+            _ = Actions; // refreshes
+            lock (_gate)
+                return _apps;
+        }
     }
 
     public IReadOnlyList<DeckActionRegistration> Actions
@@ -98,12 +112,16 @@ public sealed class FileExternalActions(string directory, ILogger? log = null) :
                     if (stamp == _stamp)
                         return _cached;
                     var all = new List<DeckActionRegistration>();
+                    var apps = new List<ConnectAppFile>();
                     foreach (var file in files)
                     {
                         try
                         {
                             if (JsonSerializer.Deserialize<ConnectAppFile>(File.ReadAllText(file), ConnectJson.Options) is { } app && ConnectValidator.IsAppId(app.Id))
+                            {
                                 all.AddRange(ConnectCatalog.Registrations(app));
+                                apps.Add(app);
+                            }
                         }
                         catch (Exception ex) when (ex is JsonException or IOException)
                         {
@@ -111,6 +129,7 @@ public sealed class FileExternalActions(string directory, ILogger? log = null) :
                         }
                     }
                     _cached = all;
+                    _apps = apps;
                     _stamp = stamp;
                 }
                 catch (IOException)

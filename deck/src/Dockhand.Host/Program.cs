@@ -106,6 +106,8 @@ static int Run(DeckPaths paths, bool noTray)
     builder.Services.AddHostedService<Dockhand.Core.Configuration.ProfileBackup>();
     builder.Services.AddSingleton<Dockhand.Core.Remote.RemoteServer>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<Dockhand.Core.Remote.RemoteServer>());
+    if (OperatingSystem.IsWindows())
+        builder.Services.AddSingleton<Dockhand.Core.Popups.IPopupDisplay, Dockhand.Host.Tray.PopupOverlay>();
     if (OperatingSystem.IsWindows() && !noTray)
         builder.Services.AddHostedService<Dockhand.Host.Tray.TrayIcon>();
 

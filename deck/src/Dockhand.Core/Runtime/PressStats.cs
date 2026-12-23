@@ -109,7 +109,7 @@ public sealed class PressStats
                         continue;
                     var control = new Control(type, i);
                     if (!data.Keys.TryGetValue(Id(page, control), out var e) || e.Count == 0 || !string.Equals(e.Action, slot.Action, StringComparison.OrdinalIgnoreCase))
-                        yield return (page, control, slot.Action, slot.Title ?? Label(slot));
+                        yield return (page, control, slot.Action, slot.Title ?? Label(slot) ?? slot.Menu);
                 }
             }
         }

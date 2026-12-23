@@ -28,7 +28,7 @@ public sealed class ExternalAction(ConnectHub? hub = null) : DeckAction
     internal override void BindSettings(JsonElement? settings) => _saved = settings?.Clone();
 
     /// <summary>Called right after creation with the slot's action id; <paramref name="registration"/> is what the editor or runtime knows about it.</summary>
-    internal void Bind(string actionId, DeckActionRegistration? registration)
+    public void Bind(string actionId, DeckActionRegistration? registration)
     {
         _actionId = actionId;
         _app = ConnectCatalog.Split(actionId)?.App ?? "";
@@ -132,6 +132,21 @@ public sealed class ExternalAction(ConnectHub? hub = null) : DeckAction
         var options = Options();
         hub.Emit(_app, ConnectHub.EventFor("turn", PlacedAs(_instance, def.Id, () => options), ticks));
         return Task.CompletedTask;
+    }
+
+    /// <summary>How a menu lists this action: the key text, the accent colour and the icon.</summary>
+    public override ActionFace? Face
+    {
+        get
+        {
+            if (Def is not { } def)
+                return null;
+            var options = Options();
+            var hex = Str(options, "accent") ?? Str(options, "color");
+            var color = hex is not null && ConnectValidator.IsColor(hex) ? KeyCanvas.Color(hex) : Theme.Accent;
+            var icon = Str(options, "icon") ?? def.Icon;
+            return new ActionFace(Str(options, "label") ?? Title ?? def.Name, color, icon is null ? null : (c, x, y, size) => c.Icon(icon, x, y, size, color));
+        }
     }
 
     public override void RenderPlaceholder(KeyCanvas c) => Draw(c, live: false);

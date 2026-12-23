@@ -358,6 +358,35 @@ public sealed class ConnectTests : IAsyncDisposable
         }
     }
 
+    [Fact]
+    public async Task Chunked_request_bodies_are_understood_and_too_large_ones_refused()
+    {
+        var port = FreePort();
+        await StartAsync($$"""{ "connect": { "port": {{port}} }, "pages": { "main": { "keys": [] } } }""", port);
+        await Wait.Until(() => Listening(port));
+
+        async Task<string> Raw(string request)
+        {
+            using var client = new TcpClient();
+            await client.ConnectAsync(IPAddress.Loopback, port);
+            var stream = client.GetStream();
+            await stream.WriteAsync(Encoding.ASCII.GetBytes(request));
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            return await reader.ReadToEndAsync();
+        }
+
+        var json = """{"app":"demo","name":"Chunky"}""";
+        var half = json.Length / 2;
+        var chunked = $"POST /v1/apps HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n"
+            + $"{half:x}\r\n{json[..half]}\r\n{json.Length - half:x};ext=1\r\n{json[half..]}\r\n0\r\n\r\n";
+        var reply = await Raw(chunked);
+        Assert.StartsWith("HTTP/1.1 200", reply);
+        Assert.Equal("Chunky", _approval.Asked.Single().Name);
+
+        var huge = $"POST /v1/apps HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nTransfer-Encoding: chunked\r\n\r\n{300_000:x}\r\n";
+        Assert.Equal("", await Raw(huge)); // refused: the connection closes without an answer
+    }
+
     // ---- the editor ----------------------------------------------------------------------------
 
     [Fact]
@@ -376,5 +405,147 @@ public sealed class ConnectTests : IAsyncDisposable
         Assert.NotEmpty(catalog.Preview(new Slot { Action = "app.demo.start" })); // draws without the app running
         Assert.NotNull(catalog.Registry.Find("app.demo.start"));
         Assert.Null(catalog.Registry.Find("app.nobody.start"));
+    }
+
+    // ---- the C# sample connector -----------------------------------------------------------------
+
+    [Fact]
+    public async Task The_csharp_sample_connector_registers_declares_listens_and_pushes()
+    {
+        var port = FreePort();
+        var host = await StartAsync($$"""
+            { "connect": { "port": {{port}} }, "pages": { "main": { "keys": [ { "action": "app.csharp-sample.timer" } ] } } }
+            """, port);
+        await Wait.Until(() => Listening(port));
+        var hub = host.Services.GetRequiredService<ConnectHub>();
+        var tokenFile = Path.Combine(_root, "token.txt");
+        using var dock = new DockhandConnectSample.DockhandConnection("csharp-sample", "C# sample", tokenFile, port);
+        await dock.RegisterAsync();
+        Assert.True(File.Exists(tokenFile));
+        await dock.DeclareActionsAsync(
+        [
+            new DockhandConnectSample.ActionDef("timer", "Timer") with
+            {
+                Live = true,
+                Options = [DockhandConnectSample.OptionDef.Integer("seconds", "Seconds", 1, 3600, 10), DockhandConnectSample.OptionDef.Color("accent", "Colour", "#f59e0b")],
+            },
+        ]);
+        await dock.SetListAsync("scenes", [new DockhandConnectSample.ListItem("day", "Daylight", "sun")]);
+        Assert.Equal("Daylight", hub.List("csharp-sample", "scenes")![0].Label);
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using var events = dock.EventsAsync(cts.Token).GetAsyncEnumerator(cts.Token);
+        async Task<DockhandConnectSample.DockhandEvent> Next(string kind)
+        {
+            while (await events.MoveNextAsync())
+                if (events.Current.Kind == kind)
+                    return events.Current;
+            throw new InvalidOperationException("The stream ended before '" + kind + "'.");
+        }
+
+        await Next("hello");
+        var appear = await Next("appear"); // the key was unknown when Dockhand started; declaring made it real
+        Assert.Equal("timer", appear.Action);
+        Assert.Equal(10, appear.OptionInt("seconds"));
+
+        await Wait.Until(() => _device.Stream is not null);
+        _device.Stream!.Press(0x01);
+        var press = await Next("press");
+        Assert.Equal(appear.Instance, press.Instance);
+        Assert.Equal("#f59e0b", press.Option("accent"));
+
+        await dock.PushStateAsync(press.Instance, new DockhandConnectSample.KeyState { Title = "Timer", Value = "5s", Progress = 0.5, Busy = true });
+        var state = hub.StateOf("csharp-sample", press.Instance!)!;
+        Assert.Equal(("5s", 0.5, true), (state.Value, state.Progress, state.Busy));
+        var done = new DockhandConnectSample.KeyState { Title = "Done" };
+        done.Clear.UnionWith(["value", "progress"]);
+        await dock.PushStateAsync(press.Instance, done);
+        state = hub.StateOf("csharp-sample", press.Instance!)!;
+        Assert.Null(state.Value);
+        Assert.Null(state.Progress);
+        Assert.Equal("Done", state.Title);
+
+        var bad = await Assert.ThrowsAsync<DockhandConnectSample.DockhandException>(() => dock.DeclareActionsAsync([new DockhandConnectSample.ActionDef("Bad Id", "x")]));
+        Assert.Equal("invalid", bad.Code);
+
+        await dock.ForgetAsync();
+        Assert.False(hub.Authenticate("csharp-sample", "anything"));
+        Assert.Empty(hub.Actions);
+        Assert.False(File.Exists(tokenFile));
+    }
+
+    private static bool Listening(int p)
+    {
+        try
+        {
+            using var c = new TcpClient();
+            c.Connect(IPAddress.Loopback, p);
+            return true;
+        }
+        catch (SocketException)
+        {
+            return false;
+        }
+    }
+
+    // ---- lists as menus ------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task A_menu_of_an_app_list_sends_the_pick_to_the_app()
+    {
+        var host = await StartAsync(Empty);
+        var server = Server(host);
+        var hub = host.Services.GetRequiredService<ConnectHub>();
+        var token = Body(await server.HandleAsync(Req("POST", "/v1/apps", """{"app":"demo","name":"Demo"}"""), 8766, default))["token"]!.GetValue<string>();
+        await server.HandleAsync(Req("PUT", "/v1/apps/demo/lists/scenes", """{"items":[{"value":"day","label":"Daylight","icon":"sun"},{"value":"movie"}]}""", token), 8766, default);
+
+        var menu = new Dockhand.Actions.Popups.AppListMenu(hub);
+        menu.Bind("Scenes", new DeckMenu { Show = "app", Source = "demo/scenes" });
+        var events = hub.Subscribe("demo", out var close);
+        Assert.Equal("Daylight", menu.Selected);
+        menu.Turn(1);
+        Assert.Equal("movie", menu.Selected);
+        var work = menu.Choose(pressed: true);
+        Assert.NotNull(work);
+        await work!();
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (true)
+        {
+            var node = JsonNode.Parse(await events.ReadAsync(cts.Token))!;
+            if (node["event"]!.GetValue<string>() != "pick")
+                continue;
+            Assert.Equal("scenes", node["list"]!.GetValue<string>());
+            Assert.Equal("movie", node["value"]!.GetValue<string>());
+            Assert.Equal("Scenes", node["menu"]!.GetValue<string>());
+            break;
+        }
+        close();
+
+        // Without an app that listens, picking fails with a reason instead of doing nothing.
+        var offline = new Dockhand.Actions.Popups.AppListMenu(hub);
+        offline.Bind("Scenes", new DeckMenu { Show = "app", Source = "demo/scenes" });
+        var failing = offline.Choose(pressed: true);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => failing!());
+
+        var nothing = new Dockhand.Actions.Popups.AppListMenu(hub);
+        nothing.Bind("Scenes", new DeckMenu { Show = "app" });
+        Assert.Null(nothing.Selected);
+        Assert.Null(nothing.Choose(pressed: true));
+    }
+
+    [Fact]
+    public async Task Connect_actions_are_listed_in_menus_with_their_name_and_icon()
+    {
+        var host = await StartAsync(Empty);
+        var server = Server(host);
+        var token = Body(await server.HandleAsync(Req("POST", "/v1/apps", """{"app":"demo","name":"Demo"}"""), 8766, default))["token"]!.GetValue<string>();
+        await server.HandleAsync(Req("PUT", "/v1/apps/demo/actions", Actions, token), 8766, default);
+        var registry = host.Services.GetRequiredService<ActionRegistry>();
+        var entry = new Slot { Action = "app.demo.start", Settings = JsonDocument.Parse("""{"accent":"#ff0000"}""").RootElement };
+        var (face, kind) = Dockhand.Actions.Popups.OwnMenu.FaceOf(entry, registry, host.Services);
+        Assert.Equal("Start build", face.Label);
+        Assert.Equal("Start build", kind);
+        Assert.NotNull(face.Icon);
     }
 }
