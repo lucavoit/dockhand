@@ -8,7 +8,7 @@ namespace Dockhand.Core.Rendering;
 /// sharp at 60×60 or 64×64. <see cref="Canvas"/> gives raw SkiaSharp access when the helpers are
 /// not enough.
 /// </summary>
-public sealed class KeyCanvas
+public sealed partial class KeyCanvas
 {
     public const float Size = 144f;
     public const float Center = Size / 2;
@@ -54,7 +54,11 @@ public sealed class KeyCanvas
     public static SKColor Color(string hex) => SKColor.TryParse(hex, out var c) ? c : SKColors.Magenta;
 
     /// <summary>Fills the key; the style's background, if set, wins over <paramref name="color"/>.</summary>
-    public void Clear(SKColor color) => Canvas.Clear(Style?.ParsedBackground ?? color);
+    public void Clear(SKColor color)
+    {
+        _face = Style?.ParsedBackground ?? color;
+        Canvas.Clear(_face);
+    }
 
     public void Clear(string hex) => Clear(Color(hex));
 
@@ -76,17 +80,24 @@ public sealed class KeyCanvas
     /// </summary>
     public void Surface(SKColor? accent = null, SKColor? baseColor = null, float emphasis = 0)
     {
+        if (AlbumSurface(emphasis))
+            return;
+        DrawSurface(accent, Style?.ParsedBackground, baseColor, emphasis);
+    }
+
+    private void DrawSurface(SKColor? accent, SKColor? background, SKColor? baseColor, float emphasis)
+    {
+        _face = FaceOf(accent, background ?? baseColor, emphasis);
         switch (Preset)
         {
             case KeyStyle.Glass:
-                GlassSurface(accent ?? new SKColor(0x8B, 0x5C, 0xF6), Style?.ParsedBackground ?? baseColor, emphasis);
+                GlassSurface(accent ?? new SKColor(0x8B, 0x5C, 0xF6), background ?? baseColor, emphasis);
                 break;
             case KeyStyle.Cartoon:
-                CartoonSurface(accent, Style?.ParsedBackground, emphasis);
+                CartoonSurface(accent, background, emphasis);
                 break;
             default:
-                var flat = Style?.ParsedBackground ?? baseColor ?? DefaultSurface;
-                Canvas.Clear(emphasis > 0 && accent is { } a ? Mix(flat, a, 0.18f + 0.2f * emphasis) : flat);
+                Canvas.Clear(_face);
                 break;
         }
     }
@@ -164,12 +175,12 @@ public sealed class KeyCanvas
     }
 
     /// <summary>Colour for an icon in the current look: the accent, white on glass, ink on cartoon.</summary>
-    public SKColor IconColor(SKColor accent) => Preset switch
+    public SKColor IconColor(SKColor accent) => Adapted(Preset switch
     {
         KeyStyle.Glass => SKColors.White,
         KeyStyle.Cartoon => Ink,
-        _ => accent,
-    };
+        _ => Tint(accent),
+    });
 
     /// <summary>Fill for a raised area on a menu, such as a circle behind an icon.</summary>
     public SKColor Raised => Preset switch
@@ -327,7 +338,7 @@ public sealed class KeyCanvas
     /// <summary>Arc stroke; angles in degrees, 0 = 3 o'clock, clockwise.</summary>
     public void Arc(float cx, float cy, float r, float startDeg, float sweepDeg, float strokeWidth, SKColor color)
     {
-        using var paint = Stroke(color, strokeWidth);
+        using var paint = Stroke(color == Actions.Theme.Track ? TrackColor : Adapted(color), strokeWidth);
         paint.StrokeCap = SKStrokeCap.Round;
         Canvas.DrawArc(new SKRect(cx - r, cy - r, cx + r, cy + r), startDeg, sweepDeg, useCenter: false, paint);
     }
@@ -636,7 +647,9 @@ public sealed class KeyCanvas
     /// White, black and grey text takes the style's text colour; mid greys (secondary text) get it
     /// at reduced opacity so the hierarchy stays. Coloured text is left alone.
     /// </summary>
-    private SKColor TextColor(SKColor requested)
+    private SKColor TextColor(SKColor requested) => Adapted(StyledText(requested));
+
+    private SKColor StyledText(SKColor requested)
     {
         var custom = Style?.ParsedTextColor ?? (Preset == KeyStyle.Cartoon ? Ink : (SKColor?)null);
         if (custom is not { } c0)

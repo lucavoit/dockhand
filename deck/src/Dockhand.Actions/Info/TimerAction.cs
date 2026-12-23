@@ -34,6 +34,10 @@ public sealed class TimerSettings
 /// info.timer: a stopwatch or countdown. Press starts and pauses; a double press or holding the
 /// key for a second resets. On a knob, turning sets the countdown a minute at a time.
 /// </summary>
+[LiveState("ready", "Ready", "#22d3ee")]
+[LiveState("running", "Running", "#34d399", LiveLook.Edge, Progress = true)]
+[LiveState("ending", "Almost done", "#f59e0b", LiveLook.Edge, Progress = true)]
+[LiveState("done", "Done", "#ef4444", LiveLook.Fill, Pulse = true)]
 public sealed class TimerAction : DeckAction<TimerSettings>
 {
     private static readonly TimeSpan DoublePress = TimeSpan.FromMilliseconds(400);
@@ -129,17 +133,35 @@ public sealed class TimerAction : DeckAction<TimerSettings>
         var accent = Settings.Color is { } c ? KeyCanvas.Color(c) : KeyCanvas.Color("#22d3ee");
         // Blink when done: every other half second.
         var blinkOn = _finished && (_now() / 500) % 2 == 0;
-        canvas.Surface(_finished ? Theme.Error : accent, emphasis: _running.IsRunning || blinkOn ? 0.6f : 0);
-        if (_running.IsRunning || _finished)
-            canvas.AccentPill(_finished ? Theme.Error : accent);
-
         var shown = Shown;
+        var (state, progress) = LiveNow(shown);
+        if (!canvas.Live(state, out var live, Settings.Color is not null && state is "ready" or "running" ? accent : null, progress))
+        {
+            canvas.Surface(_finished ? Theme.Error : accent, emphasis: _running.IsRunning || blinkOn ? 0.6f : 0);
+            if (_running.IsRunning || _finished)
+                canvas.AccentPill(_finished ? Theme.Error : accent);
+        }
+
         var text = shown.TotalHours >= 1 ? $"{(int)shown.TotalHours}:{shown:mm\\:ss}" : $"{shown:mm\\:ss}";
         var label = Settings.Label ?? Title ?? (IsCountdown ? "Timer" : "Stopwatch");
         canvas.Text(label, KeyCanvas.Center, 44, 18, Theme.Dim, FontWeight.SemiBold);
-        canvas.Text(text, KeyCanvas.Center, 88, text.Length > 5 ? 34 : 42, Theme.Text, FontWeight.Bold);
-        var state = _finished ? "Done" : _running.IsRunning ? "Running" : shown > TimeSpan.Zero && !(IsCountdown && shown == Length) ? "Paused" : "Press to start";
-        canvas.Text(state, KeyCanvas.Center, 118, 15, _finished ? Theme.Error : Theme.Dim, FontWeight.SemiBold);
+        canvas.Text(text, KeyCanvas.Center, 88, (text.Length > 5 ? 34 : 42) * (live.Look == LiveLook.Edge ? 0.84f : 1), Theme.Text, FontWeight.Bold);
+        var status = _finished ? "Done" : _running.IsRunning ? "Running" : shown > TimeSpan.Zero && !(IsCountdown && shown == Length) ? "Paused" : "Press to start";
+        canvas.Text(status, KeyCanvas.Center, 118, 15, _finished ? Theme.Error : Theme.Dim, FontWeight.SemiBold);
+    }
+
+    /// <summary>The state to show, and how much of the countdown (or of the stopwatch's minute) is over, in whole seconds.</summary>
+    private (string State, float? Progress) LiveNow(TimeSpan shown)
+    {
+        if (_finished)
+            return ("done", 1);
+        if (_running.Elapsed == TimeSpan.Zero)
+            return ("ready", null);
+        if (!IsCountdown)
+            return ("running", (int)shown.TotalSeconds % 60 / 60f);
+        var length = Length.TotalSeconds;
+        var left = Math.Ceiling(shown.TotalSeconds);
+        return (left <= Math.Min(20, length / 3) ? "ending" : "running", length > 0 ? (float)(1 - left / length) : 1);
     }
 
     public override void RenderPlaceholder(KeyCanvas canvas) => Render(canvas);

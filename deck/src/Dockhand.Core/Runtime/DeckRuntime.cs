@@ -18,7 +18,7 @@ namespace Dockhand.Core.Runtime;
 /// The router: binds the current page's actions to controls, delivers input, renders keys and
 /// uploads only frames that changed. Also implements page switching, brightness and sleep.
 /// </summary>
-public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
+public sealed partial class DeckRuntime : IHostedService, IDeckController, IDisposable
 {
     private static readonly TimeSpan PressWaitLimit = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan FlashDuration = TimeSpan.FromMilliseconds(600);
@@ -79,6 +79,8 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         _idleTimer = new Timer(_ => CheckIdle(), null, IdleCheck, IdleCheck);
         _resumeTimer = new Timer(_ => ReconnectDeck());
         _groupTimer = new Timer(_ => TickGroups(), null, GroupTick, GroupTick);
+        _animator = new KeyAnimator(MovingDeck, SendFrame, SendFace);
+        _visualTimer = new Timer(_ => TickVisuals());
     }
 
     public string CurrentPage { get { lock (_gate) return _page; } }
@@ -106,7 +108,9 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        Brightness = _profile.Brightness;
+        _themeLook = _profile.Visuals?.Theme?.At(Clock(), WindowsIsDark);
+        Brightness = PlannedBrightness;
+        _visualTimer.Change(VisualTick, VisualTick);
         _watcher.Connected += OnConnected;
         _watcher.Disconnected += OnDisconnected;
         _profiles.Changed += OnProfileChanged;
@@ -131,6 +135,8 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         foreach (var service in _supervisor.Services)
             service.StateChanged -= OnServiceStateChanged;
         _resumeTimer.Change(Timeout.Infinite, Timeout.Infinite);
+        _visualTimer.Change(Timeout.Infinite, Timeout.Infinite);
+        _animator.Stop();
         _popups?.Cancel();
         List<Binding> bindings;
         lock (_gate)
@@ -166,7 +172,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             if (_page != session.InitialPage && _profile.Pages.ContainsKey(session.InitialPage) && _bindings.Count == 0)
                 _page = session.InitialPage;
         }
-        if (session.Connection.Model is { } model && Brightness != _profile.Brightness)
+        if (Brightness != _profile.Brightness)
             session.Connection.SetBrightness(Brightness);
         CoverWhileLocked(); // first, so the keys never show in between
         // Cached frames were pushed by the watcher already. Actions that run keep running (timers, toggles).
@@ -186,6 +192,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             if (ReferenceEquals(_session, session))
                 _session = null;
         }
+        _animator.Stop();
         _popups?.Cancel(); // nobody can turn its knob any more
         Changed();
     }
@@ -262,11 +269,14 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         bool styleChanged;
         lock (_gate)
         {
-            styleChanged = Slot.StyleKey(_profile.Style) != Slot.StyleKey(profile.Style);
+            styleChanged = Slot.StyleKey(_profile.Style) != Slot.StyleKey(profile.Style)
+                || (_profile.Visuals?.LiveStates ?? true) != (profile.Visuals?.LiveStates ?? true)
+                || _profile.Visuals?.Album?.Keys != profile.Visuals?.Album?.Keys || _profile.Visuals?.Album?.Strength != profile.Visuals?.Album?.Strength;
             _profile = profile;
         }
-        if (profile.Brightness != Brightness)
-            SetBrightness(profile.Brightness);
+        TickVisuals(); // a new day or night look shows at once
+        if (PlannedBrightness != Brightness)
+            SetBrightness(PlannedBrightness);
         SyncPads();
         var page = profile.Pages.ContainsKey(CurrentPage) ? CurrentPage : profile.FirstPage;
         ShowPage(page, pushCached: false, onlyChanged: page == CurrentPage);
@@ -382,6 +392,11 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         foreach (var kind in definition.Groups?.Select(g => g.Show).Distinct() ?? [])
             Groups?.Prepare(kind);
 
+        var moves = pushCached && page != CurrentPage && !IsScreensaverOn && Motion.Page != MotionSettings.None && MovingDeck() is not null;
+        if (moves)
+            _animator.ChangeAll(Motion.Page, Motion.Pictures, DirectionTo(page));
+        List<(int Key, byte[] Jpeg)> cached = [];
+
         lock (_gate)
         {
             var switching = _page != page;
@@ -392,6 +407,12 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             {
                 foreach (var (key, jpeg) in _cache.Load(session.Model, page))
                 {
+                    if (moves)
+                    {
+                        cached.Add((key, jpeg));
+                        session.CachedKeys.Add(key);
+                        continue;
+                    }
                     var hash = FrameCache.Hash(jpeg);
                     if (session.SentHashes.GetValueOrDefault(key) == hash)
                         continue;
@@ -422,6 +443,12 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             }
         }
 
+        foreach (var (key, jpeg) in cached)
+        {
+            // Not drawn live yet, so it may be out of date: it moves in, and the live picture replaces it.
+            if (KeyRenderer.FromDevice(session!.Model, jpeg) is { } picture && !_animator.Show(key, new KeyFace(picture, Final: false)))
+                SendFrame(key, jpeg);
+        }
         foreach (var binding in removed)
             _ = binding.DisappearAsync();
         Changed();
@@ -554,8 +581,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             SetPreview(key, null);
             if (session is null)
                 continue;
-            var jpeg = KeyRenderer.Render(session.Model, c => c.Clear(SKColors.Black));
-            Upload(session, page, key, jpeg, cache: false);
+            Present(session, page, key, KeyRenderer.Record(c => c.Clear(SKColors.Black), null, out _), cache: false);
             _cache.Delete(session.Model, page, key);
         }
     }
@@ -588,9 +614,11 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         Binding? binding;
         lock (_gate)
             _bindings.TryGetValue(input.Control, out binding);
+        if (input.Kind == InputKind.Down && input.Control.HasDisplay && binding is not null && Motion.Press != MotionSettings.None)
+            _animator.Press(input.Control.Index, Motion.Press);
         var wasOpen = _popups?.IsOpen == true;
         var (menuName, menu, onTurn) = MenuFor(input, binding?.Slot);
-        if (_popups?.Handle(input, menuName, menu, KeyStyle.Merge(_profile.Style, binding?.Slot.Style), onTurn) == true)
+        if (_popups?.Handle(input, menuName, menu, KeyStyle.Merge(DeckStyle, binding?.Slot.Style), onTurn) == true)
         {
             if (!wasOpen && input.Kind == InputKind.Down && binding is not null)
                 Stats.Count(CurrentPage, input.Control, binding.Slot.Action);
@@ -667,6 +695,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         StopScreensaver(resync: false);
         _popups?.Cancel();
         IsAsleep = true;
+        _animator.Stop();
         _sleptWhileLocked = _locked;
         _session?.Connection.Sleep();
         Changed();
@@ -747,6 +776,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
                 return;
             IsScreensaverOn = true;
         }
+        _animator.Stop();
         _popups?.Cancel();
         var settings = _profile.Screen ?? new ScreenSettings();
         var (columns, rows) = SaverGrid(_session?.Model.DisplayKeys ?? KeysWithoutModel);
@@ -975,7 +1005,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         return (first?.Shown as Connect.ExternalAction)?.GroupFace();
     }
 
-    private static int ColumnsOf(int displayKeys) => displayKeys <= 6 ? 3 : 5;
+    internal static int ColumnsOf(int displayKeys) => displayKeys <= 6 ? 3 : 5;
 
     /// <summary>The group of the current page this key belongs to, with its cell in it.</summary>
     private (KeyGroup Group, int Column, int Row)? GroupOf(int key, int displayKeys)
@@ -992,8 +1022,9 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     {
         var frame = GroupFrame.Take(member.Group, Groups, DateTime.Now, AppFaceOf(member.Group));
         void Draw(KeyCanvas c) => GroupPainter.Draw(c, member.Group, member.Column, member.Row, frame);
-        SetPreview(key, KeyRenderer.RenderPreviewPng(Draw, style: _profile.Style));
-        Upload(session, page, key, KeyRenderer.Render(session.Model, Draw, _profile.Style), cache: false);
+        var picture = KeyRenderer.Record(Draw, DeckStyle, out _);
+        SetPreview(key, KeyRenderer.RenderPreviewPng(c => c.Canvas.DrawPicture(picture)));
+        Present(session, page, key, picture, cache: false);
     }
 
     /// <summary>Five times a second, which is cheap because nothing is drawn unless it changed: draws a group again when what it shows has changed (the minute, a reading, the song).</summary>
@@ -1066,7 +1097,8 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             return; // drawn again when the screensaver ends
         var grouped = GroupOf(control.Index, session?.Model.DisplayKeys ?? KeysWithoutModel);
         var live = binding.ShownReady || grouped is not null;
-        var style = KeyStyle.Merge(_profile.Style, binding.Slot.Style);
+        var style = grouped is null ? StyleOf(binding.Slot, binding.Shown, control.Index, session?.Model.DisplayKeys ?? KeysWithoutModel)
+            : KeyStyle.Merge(DeckStyle, binding.Slot.Style);
         Action<KeyCanvas> draw = canvas =>
         {
             if (grouped is { } member)
@@ -1085,26 +1117,32 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
                 MenuKeyAction.DrawSign(canvas);
             DrawStatus(canvas, binding, live);
         };
-        byte[]? jpeg = null;
+        SKPicture picture;
+        string? state = null;
+        var pulses = false;
         try
         {
-            if (session is not null)
-                jpeg = KeyRenderer.Render(session.Model, draw, style);
-            if (preview)
-                SetPreview(control.Index, KeyRenderer.RenderPreviewPng(draw, style: style));
+            picture = KeyRenderer.Record(draw, style, out var drawn);
+            (state, pulses) = (binding.Flash is null ? drawn.State : null, drawn.Pulses);
         }
         catch (Exception ex)
         {
             binding.Log.LogError(ex, "Render failed on {Control}", control);
             var message = ex.GetBaseException().Message;
-            if (session is not null)
-                jpeg = KeyRenderer.Render(session.Model, c => ErrorFrame(c, message));
-            if (preview)
-                SetPreview(control.Index, KeyRenderer.RenderPreviewPng(c => ErrorFrame(c, message)));
+            picture = KeyRenderer.Record(c => ErrorFrame(c, message), null, out _);
             live = false;
         }
-        if (session is not null && jpeg is not null && !IsScreensaverOn && !KeepCachedFrame(session, binding, control.Index, live))
-            Upload(session, CurrentPage, control.Index, jpeg, cache: grouped is null && live && binding.Flash is null && !binding.Shown.IsAnimated);
+        if (preview)
+            SetPreview(control.Index, KeyRenderer.RenderPreviewPng(c => c.Canvas.DrawPicture(picture)));
+        if (pulses)
+            binding.RedrawAfter(KeyCanvas.PulseFrame);
+        lock (_gate)
+        {
+            if (!ReferenceEquals(_bindings.GetValueOrDefault(control), binding))
+                return; // the page changed while this was drawn
+        }
+        if (session is not null && !IsScreensaverOn && !KeepCachedFrame(session, binding, control.Index, live))
+            Present(session, CurrentPage, control.Index, picture, cache: grouped is null && live && !pulses && style?.Album is null && binding.Flash is null && !binding.Shown.IsAnimated, state);
     }
 
     private bool KeepCachedFrame(DeckSession session, Binding binding, int key, bool live)
@@ -1183,6 +1221,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         if (IsAsleep)
             Wake();
         _testing = true; // what the actions draw meanwhile is dropped; Resync draws it all again
+        _animator.Stop();
         for (var key = 0; key < session.Model.DisplayKeys; key++)
         {
             var k = key;
@@ -1258,6 +1297,8 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     public void Dispose()
     {
         _idleTimer.Dispose();
+        _visualTimer.Dispose();
+        _animator.Dispose();
         _groupTimer.Dispose();
         _saverTimer?.Dispose();
     }
@@ -1271,7 +1312,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         private readonly List<Timer> _timers = [];
         private Task _tail = Task.CompletedTask;
         private int _redrawQueued;
-        private Timer? _flashTimer;
+        private Timer? _flashTimer, _pulseTimer;
         private bool _gone;
 
         public Binding(DeckRuntime runtime, Control control, Slot slot, DeckAction action, DeckService[] dependencies, ILogger log)
@@ -1386,6 +1427,16 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             });
         }
 
+        /// <summary>One more drawing after a while, for keys that pulse. Asking again moves it.</summary>
+        public void RedrawAfter(TimeSpan time)
+        {
+            lock (_gate)
+            {
+                if (!_gone)
+                    (_pulseTimer ??= new Timer(_ => RequestRedraw())).Change(time, Timeout.InfiniteTimeSpan);
+            }
+        }
+
         void IActionHost.Redraw() => RequestRedraw();
 
         void IActionHost.RedrawEvery(TimeSpan interval)
@@ -1421,6 +1472,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
                     timer.Dispose();
                 _timers.Clear();
                 _flashTimer?.Dispose();
+                _pulseTimer?.Dispose();
                 tail = _tail;
             }
             try

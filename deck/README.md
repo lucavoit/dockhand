@@ -243,6 +243,37 @@ Microsoft Teams) asked Simple Icons to remove theirs, so use your own PNG for th
 | `toggl.knob` | knob | Turn or press to open the project popup, turn to pick, press to start (or "Stop timer"). It uses the look and projects of the profile's first `toggl` menu, if there is one. Where no popup can be shown, turning picks on the Toggl timer key instead. |
 | `toggl.switch` | key | `projectId` (empty = stop key), `workspaceId`, `projectName`, `projectColor`, `description`, `label`, `icon`. In the editor, pick the project from a dropdown; it fills in the first four. |
 
+## Visuals
+
+![Live states in four looks: plain, the day colors "paper", the night colors "harbour", and the colors of an album cover](docs/images/visuals.png)
+
+All of this is set in the editor under **Deck**; the look of a single key's states is on the key, under *Live states*.
+
+- **Live states.** Keys change with what happens. Muted is a still red frame, a running timer closes a line around its
+  key and turns amber near the end, PC load rises like water, and a Toggl timer you forgot has an amber frame. Only a
+  finished timer pulses. Each state of each key has its own color, look (`icon`, `frame`, `glow`, `fill`, and for
+  progress `edge`, `level`, `bar`) and pulse.
+- **Day and night.** Two looks that take turns, at set times or with Windows' light and dark mode. Each has its colors
+  (`paper`, `sky`, `citrus`, `ink`, `harbour`, `ember`), look and brightness.
+- **Album colors.** The music keys, or all keys, take their colors from the cover of the song: `icons` only, the whole
+  `key`, or the `cover` itself spread over the deck. Warnings and live states stay as they are.
+- **Animations.** A pressed key moves (`dip`, `ripple`, `bounce`, `invert`) and a page change does too (`split-flap`,
+  `slide`, `deal`, `fade`). *Check my deck's speed* measures how many pictures a second your deck takes; a slower deck
+  shows fewer steps in the same time.
+
+Live states and animations are on, day and night and album colors are off until you turn them on.
+
+```json
+"visuals": {
+  "liveStates": true,
+  "theme": { "switch": "time", "dayFrom": "07:00", "nightFrom": "19:00",
+             "day": { "palette": "paper", "brightness": 100 }, "night": { "palette": "harbour", "look": "glass", "brightness": 70 } },
+  "album": { "keys": "music", "strength": "key", "backWhenPaused": true },
+  "motion": { "press": "dip", "page": "split-flap", "speed": "normal" }
+},
+"pages": { "main": { "keys": [ { "action": "audio.mute", "live": { "muted": { "color": "#ff3355", "look": "fill", "pulse": true } } } ] } }
+```
+
 ## Key groups
 
 Neighbouring display keys can show **one bigger picture** together while every key keeps its own
@@ -440,6 +471,11 @@ Decisions that shape the code, and why. New ones get added here.
 | **Key groups are rectangles that only decide the picture** (`pages.*.groups`) | A group joins neighbouring display keys into one picture (clock, PC stats, now playing, text or an image) while every key keeps its own action, so a bigger display never costs a key. Rectangles only, because a picture needs straight edges to be cut cleanly. | Merging keys into one big key with one action. |
 | **Built-in group layouts keep every number and word inside one key** | Backgrounds and pictures run across the gaps between keys (the gap setting says how much of the picture the real gap hides), but text, numbers and icons never do. A test draws every layout on every shape and fails if anything reaches a key's edge. | Letting text run over several keys and trusting the margin. |
 | **An optional action indicator per key on a group's picture** | Off by default for a clean picture; icon, text or both, set for the group and overridable per key, so a key can still say what it does. | Always showing the action's own icon, which would cut up the picture. |
+| **An action names its states, the drawing code gives them a look** (`LiveStateAttribute`, `KeyCanvas.Live`) | A new action gets every look, the per-key colors and the editor's form from one line per state. With live states off, keys draw exactly as before. | Drawing each state by hand in each action. |
+| **Muted is a still red frame; only a finished timer pulses** | Movement means "do something now". A muted mic is often on purpose, so it should be easy to see but not nag. A fully red key is kept for things like a running recording. | Letting every warning pulse. |
+| **Day and night looks replace the deck's style, never a key's own** | The order is deck style, day or night look, the key's own style, so what is set by hand always wins. Text and icons move towards black or white where they couldn't be read; tests check that on every palette. | A second full set of styles per key. |
+| **Album colors tint backgrounds and icons only** | Three colors come from the cover (its largest field, a second one, its most vivid spot), toned down so text stays readable. States, red and amber keep theirs, so a red cover can't hide a muted mic. Tinted pictures aren't kept for the next start. | Recoloring everything. |
+| **Animations run by time, and wait for the deck** (`KeyAnimator`) | A picture is only sent when the deck has taken the last ones, at most 15 a second. A slow deck shows fewer steps, but a page change never takes longer and nothing piles up. Presses count for the new page from the start. | A fixed number of steps, which would lag behind on a slow deck. |
 | **MSI via InstallKit, for all users, autostart from Task Scheduler** | The installer adds a task that starts Dockhand when you sign in, without the Startup folder's delay. The deck itself runs without admin rights. | Startup folder shortcut. |
 
 ## Brand
