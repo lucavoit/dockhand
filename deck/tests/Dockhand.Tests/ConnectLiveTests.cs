@@ -111,4 +111,43 @@ public sealed class ConnectLiveTests : IAsyncDisposable
             window.Close();
         }, CancellationToken.None);
     }
+
+    [Fact]
+    public async Task The_shelf_shows_that_an_app_is_not_running_and_removes_it()
+    {
+        var (hub, paths) = await StartAsync();
+        await HeadlessApp.Session.Dispatch(async () =>
+        {
+            using var session = new EditorSession(paths, new ActionCatalogView(connectDirectory: paths.ConnectAppsDirectory));
+            session.SetAction(Dockhand.Device.Control.Key(0), "app.demo.hi");
+            var window = new MainWindow(session);
+            window.Show();
+            T? Find<T>(string name) where T : Avalonia.Controls.Control => window.GetLogicalDescendantsOfType<T>().FirstOrDefault(c => c.Name == name);
+            async Task Until(Func<bool> done)
+            {
+                for (var i = 0; i < 200 && !done(); i++)
+                {
+                    await session.PollAsync();
+                    await session.RefreshAppsAsync();
+                    Dispatcher.UIThread.RunJobs();
+                    await Task.Delay(25);
+                }
+                Assert.True(done());
+            }
+
+            // Allowed, but not connected right now.
+            await Until(() => Find<Border>("Offline") is not null);
+            Find<Button>("Group_app:demo")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(() => Find<TextBlock>("AppStatus")?.Text == "Not running");
+
+            Find<Button>("RemoveApp")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.NotEmpty(hub.Connected()); // the first click only asks
+            Find<Button>("RemoveApp")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(() => Find<Button>("Tile_Action_app.demo.hi") is null && Find<Button>("Group_app:demo") is null);
+            Assert.Empty(hub.Connected());
+            Assert.Equal("app.demo.hi", session.SlotOf(Dockhand.Device.Control.Key(0))!.Action); // its key stays
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
 }

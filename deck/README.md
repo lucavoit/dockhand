@@ -166,7 +166,7 @@ then turns and chooses, and does its normal job again once the menu is closed.
 - A menu looks like the key that opened it, and that like the deck. Its own `style` (fields as below, `textSize`
   scales the whole menu) wins over both, field by field.
 
-In the editor: *Menus* below the deck, and *Press opens* on every key, button and knob.
+In the editor, menus live on the shelf's *Menus* tab (see [The editor's shelf](#the-editors-shelf)).
 
 `style` sets how keys look; a key's own `style` wins over the deck-wide one, field by field.
 
@@ -214,11 +214,32 @@ Microsoft Teams) asked Simple Icons to remove theirs, so use your own PNG for th
 | `toggl.knob` | knob | Turn to pick a project (shown on the Toggl timer key for 5 s), press to start it; press without a pick stops or resumes. |
 | `toggl.switch` | key | `projectId` (empty = stop key), `workspaceId`, `projectName`, `projectColor`, `description`, `label`, `icon`. In the editor, pick the project from a dropdown; it fills in the first four. |
 
+## The editor's shelf
+
+Every action and menu is a tile under the deck that looks like the finished key. Round tiles need a
+knob. Search covers all groups; each connected app has a group of its own, and its tiles carry the
+app's icon or initials.
+
+- **Drag a tile onto a key.** The top third sets only the picture, the bottom third only what a press
+  does, the middle both. Tiles that have nothing to press (the clock) set the picture. Where a tile
+  doesn't fit, the deck says why. Esc cancels.
+- **Or click a tile** to use it on the selected control. For a key, the sidebar shows both halves,
+  *Shows* and *Does when pressed*, with a link between them. Linked, a tile changes both. Click the
+  link to take them apart, and then a half to choose which one tiles change. Linking again drops the
+  separate picture; unlinking brings it back while the editor is open.
+- **Menus tab:** drag a menu onto a control and a press opens it (a knob keeps its action for
+  turning). Click a menu to edit it in the sidebar; the shelf then offers the tiles that work as
+  entries. Drag them into the list, or click to add at the end. Grips sort, and a click on an entry
+  opens its name and settings. *New menu* can be clicked, or dropped on the control that opens it.
+- **Connected apps:** if an app isn't running, its tiles are grey with a plug. Its group shows the
+  app's state and *Remove app*. Keys of a removed app stay and show "Removed". Each of an app's lists
+  is offered as a ready-made menu.
+
 ## Connecting other apps
 
 Any program on the PC can add actions to Dockhand: it registers over a small local HTTP interface
 (`127.0.0.1:8766`, JSON), declares its actions with typed options, and gets presses and knob turns
-as events. The actions show up in the editor's action list (grouped by app) and their options get
+as events. The actions show up on the editor's shelf (each app has its own group) and their options get
 a form, like built-in actions. Apps can also push live content to their keys (a value, progress
 ring, badge), pair an action with a default picture that the person can still swap separately from the press, and serve lists that show as knob menus on the deck (menu kind *App list*). Each app
 needs your OK once, in a dialog; *Settings > Connected apps* lists the allowed apps and removes them.
@@ -329,6 +350,7 @@ Decisions that shape the code, and why. New ones get added here.
 | **Menu entries are ordinary actions** (`OwnMenu`) | Every action a press is enough for works in a menu, with the same settings form. Toggle and timer are left out: they remember their state on their key. | A separate list of things a menu can do. |
 | **Menu style: own, then the opening key's, then the deck's** | One theme covers keys and menus, and a single menu can still differ. Glass is see-through but not blurred. | Menus in one fixed look; blurring the screen behind, which needs undocumented Windows calls for such a window. |
 | **Menus are a plain Win32 layered window drawn with SkiaSharp** (`PopupOverlay`) | It opens at once, never takes the keyboard focus, lets clicks through, and the background process still loads no UI framework. It is sharp at any display scaling because only its own thread is DPI-aware. | An Avalonia window (slow to start, large process); a Windows notification (can't follow the knob). |
+| **Actions and menus are tiles on a shelf** (`Shelf`, `EditorSession.Assign`) | You see what a key will look like before you pick it, and where you drop a tile says whether it is the picture, the press or both. Menus are filled from the same tiles. A tile dropped on the press part leaves the picture as it was: the old action's picture is written into the slot's `display`. Whether the two halves are linked isn't stored; it follows from the slot (no `display`, no menu over an action). | A dropdown of 25 names per half; a gallery window that hides the deck. |
 | **Copied keys stay inside the editor**, drag and drop uses plain pointer events | Copying a key never overwrites the text on your clipboard, and key settings never end up in another program. | The Windows clipboard and system drag and drop. |
 | **Undo keeps whole-profile snapshots** (last 100 edits, until the editor closes) | A profile is a few KB, and one mechanism covers every edit, including pages, settings and imports. Quick edits to one field count as one step. | An undo command per kind of edit, easy to forget for a new one. |
 | **Each control only offers actions that work on it** (`ActionPlacement`) | Volume needs a knob, a clock needs a screen. On a knob, actions that react to turning are listed first. | One long list for everything. |

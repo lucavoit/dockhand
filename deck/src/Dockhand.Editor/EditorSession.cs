@@ -12,7 +12,7 @@ namespace Dockhand.Editor;
 /// Everything the editor window shows, without any UI code: the profile being edited, the
 /// selected page and control, and key images (live from the running deck, or drawn locally).
 /// </summary>
-public sealed class EditorSession : IDisposable
+public sealed partial class EditorSession : IDisposable
 {
     private readonly DeckClient _client;
     private DeckSnapshot? _live;
@@ -232,7 +232,6 @@ public sealed class EditorSession : IDisposable
         Changed?.Invoke();
     }
 
-    /// <summary>Sets the menu a control's press opens; null = the action's own press.</summary>
     /// <summary>
     /// What the key shows: null = the default (the picture its action's app gave it, else the action
     /// itself), "" = the action itself even if it has a default, or another action's picture.
@@ -260,6 +259,7 @@ public sealed class EditorSession : IDisposable
         Changed?.Invoke();
     }
 
+    /// <summary>Sets the menu a control's press opens; null = the action's own press.</summary>
     public void SetMenu(Control control, string? menu)
     {
         var slot = SlotOf(control);
@@ -267,7 +267,7 @@ public sealed class EditorSession : IDisposable
             return;
         slot = slot is null ? new Slot() : Clone(slot);
         slot.Menu = menu;
-        Document.Set(Page, control, slot.Action.Length == 0 && menu is null && slot.Display is null ? null : slot);
+        Document.Set(Page, control, slot.Action.Length == 0 && menu is null && slot.Display is null or { Action.Length: 0 } ? null : slot);
         Changed?.Invoke();
     }
 
@@ -290,11 +290,11 @@ public sealed class EditorSession : IDisposable
     }
 
     /// <summary>Makes an empty menu and shows it. With <paramref name="opener"/>, that control opens it.</summary>
-    public string AddMenu(Control? opener = null)
+    public string AddMenu(Control? opener = null, string stem = "Menu", DeckMenu? menu = null)
     {
-        var name = Document.Profile.NewMenuName("Menu");
+        var name = Document.Profile.NewMenuName(stem);
         var step = $"menu{++Revision}"; // one undo step
-        Document.SetMenu(name, new DeckMenu(), step);
+        Document.SetMenu(name, menu ?? new DeckMenu(), step);
         if (opener is { } control)
         {
             var slot = SlotOf(control) is { } old ? Clone(old) : new Slot();
