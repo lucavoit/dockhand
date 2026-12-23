@@ -8,7 +8,7 @@ public sealed record ClaudeUsage(UsageWindow Block, UsageWindow Today, UsageWind
 
 /// <summary>
 /// Token usage from Claude Code transcripts (~/.claude/projects/**/*.jsonl), ported from
-/// plugins/ai-usage/helper/usage-server.js. Cache reads are excluded; 5-hour windows are built
+/// the earlier Stream Dock plugin helper. Cache reads are excluded; 5-hour windows are built
 /// the way ccusage does. Files are re-parsed only when their size or timestamp changed.
 /// </summary>
 public sealed class ClaudeUsageReader
