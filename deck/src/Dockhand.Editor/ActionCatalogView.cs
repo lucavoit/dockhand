@@ -78,6 +78,26 @@ public sealed class ActionCatalogView : IDisposable
     /// <summary>A menu entry's name, colour and icon, and the name of its action.</summary>
     public (ActionFace Face, string Kind) FaceOf(Slot entry) => OwnMenu.FaceOf(entry, Registry, _provider);
 
+    /// <summary>A double or long press as it shows when it runs, and the name of its action.</summary>
+    public (ActionFace Face, string Kind) FaceOf(ExtraPress press, Profile? profile) => ActionFaces.Of(press, profile, Registry, _provider);
+
+    /// <summary>The name, color and icon a double or long press can have of its own.</summary>
+    public IReadOnlyList<SettingField> ExtraFields { get; } = [.. SettingsSchema.ForSettings(typeof(ExtraPress)).Where(f => f.IsLook)
+        .Select(f => f.Key == "label" ? f with { Label = "Name" } : f)];
+
+    private readonly Dictionary<string, string?> _ownExtras = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>What an action does by itself on a double and a long press, e.g. "Reset"; null for most.</summary>
+    public string? OwnExtraPress(string actionId)
+    {
+        if (_ownExtras.TryGetValue(actionId, out var known))
+            return known;
+        if (Registry.Find(actionId) is not { } type)
+            return null;
+        return _ownExtras[actionId] = type.GetProperty(nameof(DeckAction.OwnExtraPress))?.DeclaringType == typeof(DeckAction)
+            ? null : ((DeckAction)ActivatorUtilities.CreateInstance(_provider, type)).OwnExtraPress;
+    }
+
     /// <summary>A small PNG of a menu entry's icon.</summary>
     public byte[] EntryIcon(ActionFace face) => KeyRenderer.RenderPreviewPng(c =>
     {
@@ -152,6 +172,11 @@ public sealed class ActionCatalogView : IDisposable
         var style = KeyStyle.Merge(deckStyle, slot?.Style);
         if (slot is null)
             return KeyRenderer.RenderPreviewPng(c => c.Clear(SkiaSharp.SKColors.Black));
+        void Marks(KeyCanvas c)
+        {
+            if (PressMarks.Shows(slot, profile?.Presses))
+                PressMarks.Draw(c, slot);
+        }
         try
         {
             var shown = Registry.DisplayOf(slot); // a picture of its own: the preset of the action or the key's choice
@@ -159,8 +184,10 @@ public sealed class ActionCatalogView : IDisposable
             {
                 var menu = profile?.FindMenu(name);
                 var key = new MenuKeyAction(name, menu, MenuKinds.FirstOrDefault(k => k.Id == menu?.Show)) { Title = slot.Title };
-                return KeyRenderer.RenderPreviewPng(c => { key.Render(c); MenuKeyAction.DrawSign(c); }, style: style);
+                return KeyRenderer.RenderPreviewPng(c => { key.Render(c); MenuKeyAction.DrawSign(c); Marks(c); }, style: style);
             }
+            if (slot.Action.Length == 0 && shown is null) // only a double or long press
+                return KeyRenderer.RenderPreviewPng(c => { c.Surface(); Marks(c); }, style: style);
             var (shownId, shownSettings) = shown is null ? (slot.Action, slot.Settings) : (shown.Action, shown.Settings);
             if (Registry.Find(shownId) is null && Dockhand.Core.Connect.ConnectCatalog.Split(shownId) is not null)
                 return KeyRenderer.RenderPreviewPng(c => Dockhand.Core.Connect.ConnectCatalog.DrawRemoved(c, slot.Title), style: style);
@@ -186,6 +213,7 @@ public sealed class ActionCatalogView : IDisposable
                     action.Render(c);
                 if (slot.Menu is not null)
                     MenuKeyAction.DrawSign(c);
+                Marks(c);
             }, style: style);
         }
         catch (Exception ex)

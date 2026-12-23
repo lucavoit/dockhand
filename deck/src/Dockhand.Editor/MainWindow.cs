@@ -664,38 +664,59 @@ public sealed partial class MainWindow : Window
             var point = e.GetCurrentPoint(this);
             frame.Focus();
             if (TestMode)
+            {
+                if (point.Properties.IsLeftButtonPressed)
+                    Touch(control, frame);
                 return;
+            }
             if (point.Properties.IsLeftButtonPressed)
                 (_pressed, _pressedAt) = (control, point.Position);
             else if (point.Properties.IsRightButtonPressed)
                 _session.Select(control);
         };
         frame.PointerMoved += (_, e) => DragTo(e.GetPosition(this));
-        frame.PointerCaptureLost += (_, _) => EndDrag(drop: false);
+        frame.PointerCaptureLost += (_, _) =>
+        {
+            LetGo();
+            EndDrag(drop: false);
+        };
         frame.ContextRequested += (_, e) =>
         {
             e.Handled = true;
             if (!TestMode)
                 ControlMenu(control).ShowAt(frame, showAtPointer: true);
         };
-        frame.PointerReleased += async (_, e) =>
+        frame.PointerReleased += (_, e) =>
         {
+            LetGo();
             if (EndDrag(drop: true))
                 return;
             if (e.InitialPressMouseButton != MouseButton.Left)
                 return;
-            if (TestMode)
-            {
-                Flash(frame);
-                await _session.PressAsync(control);
-            }
-            else
-            {
+            if (!TestMode)
                 _session.Select(control);
-            }
         };
         _controls.Add((control, frame));
         return frame;
+    }
+
+    private DeckControl? _touched;
+
+    /// <summary>While trying the keys, the mouse button is the finger: down, held and up, as on the deck.</summary>
+    private void Touch(DeckControl control, Border frame)
+    {
+        LetGo();
+        _touched = control;
+        Flash(frame);
+        _ = _session.TouchAsync(control, down: true);
+    }
+
+    private void LetGo()
+    {
+        if (_touched is not { } control)
+            return;
+        _touched = null;
+        _ = _session.TouchAsync(control, down: false);
     }
 
     // ---- drag and drop ----
@@ -900,8 +921,8 @@ public sealed partial class MainWindow : Window
             : TestMode
             ? "You are trying the keys: a click presses, and the arrows under a knob turn it. Close Deck to go back."
             : _session.Live
-                ? "Drag a tile onto a key: top for its picture, bottom for its press, middle for both."
-                : "Drag a tile onto a key: top for its picture, bottom for its press, middle for both. Dockhand isn't running, so live values are missing.";
+                ? "Drag a tile onto a key: top for its display, bottom for its press, middle for both."
+                : "Drag a tile onto a key: top for its display, bottom for its press, middle for both. Dockhand isn't running, so live values are missing.";
 
         if (_session.OnPad)
         {
@@ -922,14 +943,26 @@ public sealed partial class MainWindow : Window
             _keyImages[i].Source = new Bitmap(new MemoryStream(png));
         }
         for (var i = 0; i < _buttonLabels.Length; i++)
-            _buttonLabels[i].Text = Describe(DeckControl.Button(i));
+            ShowLabel(_buttonLabels[i], DeckControl.Button(i));
         for (var i = 0; i < _knobLabels.Length; i++)
-            _knobLabels[i].Text = Describe(DeckControl.Knob(i));
+            ShowLabel(_knobLabels[i], DeckControl.Knob(i));
         RefreshMarks();
         RefreshSelection();
         _shelf.Refresh();
         foreach (var turn in this.GetLogicalDescendants().OfType<Button>().Where(b => b.Classes.Contains("turn")))
             turn.IsVisible = TestMode;
+    }
+
+    /// <summary>What a control without a screen does, and the marks for its other presses.</summary>
+    private void ShowLabel(TextBlock label, DeckControl control)
+    {
+        var text = Describe(control);
+        if (_session.SlotOf(control) is not { } slot || !slot.Extras.Any())
+        {
+            label.Text = text;
+            return;
+        }
+        label.Inlines = [new Avalonia.Controls.Documents.Run(text + "  "), new Avalonia.Controls.Documents.InlineUIContainer(Inspector.Marks(slot.Double is not null, slot.Long is not null)) { BaselineAlignment = BaselineAlignment.Center }];
     }
 
     /// <summary>A pad key's tile: what it does and the shortcut it answers to.</summary>

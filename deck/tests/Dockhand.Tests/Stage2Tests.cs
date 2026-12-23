@@ -250,6 +250,8 @@ public sealed class Stage2Tests : IDisposable
             Assert.StartsWith("200", server.Handle(Req("POST", "/api/input", """{"control":"key","index":0,"kind":"press"}""", token)).Status);
             await WaitFor(() => RemotePressAction.Downs > before);
 
+            foreach (var kind in new[] { "down", "up" }) // so that double and long presses work from the phone
+                Assert.StartsWith("200", server.Handle(Req("POST", "/api/input", $$"""{"control":"key","index":0,"kind":"{{kind}}"}""", token)).Status);
             Assert.StartsWith("400", server.Handle(Req("POST", "/api/input", "{oops", token)).Status);
             Assert.StartsWith("200", server.Handle(Req("POST", "/api/page", """{"name":"two"}""", token)).Status);
             await WaitFor(() => sp.GetRequiredService<DeckRuntime>().Snapshot(-1).Page == "two");

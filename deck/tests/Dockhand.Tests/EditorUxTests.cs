@@ -59,27 +59,27 @@ public sealed class EditorUxTests : EditorWindowTests
         var session = Session(Hotkey);
         return WithWindow(session, async d =>
         {
-            Assert.NotNull(d.Try<Grid>("OneCard"));
-            Assert.Null(d.Try<Button>("HalfPicture"));
+            Assert.Equal("From the press action", d.Find<TextBlock>("RowName_Picture").Text);
             Assert.False(d.Find<Button>("Fold_more").FindLogicalAncestorOfType<StackPanel>()!.Children[1].IsVisible);
             double Top(Avalonia.Controls.Control c) => d.At(c, 0, 0).Y;
             Assert.True(Top(d.Find<Button>("Record_0")) < Top(d.Find<TextBox>("Field_label")));
             Assert.True(Top(d.Find<TextBox>("Field_label")) < Top(d.Find<Button>("Fold_more")));
-            Assert.True(Top(d.Find<Button>("Fold_more")) < Top(d.Find<Button>("Fold_look")));
 
+            await d.Click("Row_Picture");
             await d.Click("Fold_look");
             d.Shot("ux-folded.png");
             session.Select(Control.Key(1));
             session.Select(Control.Key(0));
             await d.Settle();
+            await d.Click("Row_Picture");
             var look = d.Find<Button>("Fold_look").FindLogicalAncestorOfType<StackPanel>()!.Children[1];
             Assert.True(look.IsVisible); // stays open on the next key
             await d.Click("Fold_look");
             Assert.False(look.IsVisible);
 
-            await d.Click("Link");
-            Assert.NotNull(d.Try<Button>("HalfPicture"));
-            Assert.Null(d.Try<Grid>("OneCard"));
+            d.Find<ToggleSwitch>("Link").IsChecked = false;
+            await d.Settle();
+            Assert.NotEqual("From the press action", d.Find<TextBlock>("RowName_Picture").Text);
         });
     }
 

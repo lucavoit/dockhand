@@ -55,10 +55,9 @@ public sealed class NewKeysTests
     {
         long now = 10_000;
         var timer = new TimerAction(() => now);
-        async Task Press(long holdMs = 0)
+        async Task Press()
         {
             await timer.OnKeyDownAsync();
-            now += holdMs;
             await timer.OnKeyUpAsync();
         }
 
@@ -71,7 +70,8 @@ public sealed class NewKeysTests
         now += 1000;
         await Press();               // start again
         now += 200;
-        await Press();               // double press: reset
+        await Press();
+        await timer.OnOwnExtraPressAsync(); // the runtime calls this on a double or long press
         Assert.False(timer.IsRunning);
         Assert.Equal(TimeSpan.Zero, timer.Shown);
 
@@ -79,7 +79,8 @@ public sealed class NewKeysTests
         await Press();
         Assert.True(timer.IsRunning);
         now += 1000;
-        await Press(holdMs: 1000);   // hold: reset
+        await Press();
+        await timer.OnOwnExtraPressAsync();
         Assert.False(timer.IsRunning);
         Assert.Equal(TimeSpan.Zero, timer.Shown);
     }

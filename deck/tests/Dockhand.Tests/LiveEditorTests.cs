@@ -137,16 +137,27 @@ public sealed class LiveEditorTests : IAsyncDisposable
     [Fact]
     public async Task A_poll_that_ends_after_the_editor_closed_says_nothing()
     {
-        var (_, paths) = await StartDeckAsync();
-        var session = new EditorSession(paths);
-        for (var i = 0; i < 25 && !session.Live; i++)
-            await session.PollAsync(); // the pipe may not be open yet; each try waits a moment for it
+        // A deck of its own, which leaves the second question open: a real one may answer before the editor closes.
+        var name = "dockhand-test-" + Guid.NewGuid().ToString("N");
+        await using var server = DeckPipe.CreateServer(name);
+        var connected = server.WaitForConnectionAsync();
+        using var session = new EditorSession(new DeckPaths(Path.Combine(_root, "profile.json"), Path.Combine(_root, "data")), client: new DeckClient(name));
+        var first = session.PollAsync();
+        await connected.WaitAsync(TimeSpan.FromSeconds(5));
+        using var questions = new StreamReader(server, leaveOpen: true);
+        await using var answers = new StreamWriter(server, leaveOpen: true) { AutoFlush = true, NewLine = "\n" };
+        await questions.ReadLineAsync();
+        await answers.WriteLineAsync(JsonSerializer.Serialize(new DeckReply(true, Snapshot: new(1, "main", ["main"], "Deck", 50, false, 6, 3, 3, null)), DeckProtocol.Json));
+        await first;
         Assert.True(session.Live);
+
         var changes = 0;
         session.Changed += () => changes++;
         var poll = session.PollAsync();
+        await questions.ReadLineAsync();
+        Assert.False(poll.IsCompleted);
         session.Dispose();
-        await poll;
+        await poll.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(0, changes);
     }
 

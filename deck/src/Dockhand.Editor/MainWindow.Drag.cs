@@ -25,6 +25,7 @@ public sealed partial class MainWindow
     private bool _itemDropped;
     private (DeckControl Control, KeyPart Part)? _itemTarget;
     private int _itemEntry = -1;
+    private ControlRow? _itemRow;
 
     /// <summary>Lets the pointer pick <paramref name="source"/> up. A button's click still works, but not after a drag.</summary>
     private void MakeDraggable(Control source, DragItem item)
@@ -72,7 +73,7 @@ public sealed partial class MainWindow
     private void ShowItemDrag()
     {
         var (item, at) = (_item!, _itemAt);
-        (_itemTarget, _itemEntry) = (null, -1);
+        (_itemTarget, _itemEntry, _itemRow) = (null, -1, null);
         _dragLayer.Children.Clear();
 
         if ((item.Kind == DragKind.Entry || (_session.FillingMenu is not null && item.Kind == DragKind.Action))
@@ -89,6 +90,20 @@ public sealed partial class MainWindow
             if (no is null)
                 _itemTarget = (over.Control, parts[index].Part);
             ShowZones(over.Control, over.Area, [.. parts.Select(p => p.Text)], no is null ? index : -1);
+        }
+        else if (item.Kind is DragKind.Action or DragKind.Menu && _inspector.RowAt(at, this) is { } onRow)
+        {
+            var no = item.Kind == DragKind.Menu ? onRow.Row == ControlRow.Picture ? "A menu goes on a press" : null
+                : onRow.Row is ControlRow.Double or ControlRow.Long ? _session.WhyNotExtra(item.Id)
+                : _session.WhyNot(item.Id, _session.Selected, onRow.Row == ControlRow.Picture ? KeyPart.Picture : KeyPart.Both);
+            _itemRow = no is null ? onRow.Row : null;
+            var frame = new Border
+            {
+                Name = "RowTarget", Width = onRow.Area.Width, Height = onRow.Area.Height, CornerRadius = new CornerRadius(14),
+                BorderThickness = new Thickness(2), BorderBrush = no is null ? Ui.Amber : Ui.Line, Background = no is null ? Ui.AmberSoft : Brush.Parse("#B3121722"),
+                Child = no is null ? null : new TextBlock { Text = no, Foreground = Ui.Text, FontWeight = FontWeight.SemiBold, FontSize = 12.5, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+            };
+            AddToDragLayer(frame, onRow.Area.X, onRow.Area.Y);
         }
 
         var image = _itemSource?.GetVisualDescendants().OfType<Image>().FirstOrDefault()?.Source;
@@ -119,8 +134,8 @@ public sealed partial class MainWindow
         if (!_session.HasScreen(control))
             return ([(KeyPart.Both, "Put here")], null);
         if (_session.Catalog.Registry.Get(item.Id) is { CanPress: false })
-            return ([(KeyPart.Picture, "Picture only")], null);
-        return ([(KeyPart.Picture, "Picture"), (KeyPart.Both, "Both"), (KeyPart.Press, "Press")], null);
+            return ([(KeyPart.Picture, "Display only")], null);
+        return ([(KeyPart.Picture, "Display"), (KeyPart.Both, "Both"), (KeyPart.Press, "Press")], null);
     }
 
     private (DeckControl Control, Rect Area)? ControlAt(Point at)
@@ -164,8 +179,8 @@ public sealed partial class MainWindow
     /// <summary>Ends a press or drag of a tile. Returns true if it was a drag, so it must not count as a click.</summary>
     private bool EndItemDrag(bool drop)
     {
-        var (item, moved, target, entry) = (_item, _itemMoved, _itemTarget, _itemEntry);
-        (_item, _itemSource, _itemMoved, _itemTarget, _itemEntry) = (null, null, false, null, -1);
+        var (item, moved, target, entry, row) = (_item, _itemMoved, _itemTarget, _itemEntry, _itemRow);
+        (_item, _itemSource, _itemMoved, _itemTarget, _itemEntry, _itemRow) = (null, null, false, null, -1, null);
         if (!moved)
             return false;
         _edgeScroll.Stop();
@@ -173,8 +188,27 @@ public sealed partial class MainWindow
         RefreshSelection();
         // Afterwards: dropping rebuilds the list the pointer event still runs in.
         if (drop && item is not null)
-            Dispatcher.UIThread.Post(() => Drop(item, target, entry));
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (row is { } on)
+                    DropOnRow(item, on);
+                else
+                    Drop(item, target, entry);
+            });
         return true;
+    }
+
+    private void DropOnRow(DragItem item, ControlRow row)
+    {
+        var control = _session.Selected;
+        _session.OpenRow(row);
+        switch (row, item.Kind)
+        {
+            case (ControlRow.Double or ControlRow.Long, DragKind.Menu): _session.SetExtraMenu(control, row, item.Id); break;
+            case (ControlRow.Double or ControlRow.Long, _): _session.AssignExtra(control, row, item.Id); break;
+            case (_, DragKind.Menu): _session.SetMenu(control, item.Id); break;
+            default: _session.Assign(control, item.Id, _session.ActivePart); break;
+        }
     }
 
     private void Drop(DragItem item, (DeckControl Control, KeyPart Part)? target, int entry)
@@ -195,7 +229,7 @@ public sealed partial class MainWindow
                 _session.Assign(control, item.Id, part);
                 _session.Select(control);
                 if (_session.HasScreen(control) && part != KeyPart.Both)
-                    _session.SelectHalf(part);
+                    _session.OpenRow(part == KeyPart.Picture ? ControlRow.Picture : ControlRow.Press);
                 break;
             case DragKind.Menu:
                 _session.SetMenu(control, item.Id);
@@ -223,6 +257,15 @@ public sealed partial class MainWindow
         {
             case DragKind.Action when _session.FillingMenu is not null:
                 _inspector.AddEntry(int.MaxValue, item.Id);
+                break;
+            case DragKind.Action when _session.OnExtra:
+                if (_session.WhyNotExtra(item.Id) is { } not)
+                    _shelf.Note($"{not}, so it can't be a double or long press.");
+                else
+                    _session.AssignExtra(_session.Selected, _session.Row, item.Id);
+                break;
+            case DragKind.Menu when _session.OnExtra && (_session.ChoosingExtra || _session.ExtraOf(_session.Selected, _session.Row) is null):
+                _session.SetExtraMenu(_session.Selected, _session.Row, item.Id);
                 break;
             case DragKind.Action:
                 var (control, part) = (_session.Selected, _session.ActivePart);
