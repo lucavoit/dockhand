@@ -67,6 +67,31 @@ public sealed class IconAttribute : Attribute;
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class MultilineAttribute : Attribute;
 
+/// <summary>A setting few people need: the editor folds it away under "More options".</summary>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class AdvancedAttribute : Attribute;
+
+/// <summary>Says what a text setting holds, so the editor can offer more than a text box.</summary>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class FormatAttribute(SettingFormat format) : Attribute
+{
+    public SettingFormat Format { get; } = format;
+}
+
+public enum SettingFormat
+{
+    Plain,
+
+    /// <summary>A shortcut such as Ctrl+Shift+M, or a list of them: recorded by pressing the keys.</summary>
+    Shortcut,
+
+    /// <summary>A folder on this PC.</summary>
+    Folder,
+
+    /// <summary>A file on this PC.</summary>
+    File,
+}
+
 public enum SettingKind { Text, Multiline, Number, Integer, Toggle, Color, Choice, List, Json, Icon, Options }
 
 /// <summary>One field of an action's settings, as the editor shows it.</summary>
@@ -77,7 +102,13 @@ public sealed record SettingField(
     string? Description,
     IReadOnlyList<string> Choices,
     JsonElement? Default,
-    Type? OptionsSource = null);
+    Type? OptionsSource = null,
+    bool Advanced = false,
+    SettingFormat Format = SettingFormat.Plain)
+{
+    /// <summary>True for the settings that only change how a key looks: label, color and icon.</summary>
+    public bool IsLook => Key is "label" or "color" or "icon";
+}
 
 /// <summary>Reads the settings class of an action into fields, so the editor needs no per-action code.</summary>
 public static class SettingsSchema
@@ -122,7 +153,9 @@ public static class SettingsSchema
                     p.GetCustomAttribute<DescriptionAttribute>()?.Description,
                     p.GetCustomAttribute<ChoicesAttribute>()?.Values ?? [],
                     def,
-                    p.GetCustomAttribute<OptionsFromAttribute>()?.Source));
+                    p.GetCustomAttribute<OptionsFromAttribute>()?.Source,
+                    p.GetCustomAttribute<AdvancedAttribute>() is not null,
+                    p.GetCustomAttribute<FormatAttribute>()?.Format ?? SettingFormat.Plain));
             }
         }
         return fields;

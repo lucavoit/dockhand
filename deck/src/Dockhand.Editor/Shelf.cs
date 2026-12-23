@@ -40,7 +40,7 @@ internal sealed record DragItem(DragKind Kind, string Id, int Index = -1);
 /// </summary>
 internal sealed class Shelf : UserControl
 {
-    private const double TileHeight = 96, Picture = 56;
+    private const double TileHeight = 96, TitleHeight = 20, Picture = 56;
 
     private readonly EditorSession _session;
     private readonly Action<Control, DragItem> _draggable;
@@ -51,14 +51,19 @@ internal sealed class Shelf : UserControl
     private readonly TextBlock _title = new() { FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = Ui.Text, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0) };
     private readonly TextBlock _note = new() { Name = "ShelfNote", FontSize = 12, Foreground = Ui.Amber, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly StackPanel _chips = new() { Orientation = Orientation.Horizontal, Spacing = 2, Name = "ShelfGroups" };
-    private readonly Border _divider = new() { Width = 1, Background = Ui.Line, Margin = new Thickness(2, 6) };
-    private readonly TextBox _search = new() { Name = "ShelfSearch", PlaceholderText = "Search\u2026", Width = 190, VerticalAlignment = VerticalAlignment.Center };
-    private readonly WrapPanel _tiles = new() { Name = "ShelfTiles", Orientation = Orientation.Vertical, Height = 2 * TileHeight };
+    private readonly ScrollViewer _groups;
+    private readonly TextBox _search = new() { Name = "ShelfSearch", PlaceholderText = "Search actions", HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Center };
+    private readonly StackPanel _tiles = new() { Name = "ShelfTiles", Orientation = Orientation.Horizontal, Spacing = 14 };
     private readonly ScrollViewer _scroll;
     private readonly ContentControl _app = new() { VerticalAlignment = VerticalAlignment.Top };
 
     private readonly Dictionary<string, (object? Source, Bitmap Image)> _pictures = [];
     private string? _pictureStyle;
+    private int _rows = 2;
+
+    /// <summary>Also shows the tiles that don't fit the selected control.</summary>
+    private bool _all;
+    private string? _fits;
     private bool _menus;
     private string _group = "";
     private string? _shown;
@@ -73,23 +78,26 @@ internal sealed class Shelf : UserControl
         _menusTab.Click += (_, _) => Show(menus: true);
         _search.TextChanged += (_, _) => Refresh();
 
-        var head = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto,Auto"), ColumnSpacing = 10, Margin = new Thickness(16, 10, 16, 6) };
-        void Add(Control control, int column)
+        var head = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"), ColumnSpacing = 12, Margin = new Thickness(16, 10, 16, 4) };
+        Grid.SetColumn(_note, 1);
+        Grid.SetColumn(_search, 2);
+        head.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { _actionsTab, _menusTab, _title } });
+        head.Children.Add(_note);
+        head.Children.Add(_search);
+        _groups = new ScrollViewer
         {
-            Grid.SetColumn(control, column);
-            head.Children.Add(control);
-        }
-        Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { _actionsTab, _menusTab, _title } }, 0);
-        Add(_divider, 1);
-        Add(new ScrollViewer { Content = _chips, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled }, 2);
-        Add(_note, 3);
-        Add(_search, 4);
+            Content = _chips, Margin = new Thickness(16, 0, 16, 4),
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        };
 
         _scroll = new ScrollViewer
         {
-            Content = _tiles, Height = 2 * TileHeight + 14,
+            Content = _tiles,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
+        // Tab reaches the tiles once; the arrow keys go from one to the next.
+        KeyboardNavigation.SetTabNavigation(_tiles, KeyboardNavigationMode.Once);
+        XYFocus.SetNavigationModes(_tiles, XYFocusNavigationModes.Keyboard);
         // The wheel goes sideways, like the tiles.
         _scroll.AddHandler(PointerWheelChangedEvent, (_, e) =>
         {
@@ -104,8 +112,35 @@ internal sealed class Shelf : UserControl
         Content = new Border
         {
             Background = Ui.Surface, BorderBrush = Ui.LineSoft, BorderThickness = new Thickness(0, 1, 0, 0),
-            Child = new StackPanel { Children = { head, body } },
+            Child = new StackPanel { Children = { head, _groups, body } },
         };
+        SetRows(2);
+    }
+
+    /// <summary>Two rows of tiles, or one in a low window, so that the deck keeps its size.</summary>
+    public void SetRows(int rows)
+    {
+        _rows = rows;
+        _scroll.Height = TitleHeight + rows * TileHeight + 14;
+        foreach (var wrap in _tiles.Children.OfType<StackPanel>().SelectMany(s => s.Children.OfType<WrapPanel>()))
+            wrap.Height = rows * TileHeight;
+        if (_app.Content is Border card)
+            card.Height = TitleHeight + rows * TileHeight - 6;
+    }
+
+    private IEnumerable<Button> Tiles => _tiles.Children.OfType<StackPanel>().SelectMany(s => s.Children.OfType<WrapPanel>()).SelectMany(w => w.Children.OfType<Button>());
+
+    /// <summary>Adds tiles under a small title.</summary>
+    private void AddSection(string title, IEnumerable<Control> tiles)
+    {
+        var wrap = new WrapPanel { Orientation = Orientation.Vertical, Height = _rows * TileHeight };
+        wrap.Children.AddRange(tiles);
+        if (wrap.Children.Count == 0)
+            return;
+        _tiles.Children.Add(new StackPanel
+        {
+            Children = { new TextBlock { Text = title, Height = TitleHeight, FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = Ui.Dim, Margin = new Thickness(8, 0, 0, 0) }, wrap },
+        });
     }
 
     /// <summary>Shows actions or menus. Leaves the menu that is being filled, if any.</summary>
@@ -151,7 +186,8 @@ internal sealed class Shelf : UserControl
         _actionsTab.IsVisible = _menusTab.IsVisible = filling is null;
         _actionsTab.Classes.Set("selected", !menus);
         _menusTab.Classes.Set("selected", menus);
-        _divider.IsVisible = !menus;
+        _groups.IsVisible = !menus;
+        _search.PlaceholderText = menus ? "Search menus" : "Search actions";
         _title.IsVisible = filling is not null;
         _title.Text = $"Drag into \u201C{filling}\u201D";
 
@@ -160,9 +196,15 @@ internal sealed class Shelf : UserControl
         if (_group.StartsWith("app:", StringComparison.Ordinal) && apps.All(a => "app:" + a.Id != _group))
             _group = ""; // removed meanwhile
         var search = (_search.Text ?? "").Trim();
+        // What the selected control can't use stays out of the way, until it is asked for.
+        var (control, part) = (_session.Selected, _session.ActivePart);
+        var fits = menus || filling is not null || _session.EditingMenu is not null || _session.EditingDeckStyle ? "" : $"{control.Type}|{part}";
+        if (fits != _fits)
+            (_fits, _all) = (fits, false);
+        bool Fits(DeckActionRegistration a) => fits.Length == 0 || (_session.WhyNot(a.Id, control, part) is null && (part != KeyPart.Press || !control.HasDisplay || a.CanPress));
         var key = string.Join('\n',
         [
-            $"{menus}|{filling}|{_group}|{search}|{style}|{_session.Live}",
+            $"{menus}|{filling}|{_group}|{search}|{style}|{_session.Live}|{fits}|{_all}|{(menus ? "" : string.Join(',', _session.Recent))}",
             .. actions.Select(a => $"{a.Id}|{a.DisplayName}|{a.Group}|{a.Placement}|{a.External?.Icon}|{a.External?.Display}"),
             .. apps.Select(a => $"{a.Id}|{a.Name}|{a.Icon}|{a.Actions.Count}|{_session.IsAppOnline(a.Id)}|{string.Join(',', a.Lists.Select(l => $"{l.Key}:{l.Value.Count}"))}"),
             .. menus ? _session.Menus.Select(m => $"{m}|{DeckMenu.KeyOf(_session.MenuOf(m)!)}") : [],
@@ -170,13 +212,17 @@ internal sealed class Shelf : UserControl
         if (key != _shown)
         {
             _shown = key;
+            // Someone using the keyboard stays on the tile they were on.
+            var focused = Tiles.FirstOrDefault(t => t.IsFocused)?.Name;
             FillChips(menus, actions, apps);
             FillApp(filling is null && !menus ? apps.FirstOrDefault(a => "app:" + a.Id == _group) : null);
             _tiles.Children.Clear();
             if (menus)
                 FillMenus(search, apps);
             else
-                FillActions(actions, search, apps);
+                FillActions(actions, search, apps, Fits);
+            if (focused is not null)
+                Tiles.LastOrDefault(t => t.Name == focused)?.Focus();
         }
         Mark();
     }
@@ -208,30 +254,60 @@ internal sealed class Shelf : UserControl
             Chip("app:" + app.Id, app.Name, app);
     }
 
-    private void FillActions(List<DeckActionRegistration> actions, string search, IReadOnlyList<ConnectAppFile> apps)
+    private void FillActions(List<DeckActionRegistration> actions, string search, IReadOnlyList<ConnectAppFile> apps, Func<DeckActionRegistration, bool> fits)
     {
         var names = apps.ToDictionary(a => a.Id, StringComparer.OrdinalIgnoreCase);
+        string GroupOf(DeckActionRegistration a) => a.AppId is { } id ? names.GetValueOrDefault(id)?.Name ?? id : a.Group ?? "Other";
         bool Matches(DeckActionRegistration a) => search.Length > 0
             // A search looks everywhere, whatever group is picked.
-            ? new[] { a.DisplayName, a.Group, a.Description, a.AppId is { } id ? names.GetValueOrDefault(id)?.Name : null }.Any(t => t?.Contains(search, StringComparison.OrdinalIgnoreCase) == true)
+            ? new[] { a.DisplayName, a.Description, GroupOf(a) }.Any(t => t?.Contains(search, StringComparison.OrdinalIgnoreCase) == true)
             : _group.Length == 0 || _group == (a.AppId is null ? a.Group : "app:" + a.AppId);
-        foreach (var action in actions.Where(Matches))
+        Button ActionTile(DeckActionRegistration action, bool recent = false)
         {
-            var app = action.AppId is { } id ? names.GetValueOrDefault(id) : null;
             var tip = action.Description ?? "";
             if (action.Placement == ActionPlacement.Knob)
                 tip += (tip.Length > 0 ? "\n" : "") + "Turning it needs a knob.";
-            _tiles.Children.Add(Tile(new DragItem(DragKind.Action, action.Id), action.DisplayName, null, tip,
+            var tile = Tile(new DragItem(DragKind.Action, action.Id), action.DisplayName, null, tip,
                 PictureOf(action.Id, action, () => _session.Catalog.Preview(new Slot { Action = action.Id }, _session.Document.Profile.Style)),
-                round: action.Placement == ActionPlacement.Knob, app));
+                round: action.Placement == ActionPlacement.Knob, action.AppId is { } id ? names.GetValueOrDefault(id) : null);
+            if (recent)
+                tile.Name = "Recent_" + action.Id;
+            return tile;
         }
-        if (_tiles.Children.Count == 0)
+
+        var matching = actions.Where(Matches).ToList();
+        var shown = matching.Where(a => _all || fits(a)).ToList();
+        if (search.Length > 0)
+            AddSection("Results", shown.Select(a => ActionTile(a)));
+        else
+        {
+            if (_group.Length == 0)
+                AddSection("Recently used", _session.Recent.Select(id => shown.FirstOrDefault(a => a.Id == id)).OfType<DeckActionRegistration>().Select(a => ActionTile(a, recent: true)));
+            foreach (var group in shown.GroupBy(GroupOf))
+                AddSection(group.Key, group.Select(a => ActionTile(a)));
+        }
+        if (matching.Count == 0)
             _tiles.Children.Add(new TextBlock { Text = "Nothing matches. Try another word.", Foreground = Ui.Dim, Margin = new Thickness(10, 30) });
+
+        var hidden = matching.Count(a => !fits(a));
+        if (hidden == 0)
+            return;
+        var more = Ui.Button(_all ? "Hide what doesn't fit" : $"Show {hidden} more", "ghost", "Actions that don't fit what is selected. You can still drag them to where they do.");
+        more.Name = "ShelfMore";
+        more.Foreground = Ui.Amber;
+        more.VerticalAlignment = VerticalAlignment.Center;
+        more.Click += (_, _) =>
+        {
+            _all = !_all;
+            Refresh();
+        };
+        _tiles.Children.Add(more);
     }
 
     private void FillMenus(string search, IReadOnlyList<ConnectAppFile> apps)
     {
         var profile = _session.Document.Profile;
+        var tiles = new List<Control>();
         bool Matches(string name) => search.Length == 0 || name.Contains(search, StringComparison.OrdinalIgnoreCase);
         foreach (var name in _session.Menus.Where(Matches))
         {
@@ -241,14 +317,14 @@ internal sealed class Shelf : UserControl
             var about = menu.Show == DeckMenu.Own ? count == 1 ? "1 entry" : $"{count} entries"
                 : app is not null ? $"from {app.Name}"
                 : _session.Catalog.MenuKinds.FirstOrDefault(k => k.Id == menu.Show)?.Name ?? menu.Show;
-            _tiles.Children.Add(Tile(new DragItem(DragKind.Menu, name), name, about + "\nEdit", "Click to edit this menu. Drag it onto a key, button or knob: a press then opens it.",
+            tiles.Add(Tile(new DragItem(DragKind.Menu, name), name, about + "\nEdit", "Click to edit this menu. Drag it onto a key, button or knob: a press then opens it.",
                 PictureOf("menu " + name, DeckMenu.KeyOf(menu), () => _session.Catalog.Preview(new Slot { Menu = name }, profile.Style, profile)), false, app));
         }
         foreach (var (source, name, app) in _session.UnusedAppLists.Where(l => Matches(l.Name)))
         {
             var menu = new DeckMenu { Show = "app", Source = source };
             var stand = new Profile { Menus = new(StringComparer.OrdinalIgnoreCase) { [name] = menu } };
-            _tiles.Children.Add(Tile(new DragItem(DragKind.AppList, source), name, $"from {app.Name}\nReady to use", $"A list that {app.Name} fills. Drag it onto a key, button or knob, or click to set it up.",
+            tiles.Add(Tile(new DragItem(DragKind.AppList, source), name, $"from {app.Name}\nReady to use", $"A list that {app.Name} fills. Drag it onto a key, button or knob, or click to set it up.",
                 PictureOf("list " + source, name, () => _session.Catalog.Preview(new Slot { Menu = name }, profile.Style, stand)), false, app));
         }
         var plus = new Border
@@ -256,7 +332,8 @@ internal sealed class Shelf : UserControl
             Width = Picture, Height = Picture, CornerRadius = new CornerRadius(10), Background = Ui.Raised,
             Child = new TextBlock { Text = "+", FontSize = 26, FontWeight = FontWeight.Light, Foreground = Ui.Dim, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
         };
-        _tiles.Children.Add(Tile(new DragItem(DragKind.NewMenu, ""), "New menu", null, "Click to make one, or drag this onto the key, button or knob that should open it.", plus, null));
+        tiles.Add(Tile(new DragItem(DragKind.NewMenu, ""), "New menu", null, "Click to make one, or drag this onto the key, button or knob that should open it.", plus, null));
+        AddSection("Click one to edit it, or drag it onto what should open it", tiles);
     }
 
     private Button Tile(DragItem item, string name, string? about, string tip, Bitmap picture, bool round, ConnectAppFile? app)
@@ -304,7 +381,7 @@ internal sealed class Shelf : UserControl
             TextWrapping = lines.Length == 0 ? TextWrapping.Wrap : TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis,
         });
         if (lines.Length > 0)
-            text.Children.Add(new TextBlock { Text = string.Join(" \u00B7 ", lines), FontSize = 10.5, LineHeight = 13, TextAlignment = TextAlignment.Center, Foreground = Ui.Faint, TextTrimming = TextTrimming.CharacterEllipsis });
+            text.Children.Add(new TextBlock { Text = string.Join(" \u00B7 ", lines), FontSize = 11, LineHeight = 13, TextAlignment = TextAlignment.Center, Foreground = Ui.Faint, TextTrimming = TextTrimming.CharacterEllipsis });
         var tile = Ui.Button("", "ghost", tip.Length > 0 ? tip : null);
         tile.Content = new StackPanel { Spacing = 2, Children = { stack, text } };
         tile.Name = $"Tile_{item.Kind}_{item.Id}";
@@ -332,7 +409,7 @@ internal sealed class Shelf : UserControl
         var (part, apart) = (_session.ActivePart, slot is not null && !_session.IsLinked(control));
         var shown = apart && part == KeyPart.Picture ? _session.Catalog.Registry.DisplayOf(slot!)?.Action ?? slot!.Action : null;
         var pressed = slot?.Menu is not null && control.HasDisplay ? null : slot?.Action;
-        foreach (var tile in _tiles.Children.OfType<Button>())
+        foreach (var tile in Tiles)
         {
             var item = (DragItem)tile.Tag!;
             var on = item.Kind switch
@@ -383,7 +460,7 @@ internal sealed class Shelf : UserControl
         };
         _app.Content = new Border
         {
-            Width = 172, Height = 2 * TileHeight - 8, Margin = new Thickness(0, 2, 12, 0), Padding = new Thickness(14, 12), CornerRadius = new CornerRadius(12),
+            Width = 172, Height = TitleHeight + _rows * TileHeight - 6, Margin = new Thickness(0, 2, 12, 0), Padding = new Thickness(14, 10), CornerRadius = new CornerRadius(12),
             Background = Ui.Card, BorderBrush = Ui.LineSoft, BorderThickness = new Thickness(1),
             Child = new StackPanel
             {

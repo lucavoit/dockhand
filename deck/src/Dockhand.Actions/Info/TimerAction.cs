@@ -22,7 +22,7 @@ public sealed class TimerSettings
     [Description("Small text above the time.")]
     public string? Label { get; set; }
 
-    [Description("Accent colour as #rrggbb.")]
+    [Description("Without one, the key uses its usual color.")]
     [Color]
     public string? Color { get; set; }
 

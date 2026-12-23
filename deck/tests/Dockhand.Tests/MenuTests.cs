@@ -642,7 +642,7 @@ public sealed class MenuTests : IDisposable
 
         await Add("Open website");
         var form = Find<StackPanel>(window, "MenuEntryForm");
-        form.GetLogicalDescendants().OfType<TextBox>().First().Text = "Team board"; // Label comes first
+        form.GetLogicalDescendants().OfType<TextBox>().Single(b => b.Name == "Field_label").Text = "Team board";
         await settle();
         Assert.Same(form, Find<StackPanel>(window, "MenuEntryForm")); // typing doesn't rebuild the form
         await Add("PowerShell script");

@@ -149,7 +149,7 @@ internal sealed class SettingsPanel(EditorSession session) : FormPanel(session)
     private void BuildApps(Profile profile)
     {
         SectionCard<ConnectSettings>("Connected apps",
-            "Other programs on this PC can add keys to your deck (see docs/CONNECT.md). They show up under their own name in the shelf, and each one needs your OK the first time.",
+            "Other programs on this PC can add keys to your deck with Dockhand Connect. They show up under their own name in the shelf, and each one needs your OK the first time.",
             profile.Connect, (p, v) => p.Connect = v, v => v.IsDefault);
         var list = Section("Allowed apps", "Removing an app takes its permission away at once. Its keys stay in your profile and show \u201CRemoved\u201D until you allow the app again.");
         list.Children.Add(new TextBlock { Text = "Asking Dockhand\u2026", Foreground = Ui.Dim });
@@ -216,7 +216,7 @@ internal sealed class SettingsPanel(EditorSession session) : FormPanel(session)
 
     private void BuildBackup(Profile profile)
     {
-        var backupCard = SectionCard<BackupSettings>("Backups", "A copy of the profile and its images after every change. Secrets are never included.",
+        var backupCard = SectionCard<BackupSettings>("Backups", "Dockhand saves a copy of your setup after every change. Passwords are never included.",
             profile.Backup, (p, v) => p.Backup = v, v => v.IsDefault);
         var transfer = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         var export = Ui.Button("Export…", "ghost", "Save the profile and its images as one .dockhand file");
@@ -233,12 +233,19 @@ internal sealed class SettingsPanel(EditorSession session) : FormPanel(session)
         var card = Section(title, note);
         var fields = SettingsSchema.ForSettings(typeof(T));
         var editor = new SettingsEditor(fields, EditorSession.SectionValues(current));
-        foreach (var field in fields)
-            card.Children.Add(FieldEditor(editor, field, v =>
-            {
-                _session.SetSection(v, assign, isDefault);
-                edited?.Invoke();
-            }));
+        void Add(StackPanel to, SettingField field) => to.Children.Add(FieldEditor(editor, field, v =>
+        {
+            _session.SetSection(v, assign, isDefault);
+            edited?.Invoke();
+        }));
+        foreach (var field in fields.Where(f => !f.Advanced))
+            Add(card, field);
+        if (fields.Any(f => f.Advanced))
+        {
+            var more = Folded("settings-" + typeof(T).Name, "More options");
+            foreach (var field in fields.Where(f => f.Advanced))
+                Add(more, field);
+        }
         return card;
     }
 

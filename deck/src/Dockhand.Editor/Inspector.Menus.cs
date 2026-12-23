@@ -47,7 +47,6 @@ internal sealed partial class Inspector
         };
         Grid.SetColumn(delete, 1);
         _panel.Children.Add(new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(-10, -8, -8, -6), Children = { back, delete } });
-        AddHeading(name, "Menu");
         var card = Section(null);
 
         var box = new TextBox { Text = name, Name = "MenuName" };
@@ -68,7 +67,7 @@ internal sealed partial class Inspector
         }
         box.LostFocus += (_, _) => Rename();
         box.KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) Rename(); };
-        var named = (StackPanel)Field("Name", box, null);
+        var named = (StackPanel)Field("Menu name", box, null);
         named.Children.Add(error);
         card.Children.Add(named);
 
@@ -147,7 +146,7 @@ internal sealed partial class Inspector
             look.Children.Add(open);
         }
 
-        var appearance = Section("Appearance", "Leave a field empty to use the look of the key that opens the menu, and then the deck style.");
+        var appearance = Folded("menu-look", "Look of this menu", "What you leave empty follows the key that opens the menu, and then the look of all keys.");
         var style = new SettingsEditor(_session.Catalog.MenuStyleFields, EditorSession.StyleValues(menu.Style));
         foreach (var field in _session.Catalog.MenuStyleFields)
             appearance.Children.Add(FieldEditor(style, field, v =>
@@ -360,7 +359,7 @@ internal sealed partial class Inspector
             };
             form.Children.Add(Field("Name", title, null));
         }
-        foreach (var field in fields)
+        foreach (var field in fields.OrderBy(f => f.IsLook ? 1 : f.Advanced ? 2 : 0)) // the same order as on a key
             form.Children.Add(FieldEditor(editor, field, v => Set(e => e.Settings = v)));
         return new Border { Child = form, Padding = new Thickness(8, 12), Margin = new Thickness(0, 0, 0, 8), CornerRadius = new CornerRadius(10), Background = Ui.Surface, BorderBrush = Ui.Line, BorderThickness = new Thickness(1) };
     }

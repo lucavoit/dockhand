@@ -34,7 +34,7 @@ public sealed class NowPlayingSettings
     [Description("Text under the logo. Empty: only the logo.")]
     public string? Label { get; set; }
 
-    [Description("Accent colour as #rrggbb. Empty: the app's colour.")]
+    [Description("Without one, the color of the app.")]
     [Color]
     public string? Color { get; set; }
 }

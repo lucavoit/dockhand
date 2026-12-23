@@ -30,8 +30,10 @@ reasoning: [docs/DESIGN.md](docs/DESIGN.md).
 - **Tray icon and editor.** The tray icon shows the connected deck and page; right-click for pages,
   screen off, logs and quit, left-click to open the editor. The editor shows a virtual deck with
   the live key images: click a control, pick an action, fill in its settings. Changes are saved to
-  `profile.json` and appear on the deck within a second. *Test mode* presses keys and turns knobs
-  on the running deck, so you can try a page without the hardware plugged in.
+  `profile.json` and appear on the deck within a second. Shortcuts are
+  recorded by pressing them. *Deck* in the header holds the brightness, the look of all keys and
+  *Try the keys*, where a click presses the control on the running deck, also without the hardware.
+  With the keyboard, `Tab` reaches the deck and the arrow keys go from control to control.
   Drag a control onto another to move it (two used ones swap). Copy, cut, paste and clear with
   `Ctrl+C`, `Ctrl+X`, `Ctrl+V` and `Delete` or the right-click menu, also from one page to another.
   `Ctrl+Z` and `Ctrl+Y` undo and redo any change. The gear opens the settings: screensaver and
@@ -147,7 +149,7 @@ A key can show another action's picture than the one it does when pressed: `"dis
 
 A page can belong to programs: `"code": { "apps": ["Code.exe", "devenv"], "keys": [ … ] }`. The deck
 shows it when one of them comes to the front and goes back when you leave it. In the editor:
-right-click the page, *Show for apps…*. The same menu renames, deletes and sets the home page.
+click the arrow on the page (or right-click it), *Show for apps…*. The same menu renames, deletes and sets the home page.
 
 **Menus** open on the PC's screen. Any key, button or knob opens one with `"menu": "<name>"`; one knob
 then turns and chooses, and does its normal job again once the menu is closed.
@@ -216,16 +218,17 @@ Microsoft Teams) asked Simple Icons to remove theirs, so use your own PNG for th
 
 ## The editor's shelf
 
-Every action and menu is a tile under the deck that looks like the finished key. Round tiles need a
-knob. Search covers all groups; each connected app has a group of its own, and its tiles carry the
+Every action and menu is a tile under the deck that looks like the finished key. What you used last
+comes first. Tiles that don't fit the selected control are left out until you click *Show … more* at
+the end; round ones need a knob. Search covers all groups; each connected app has a group of its own, and its tiles carry the
 app's icon or initials.
 
 - **Drag a tile onto a key.** The top third sets only the picture, the bottom third only what a press
   does, the middle both. Tiles that have nothing to press (the clock) set the picture. Where a tile
   doesn't fit, the deck says why. Esc cancels.
-- **Or click a tile** to use it on the selected control. For a key, the sidebar shows both halves,
-  *Shows* and *Does when pressed*, with a link between them. Linked, a tile changes both. Click the
-  link to take them apart, and then a half to choose which one tiles change. Linking again drops the
+- **Or click a tile** to use it on the selected control. For a key, a tile changes picture
+  and press together. Click the link in the sidebar to take them apart into *Shows* and *Does when
+  pressed*, and then a half to choose which one tiles change. Linking again drops the
   separate picture; unlinking brings it back while the editor is open.
 - **Menus tab:** drag a menu onto a control and a press opens it (a knob keeps its action for
   turning). Click a menu to edit it in the sidebar; the shelf then offers the tiles that work as
@@ -300,7 +303,8 @@ public sealed class PingAction : DeckAction<PingSettings>
 Then one line in `DeckActionsRegistration.cs`:
 `services.AddDeckAction<PingAction>("net.ping", "Ping", "Network", "Round-trip time to a host.");`.
 The editor builds the settings form from the settings class: `[Description]` adds help text,
-`[Choices(...)]` makes a drop-down, `[Color]` a colour picker, `[Multiline]` a text area.
+`[Choices(...)]` makes a drop-down, `[Color]` a colour picker, `[Multiline]` a text area,
+`[Format(...)]` a shortcut recorder or a folder or file button. `[Advanced]` folds a setting under *More options*.
 Draw on a 144×144 canvas; it is scaled and rotated for the device. `Redraw()` is cheap: a frame is
 only uploaded when its pixels changed.
 
@@ -351,6 +355,9 @@ Decisions that shape the code, and why. New ones get added here.
 | **Menu style: own, then the opening key's, then the deck's** | One theme covers keys and menus, and a single menu can still differ. Glass is see-through but not blurred. | Menus in one fixed look; blurring the screen behind, which needs undocumented Windows calls for such a window. |
 | **Menus are a plain Win32 layered window drawn with SkiaSharp** (`PopupOverlay`) | It opens at once, never takes the keyboard focus, lets clicks through, and the background process still loads no UI framework. It is sharp at any display scaling because only its own thread is DPI-aware. | An Avalonia window (slow to start, large process); a Windows notification (can't follow the knob). |
 | **Actions and menus are tiles on a shelf** (`Shelf`, `EditorSession.Assign`) | You see what a key will look like before you pick it, and where you drop a tile says whether it is the picture, the press or both. Menus are filled from the same tiles. A tile dropped on the press part leaves the picture as it was: the old action's picture is written into the slot's `display`. Whether the two halves are linked isn't stored; it follows from the slot (no `display`, no menu over an action). | A dropdown of 25 names per half; a gallery window that hides the deck. |
+| **The sidebar shows a key's main settings first** (`Inspector`, `[Advanced]`, `SettingField.IsLook`) | What the action needs, then how the key looks; rare options and the key's own style are folded. The order comes from the settings class, so every action, also an app's, gets it without editor code. The sidebar has the full window height, and the shelf only the width of the deck. | One long form in the order of the class; a tab per kind of setting. |
+| **Shortcuts are recorded, typing stays possible** (`ChordCapture`, `FormPanel.Inputs.cs`) | Pressing the keys can't be misspelt. Keys a keyboard doesn't have (F13 to F24) can only be typed, and typed ones are checked right away. | A text box with the names of the keys to learn. |
+| **Recently used actions are kept in a file on this PC** (`recent-actions.json`), not in the profile | They are a habit, not a setting, so exports and backups stay the same. | A list in `profile.json`. |
 | **Copied keys stay inside the editor**, drag and drop uses plain pointer events | Copying a key never overwrites the text on your clipboard, and key settings never end up in another program. | The Windows clipboard and system drag and drop. |
 | **Undo keeps whole-profile snapshots** (last 100 edits, until the editor closes) | A profile is a few KB, and one mechanism covers every edit, including pages, settings and imports. Quick edits to one field count as one step. | An undo command per kind of edit, easy to forget for a new one. |
 | **Each control only offers actions that work on it** (`ActionPlacement`) | Volume needs a knob, a clock needs a screen. On a knob, actions that react to turning are listed first. | One long list for everything. |
