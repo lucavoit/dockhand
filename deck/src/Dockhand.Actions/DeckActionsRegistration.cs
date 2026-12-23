@@ -4,6 +4,7 @@ using Dockhand.Actions.Info;
 using Dockhand.Actions.Desktop;
 using Dockhand.Actions.Media;
 using Dockhand.Actions.Popups;
+using Dockhand.Actions.ShareNot;
 using Dockhand.Actions.Toggl;
 using Dockhand.Core;
 using Dockhand.Core.Actions;
@@ -27,7 +28,7 @@ public static class DeckActionsRegistration
         services.AddDeckAction<LaunchAction>("system.launch", "Open app or file", "System", "Opens a program, document or folder.");
         services.AddDeckAction<WebsiteAction>("system.url", "Open website", "System", "Opens a page in your browser.");
         services.AddDeckAction<CloseAction>("system.close", "Close app", "System", "Closes the front window, or a program by name.");
-        services.AddDeckAction<ScreenshotAction>("system.screenshot", "Screenshot", "System", "Snip an area, or capture the screen or window.");
+        services.AddDeckAction<ScreenshotAction>("system.screenshot", "Screenshot", "System", "A screenshot of an area, window or screen, or a GIF or MP4 recording. Works with Windows or ShareNot.");
         services.AddDeckAction<PasswordAction>("system.password", "Password", "System", "Types a password that Windows keeps safe.");
         services.AddDeckAction<ScriptAction>("system.script", "PowerShell script", "System", "Runs a script and shows whether it worked.");
         services.AddDeckAction<MouseAction>("mouse.event", "Mouse", "System", "Clicks, scrolls or moves the pointer.");
@@ -38,6 +39,13 @@ public static class DeckActionsRegistration
         services.AddDeckAction<NowPlayingAction>("media.nowPlaying", "Now playing", "Media", "Cover and title of the current song, the app's logo when nothing plays. Press opens the app.", ActionPlacement.Screen);
         services.AddDeckAction<VolumeKnobAction>("media.volume", "Volume", "Media", "Turn for volume, press to mute.", ActionPlacement.Knob);
         services.AddDeckAction<KnobKeysAction>("knob.keys", "Knob hotkeys", "System", "A shortcut for each direction, and one for a press.", ActionPlacement.Knob);
+
+        // ShareNot
+        services.AddSingleton<ShareNotClient>();
+        services.AddDeckAction<LatestCaptureAction>("sharenot.latest", "Latest capture", "ShareNot", "Your newest ShareNot capture. Press to edit, copy or pin it.", ActionPlacement.Screen, menu: "latestCapture");
+        services.AddDeckAction<UseCaptureAction>("sharenot.use", "Use latest capture", "ShareNot", "Edits, copies or pins the newest capture, reads its text or shows its folder.");
+        services.AddDeckAction<ReadTextAction>("sharenot.text", "Read text", "ShareNot", "Drag over anything on the screen to get its text.");
+        services.AddDeckAction<WorkflowAction>("sharenot.workflow", "ShareNot workflow", "ShareNot", "Runs a workflow you made in ShareNot.");
 
         // Deck
         services.AddDeckAction<PageAction>("deck.page", "Go to page", "Deck", "Switch page, or go back from a folder.");
@@ -68,10 +76,12 @@ public static class DeckActionsRegistration
         PopupMenuLook[] looks = [new(ChoiceMenu.List, "List"), new(ChoiceMenu.Dial, "Dial")];
         services.AddPopupMenu<OwnMenu>(DeckMenu.Own, "Your own entries", "Anything a key can do: apps, websites, scripts, hotkeys, text, pages.", looks: looks);
         services.AddPopupMenu<TogglMenu>("toggl", "Toggl projects", "Starts the project you choose.",
-            "clock", "#e57cd8", typeof(TogglProjectOptions), looks);
+            "clock", "#e57cd8", typeof(TogglProjectOptions), looks: looks);
         services.AddPopupMenu<AppListMenu>("app", "App list", "A list that a connected app serves, e.g. its projects. What you pick is sent to the app.",
-            "layers", "#38bdf8", null, looks);
+            "layers", "#38bdf8", null, looks: looks);
         services.AddPopupMenu<SongMenu>("media", "Songs", "Shows what is playing. Turn right for the next song, left for the previous one.", "music", "#4ade80");
+        services.AddPopupMenu<CaptureMenu>("capture", "Capture", "Screenshot, GIF, MP4, read text and your ShareNot workflows.", "crop", "#a3e635", keyState: typeof(RecordingKeyState), looks: looks);
+        services.AddPopupMenu<LatestCaptureMenu>("latestCapture", "Latest capture", "Edit, copy or pin your newest ShareNot capture.", "image", "#a3e635", null, looks: looks);
 
         return services;
     }

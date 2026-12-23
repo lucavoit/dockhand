@@ -26,12 +26,13 @@ public sealed class ActionCatalogView : IDisposable
     /// <summary>Live readings for previews of key groups; null if the host has none.</summary>
     public Dockhand.Core.Configuration.IGroupData? GroupData => _provider.GetService<Dockhand.Core.Configuration.IGroupData>();
 
-    public ActionCatalogView(Action<IServiceCollection>? extra = null, ISecretStore? secrets = null, string? connectDirectory = null)
+    public ActionCatalogView(Action<IServiceCollection>? extra = null, ISecretStore? secrets = null, string? connectDirectory = null, Dockhand.Core.Configuration.DeckPaths? paths = null)
     {
         var services = new ServiceCollection();
         services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
         services.AddSingleton(secrets ?? new MemorySecretStore());
+        services.AddSingleton(paths ?? new Dockhand.Core.Configuration.DeckPaths());
         services.AddBuiltInActions();
         if (connectDirectory is not null)
             services.AddSingleton<Dockhand.Core.Connect.IExternalActionSource>(new Dockhand.Core.Connect.FileExternalActions(connectDirectory));
@@ -120,6 +121,9 @@ public sealed class ActionCatalogView : IDisposable
     /// <summary>The source of a dropdown's choices, or null if the field has none.</summary>
     public ISettingOptions? Options(SettingField field) =>
         field.OptionsSource is { } source ? (ISettingOptions?)_provider.GetService(source) : null;
+
+    /// <summary>The named workflows in ShareNot's settings.</summary>
+    public IReadOnlyList<string> ShareNotWorkflows => _provider.GetService<Dockhand.Actions.ShareNot.ShareNotClient>()?.Workflows() ?? [];
 
     /// <summary>Connected apps and what they offer, from their saved files.</summary>
     public IReadOnlyList<Dockhand.Core.Connect.ConnectAppFile> ConnectedApps =>
