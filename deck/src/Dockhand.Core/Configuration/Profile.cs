@@ -52,16 +52,29 @@ public sealed class Profile
     /// <summary>Menus by name. A slot opens one with its <see cref="Slot.Menu"/>.</summary>
     public Dictionary<string, DeckMenu> Menus { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>
-    /// True once the ready-made menus were added (see <see cref="ProfileJson.Parse"/>), so that ones
-    /// deleted later don't come back.
-    /// </summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public bool MenusSeeded { get; set; }
-
     /// <summary>Upper and lower case don't matter, as for pages.</summary>
     public DeckMenu? FindMenu(string? name) =>
         name is null ? null : Menus.GetValueOrDefault(name) ?? Menus.FirstOrDefault(m => string.Equals(m.Key, name, StringComparison.OrdinalIgnoreCase)).Value;
+
+    /// <summary>The menus every profile has: kind and first name. They can be renamed, but not deleted.</summary>
+    private static readonly (string Show, string Name)[] ReadyMade = [("toggl", "Toggl"), ("media", "Songs")];
+
+    private string? FirstOfKind(string show) =>
+        Menus.FirstOrDefault(m => string.Equals(m.Value?.Show, show, StringComparison.OrdinalIgnoreCase)).Key;
+
+    /// <summary>True for the first menu of a ready-made kind; further ones of that kind are ordinary menus.</summary>
+    public bool IsReadyMade(string menu) =>
+        ReadyMade.Any(r => string.Equals(FirstOfKind(r.Show), menu, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Adds the ready-made menus that are missing.</summary>
+    internal void AddReadyMadeMenus()
+    {
+        foreach (var (show, name) in ReadyMade)
+        {
+            if (FirstOfKind(show) is null)
+                Menus[NewMenuName(name)] = new DeckMenu { Show = show };
+        }
+    }
 
     /// <summary><paramref name="stem"/>, or with a number if there is such a menu already.</summary>
     public string NewMenuName(string stem)
@@ -216,21 +229,6 @@ public static class ProfileJson
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
     };
 
-    /// <summary>The menus every profile starts with: kind and name.</summary>
-    private static readonly (string Show, string Name)[] ReadyMade = [("toggl", "Toggl"), ("media", "Songs")];
-
-    private static void SeedMenus(Profile profile)
-    {
-        if (profile.MenusSeeded)
-            return;
-        foreach (var (show, name) in ReadyMade)
-        {
-            if (!profile.Menus.Values.Any(m => string.Equals(m?.Show, show, StringComparison.OrdinalIgnoreCase)))
-                profile.Menus[profile.NewMenuName(name)] = new DeckMenu { Show = show };
-        }
-        profile.MenusSeeded = true;
-    }
-
     /// <summary>
     /// Reads a profile. Older ones are brought up to date in memory; the file changes with the
     /// editor's next save.
@@ -251,7 +249,7 @@ public static class ProfileJson
                 slot.Popup = null;
             }
         }
-        SeedMenus(profile);
+        profile.AddReadyMadeMenus();
         return profile;
     }
 }

@@ -319,12 +319,16 @@ public sealed class MenuTests : IDisposable
         Assert.Equal(["Songs=media", "Work=toggl"], Seen(ProfileJson.Parse("""{ "menus": { "Work": { "show": "toggl" } } }""")));
         Assert.Equal(["Songs=media", "Toggl 2=toggl", "toggl=own"], Seen(ProfileJson.Parse("""{ "menus": { "toggl": {} } }""")));
 
-        // A deleted one stays away.
+        // They can be renamed, but not deleted; a second one of the kind can.
         File.WriteAllText(path, """{ "pages": { "main": {} } }""");
         var document = new ProfileDocument(path);
-        document.DeleteMenu("Songs");
+        document.RenameMenu("Songs", "Music");
+        document.SetMenu("Work", new DeckMenu { Show = "toggl" });
+        Assert.Throws<InvalidOperationException>(() => document.DeleteMenu("music"));
+        Assert.Throws<InvalidOperationException>(() => document.DeleteMenu("Toggl"));
+        document.DeleteMenu("Work");
         document.Save();
-        Assert.Equal(["Toggl=toggl"], Seen(new ProfileDocument(path).Profile));
+        Assert.Equal(["Music=media", "Toggl=toggl"], Seen(new ProfileDocument(path).Profile));
 
         static IEnumerable<string> Seen(Profile profile) => profile.Menus.Select(m => $"{m.Key}={m.Value.Show}").Order(StringComparer.OrdinalIgnoreCase);
     }
@@ -918,6 +922,8 @@ public sealed class MenuTests : IDisposable
             session.EditMenu("Toggl");
             await settle();
             Assert.False(session.Document.Dirty);
+            Assert.False(Find<Button>(window, "DeleteMenu").IsVisible, "ready-made menus stay");
+            Assert.DoesNotContain(window.GetLogicalDescendants().OfType<ComboBox>(), c => c.Name == "MenuShow");
             Assert.DoesNotContain((IEnumerable<SettingOption>)Find<ComboBox>(window, "MenuPickAdd").ItemsSource!, o => o.Name == "Infrastructure");
             await Add("Web Shop");
             await Add("Meetings");

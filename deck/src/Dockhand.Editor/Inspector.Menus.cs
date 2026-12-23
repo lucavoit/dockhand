@@ -37,6 +37,8 @@ internal sealed partial class Inspector
         delete.Foreground = Ui.Error;
         delete.HorizontalAlignment = HorizontalAlignment.Right;
         delete.Name = "DeleteMenu";
+        var readyMade = _session.Document.Profile.IsReadyMade(name);
+        delete.IsVisible = !readyMade;
         var armed = false;
         delete.Click += (_, _) =>
         {
@@ -89,11 +91,14 @@ internal sealed partial class Inspector
             Section("Show only", "In this order. Leave it empty to show all, the ones used today first.").Children.Add(
                 Picks(source, () => _session.MenuOf(name)?.Items ?? [], items => _session.ChangeMenu(name, m => m with { Items = items.Count == 0 ? null : items })));
 
-        card = Section("Kind and look");
-        card.Children.Add(Dropdown("Shows", "MenuShow", kinds.Select(k => (k.Id, k.Name)), menu.Show,
+        var looks = kind?.Looks.Count > 1;
+        if (!readyMade || looks)
+            card = Section(readyMade ? "Look" : "Kind and look");
+        if (!readyMade) // another kind would be as good as deleting it
+            card.Children.Add(Dropdown("Shows", "MenuShow", kinds.Select(k => (k.Id, k.Name)), menu.Show,
             id => _session.ChangeMenu(name, m => m with { Show = id, Look = null }), kind?.Description));
-        if (kind?.Looks.Count > 1)
-            card.Children.Add(Dropdown("Look", "MenuLook", kind.Looks.Select(l => (l.Id, l.Name)), menu.Look ?? kind.Looks[0].Id,
+        if (looks)
+            card.Children.Add(Dropdown("Look", "MenuLook", kind!.Looks.Select(l => (l.Id, l.Name)), menu.Look ?? kind.Looks[0].Id,
                 id => _session.ChangeMenu(name, m => m with { Look = id })));
 
         var turning = Section("Turning and choosing");

@@ -268,6 +268,8 @@ public sealed class ProfileDocument
     /// <summary>Deletes a menu. Controls that opened it get their own press back, or become empty.</summary>
     public void DeleteMenu(string name)
     {
+        if (Profile.IsReadyMade(name))
+            throw new InvalidOperationException($"The menu '{name}' is always there.");
         var openers = OpenersOf(name);
         Profile.Menus = Profile.Menus.Where(m => !string.Equals(m.Key, name, StringComparison.OrdinalIgnoreCase)).ToDictionary(StringComparer.OrdinalIgnoreCase);
         foreach (var (page, control) in openers)
