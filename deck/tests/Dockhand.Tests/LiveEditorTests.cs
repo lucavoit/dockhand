@@ -146,6 +146,7 @@ public sealed class LiveEditorTests : IAsyncDisposable
         session.Changed += () => changes++;
         var poll = session.PollAsync();
         session.Dispose();
+        changes = 0; // a quick answer may have come before the editor closed; only what follows counts
         await poll;
         Assert.Equal(0, changes);
     }

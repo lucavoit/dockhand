@@ -59,7 +59,9 @@ public sealed class VisualsEditorTests : EditorWindowTests
             session.Select(Control.Key(0));
             await d.Settle();
             await d.Click("Fold_live");
-            d.Find<Button>("Fold_live").BringIntoView();
+            var fold = d.Find<Button>("Fold_live");
+            var scroll = Avalonia.VisualTree.VisualExtensions.FindAncestorOfType<ScrollViewer>(fold)!;
+            scroll.Offset = new Avalonia.Vector(0, scroll.Offset.Y + Avalonia.VisualExtensions.TranslatePoint(fold, default, scroll)!.Value.Y - 20);
             await d.Settle();
             d.Shot("visuals-live.png");
 

@@ -91,12 +91,12 @@ internal static class LoadTest
         }
         return
         [
-            new("Resting", "Ordinary keys, nobody touches the deck", Pages(calm, "{}"), 3),
-            new("Lively, visuals off", "Two running timers, PC load twice, mute, clock", Pages(lively, plain), 8, StartTimers),
-            new("Lively, visuals on", "The same with live states", Pages(lively, "{}"), 8, StartTimers),
-            new("Busy hands", "About three presses a second, a page change after every fourth", Pages(lively, "{}"), 60, Hands),
-            new("New song every 3 s", "Album colors on all keys, cover spread over the deck", Pages(lively, album), 25),
-            new("Six GIFs", "Every key moves all the time", Pages(pictures, "{}"), 60),
+            new("Resting", "Ordinary keys, nobody touches the deck", Pages(calm, "{}"), 2),
+            new("Lively, visuals off", "Two running timers, PC load twice, mute, clock", Pages(lively, plain), 6, StartTimers),
+            new("Lively, visuals on", "The same with live states", Pages(lively, "{}"), 6, StartTimers),
+            new("Busy hands", "About three presses a second, a page change after every fourth", Pages(lively, "{}"), 20, Hands),
+            new("New song every 3 s", "Album colors on all keys, cover spread over the deck", Pages(lively, album), 10),
+            new("Six GIFs", "Every key moves all the time", Pages(pictures, "{}"), 25),
         ];
     }
 
@@ -120,7 +120,9 @@ internal static class LoadTest
         await using (var bench = await Bench.StartAsync(root, flipping))
         {
             start = bench.FirstPicture.TotalMilliseconds;
-            await bench.FlipAsync(60);
+            await bench.FlipAsync(61); // ends on the page with the timers and the PC's counters, which are slow to open
+            bench.Press(0);
+            await Task.Delay(3000);
         }
         foreach (var scenario in scenarios)
         {

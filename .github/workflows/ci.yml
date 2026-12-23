@@ -66,6 +66,14 @@ jobs:
           $run = Start-Process load/Dockhand.exe -ArgumentList 'loadtest', 'load-test.md' -PassThru -Wait
           if (Test-Path load-test.md) { Get-Content load-test.md; Get-Content load-test.md >> $env:GITHUB_STEP_SUMMARY }
           exit $run.ExitCode
+      - name: Compare (temporary)
+        if: always()
+        run: |
+          dotnet publish src/Dockhand.Host -c Release -r win-x64 -o load2 -p:EnableCompressionInSingleFile=true
+          Start-Process load2/Dockhand.exe -ArgumentList 'loadtest', 'compressed.md' -Wait
+          Get-Content compressed.md
+          (Get-Item load/Dockhand.exe).Length / 1MB
+          (Get-Item load2/Dockhand.exe).Length / 1MB
       - uses: actions/upload-artifact@v7
         if: always()
         with:
