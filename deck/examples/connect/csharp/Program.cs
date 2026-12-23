@@ -4,8 +4,10 @@
 //
 // The first time, Dockhand asks you to allow "C# sample". Then open the Dockhand editor and look for the
 // group "C# sample" in the action list: "Timer" (a countdown with a progress ring) and "Counter"
-// (counts presses and shows them with a badge). The editor also offers a menu kind "App list" that shows
-// this app's "scenes"; whatever you pick on the deck is printed here.
+// (counts presses and shows them with a badge). "Ping" shows how press and picture are separate things: it
+// comes with the picture of "Uptime" (a live clock), and in the editor you can change either on its own.
+// The editor also offers a menu kind "App list" that shows this app's "scenes"; whatever you pick on the deck
+// is printed here.
 using DockhandConnectSample;
 
 var tokenFile = Path.Combine(AppContext.BaseDirectory, "dockhand-token.txt");
@@ -37,6 +39,17 @@ await dock.DeclareActionsAsync(
         Icon = "plus", Live = true,
         Options = [OptionDef.Text("label", "Key text", "Presses"), OptionDef.Integer("step", "Add per press", 1, 100, 1)],
     },
+    // A press action and a picture that belong together by default. Each can be replaced separately.
+    new ActionDef("ping", "Ping") with
+    {
+        Description = "Prints a line here; shows the uptime picture unless you choose another",
+        Icon = "radio", Display = "uptime",
+    },
+    new ActionDef("uptime", "Uptime") with
+    {
+        Description = "A picture only: how long this app has been running",
+        Placement = "screen", Icon = "clock", Live = true,
+    },
 ], stop.Token);
 
 // A list for the "App list" menu on the deck (Menus > Shows: App list > List).
@@ -50,6 +63,18 @@ await dock.SetListAsync("scenes",
 Console.WriteLine("Connected. Put 'Timer' or 'Counter' on a key in the Dockhand editor. Ctrl+C quits.");
 
 var counts = new Dictionary<string, int>();
+var started = DateTime.UtcNow;
+var faces = new HashSet<string>(); // keys that show the uptime picture
+_ = Task.Run(async () =>
+{
+    while (!stop.IsCancellationRequested)
+    {
+        var up = DateTime.UtcNow - started;
+        foreach (var key in faces.ToArray())
+            await dock.PushStateAsync(key, new KeyState { Title = "Uptime", Value = $"{(int)up.TotalMinutes}:{up.Seconds:00}" }, stop.Token);
+        await Task.Delay(1000, stop.Token);
+    }
+});
 await foreach (var e in dock.EventsAsync(stop.Token))
 {
     Console.WriteLine($"{e.Kind} {e.Action} {e.Instance} {e.Label}");
@@ -65,6 +90,15 @@ await foreach (var e in dock.EventsAsync(stop.Token))
         case ("appear", "counter") when e.Instance is { } key:
             // Dockhand keeps no state for us across restarts: show what we know.
             await dock.PushStateAsync(key, new KeyState { Title = e.Option("label"), Value = counts.GetValueOrDefault(key).ToString() }, stop.Token);
+            break;
+        case ("appear", "uptime") when e.Instance is { } key:
+            faces.Add(key); // the picture is on a key now; keep it updated while it is
+            break;
+        case ("disappear", "uptime") when e.Instance is { } key:
+            faces.Remove(key);
+            break;
+        case ("press", "ping"):
+            Console.WriteLine("Ping!");
             break;
         case ("pick", _):
             Console.WriteLine($"Scene picked on the deck: {e.Label} ({e.Value})");

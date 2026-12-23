@@ -96,10 +96,12 @@ public sealed class EditorSession : IDisposable
     {
         var current = SlotOf(control);
         // The menu a press opens doesn't belong to the action, so it survives a new one.
+        // The picture the key shows is its own choice too, so it survives a new action.
         if (actionId is null)
-            Document.Set(Page, control, current?.Menu is { } menu ? new Slot { Menu = menu, Title = current.Title, Style = current.Style } : null);
+            Document.Set(Page, control, current is { Menu: not null } or { Display: not null }
+                ? new Slot { Menu = current.Menu, Title = current.Title, Style = current.Style, Display = current.Display } : null);
         else if (current?.Action != actionId)
-            Document.Set(Page, control, new Slot { Action = actionId, Title = current?.Title, Menu = current?.Menu });
+            Document.Set(Page, control, new Slot { Action = actionId, Title = current?.Title, Menu = current?.Menu, Display = current?.Display });
         Changed?.Invoke();
     }
 
@@ -231,6 +233,33 @@ public sealed class EditorSession : IDisposable
     }
 
     /// <summary>Sets the menu a control's press opens; null = the action's own press.</summary>
+    /// <summary>
+    /// What the key shows: null = the default (the picture its action's app gave it, else the action
+    /// itself), "" = the action itself even if it has a default, or another action's picture.
+    /// </summary>
+    public void SetDisplay(Control control, string? actionId)
+    {
+        var slot = SlotOf(control);
+        if (slot is null && actionId is null)
+            return;
+        if (slot?.Display?.Action == actionId || (slot?.Display is null && actionId is null))
+            return;
+        slot = slot is null ? new Slot() : Clone(slot);
+        slot.Display = actionId is null ? null : new SlotDisplay { Action = actionId };
+        Document.Set(Page, control, slot.Action.Length == 0 && slot.Menu is null && slot.Display is null ? null : slot);
+        Changed?.Invoke();
+    }
+
+    /// <summary>The settings of the picture's action (when it is the key's own choice).</summary>
+    public void SetDisplaySettings(Control control, JsonElement? settings)
+    {
+        if (SlotOf(control) is not { Display: { } display } slot || Same(display.Settings, settings))
+            return;
+        display.Settings = settings;
+        Document.Set(Page, control, slot, $"display settings {Page} {control}");
+        Changed?.Invoke();
+    }
+
     public void SetMenu(Control control, string? menu)
     {
         var slot = SlotOf(control);
@@ -238,7 +267,7 @@ public sealed class EditorSession : IDisposable
             return;
         slot = slot is null ? new Slot() : Clone(slot);
         slot.Menu = menu;
-        Document.Set(Page, control, slot.Action.Length == 0 && menu is null ? null : slot);
+        Document.Set(Page, control, slot.Action.Length == 0 && menu is null && slot.Display is null ? null : slot);
         Changed?.Invoke();
     }
 

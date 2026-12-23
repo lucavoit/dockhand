@@ -21,6 +21,13 @@ public sealed class ConnectActionDef
     public bool Live { get; set; }
 
     public string? Icon { get; set; }
+
+    /// <summary>
+    /// Id of another action of the same app that is the default picture for keys with this action
+    /// (usually a <c>screen</c> action). The person can change the action and the picture separately.
+    /// </summary>
+    public string? Display { get; set; }
+
     public List<ConnectOption> Options { get; set; } = [];
 }
 

@@ -124,6 +124,7 @@ Replaces the whole list; call it whenever the list changes (also while running).
 | `description`, `group` | Help text; the group in the list (default: the app's name). |
 | `placement` | `press` (any control, default), `knob` (knobs only; you also get `turn` events), `screen` (keys with a screen only, nothing to press). |
 | `live` | `true` if you push this key's content with `state`. Informative; pushing always works. |
+| `display` | Id of another action of yours whose picture keys with this action show by default, see [Picture and press are separate](#picture-and-press-are-separate). |
 | `icon` | Default icon: a Lucide name (`play`), `brand:slug` (Simple Icons) or nothing. The user can change it with an option of type `icon`. |
 | `options` | The key's settings, see [Option types](#option-types). |
 
@@ -150,6 +151,29 @@ Server-sent events; see [Events](#events).
 ### `DELETE /v1/apps/{app}`
 
 Forgets the app: its token stops working and its actions leave the editor. Keys already in a profile stay and show as unknown until the app is allowed again. The person can do the same with `Dockhand ctl connect revoke <app>`.
+
+## Picture and press are separate
+
+On the deck, what a key **shows** and what it **does** are two settings. By default a key shows its action's own picture, but in the editor (*What the key shows*) any action's picture can be put on any key, e.g. a connected app's live value on a key that starts something else. The picture and the press can be changed independently at any time.
+
+An app can ship the two **preconfigured together**: give an action a `display` pointing at another of its actions, usually one with `"placement": "screen"` (a picture only, nothing to press):
+
+```json
+{ "actions": [
+  { "id": "start-build", "name": "Start build", "display": "build-status",
+    "options": [ { "key": "project", "label": "Project", "type": "choice", "choices": [{ "value": "web" }, { "value": "api" }] } ] },
+  { "id": "build-status", "name": "Build status", "placement": "screen", "live": true,
+    "options": [ { "key": "project", "label": "Project", "type": "choice", "choices": [{ "value": "web" }, { "value": "api" }] } ] } ] }
+```
+
+Putting *Start build* on a key now shows the *Build status* picture, and pressing it starts the build. What the person can still do on their own:
+
+- change the **action** (the press) and keep the picture, or
+- change the **picture** and keep the action: *What the key shows* offers every action, "Same as the action" (ignore your default) and "Default" (your preset again).
+
+The picture's options that have the **same name** as the key's own options get the key's values, so one *Project* choice drives both. A picture picked by hand can have its own options too.
+
+In `profile.json` this is the key's `display`: `{ "action": "app.mytool.build-status", "settings": { … } }`; `{ "action": "" }` means "the action itself"; no `display` means the default. For your app the key's two actions are simply two actions on one key: both get `appear` and `disappear` events with the **same `instance`**, so push state for that instance and the picture updates, while presses (`press`) arrive for the action.
 
 ## Option types
 

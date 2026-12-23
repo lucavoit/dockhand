@@ -138,18 +138,20 @@ public sealed class ActionCatalogView : IDisposable
             return KeyRenderer.RenderPreviewPng(c => c.Clear(SkiaSharp.SKColors.Black));
         try
         {
-            if (slot is { Action.Length: 0, Menu: { } name })
+            var shown = Registry.DisplayOf(slot); // a picture of its own: the preset of the action or the key's choice
+            if (slot is { Action.Length: 0, Menu: { } name } && shown is null)
             {
                 var menu = profile?.FindMenu(name);
                 var key = new MenuKeyAction(name, menu, MenuKinds.FirstOrDefault(k => k.Id == menu?.Show)) { Title = slot.Title };
                 return KeyRenderer.RenderPreviewPng(c => { key.Render(c); MenuKeyAction.DrawSign(c); }, style: style);
             }
-            var type = Registry.Find(slot.Action) ?? throw new InvalidOperationException($"Unknown action '{slot.Action}'");
+            var (shownId, shownSettings) = shown is null ? (slot.Action, slot.Settings) : (shown.Action, shown.Settings);
+            var type = Registry.Find(shownId) ?? throw new InvalidOperationException($"Unknown action '{shownId}'");
             var action = (DeckAction)ActivatorUtilities.CreateInstance(_provider, type);
             action.Title = slot.Title;
-            action.BindSettings(slot.Settings);
+            action.BindSettings(shownSettings);
             if (action is Dockhand.Core.Connect.ExternalAction external)
-                external.Bind(slot.Action, Registry.Get(slot.Action));
+                external.Bind(shownId, Registry.Get(shownId));
             var needsServices = Dependencies.ServiceTypes(type).Count > 0;
             return KeyRenderer.RenderPreviewPng(c =>
             {
