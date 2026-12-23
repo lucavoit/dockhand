@@ -17,7 +17,7 @@ using Dockhand.Core.Runtime;
 namespace Dockhand.Editor;
 
 /// <summary>Right-hand panel: the selected control's action, title and settings form.</summary>
-internal sealed class Inspector : FormPanel
+internal sealed partial class Inspector : FormPanel
 {
     private string? _shownFor;
 
@@ -25,7 +25,7 @@ internal sealed class Inspector : FormPanel
     {
     }
 
-    private string SelectionKey => $"{_session.EditingDeckStyle}|{_session.Page}|{_session.Selected}|{_session.SelectedSlot?.Action}|{_session.Document.Pages.Count}|{_session.Live}|{_session.Revision}";
+    private string SelectionKey => $"{_session.EditingDeckStyle}|{_session.Page}|{_session.Selected}|{_session.SelectedSlot?.Action}|{_session.SelectedSlot?.Menu}|{MenuKey}|{_session.Document.Pages.Count}|{_session.Live}|{_session.Revision}";
 
     public void RebuildIfSelectionChanged()
     {
@@ -47,8 +47,14 @@ internal sealed class Inspector : FormPanel
                 BuildDeckStyle();
                 return;
             }
+            if (_session.EditingMenu is { } editing && _session.MenuOf(editing) is { } edited)
+            {
+                BuildMenu(editing, edited);
+                return;
+            }
             var control = _session.Selected;
-            var slot = _session.SelectedSlot;
+            var whole = _session.SelectedSlot;
+            var slot = whole is { Action.Length: 0 } ? null : whole; // it may have only a menu
             var reg = slot is null ? null : _session.Catalog.Registry.Get(slot.Action);
 
             AddHeading(Heading(control), $"{Kind(control)} \u00B7 {_session.Page}");
@@ -89,7 +95,7 @@ internal sealed class Inspector : FormPanel
                 });
             }
 
-            if (slot is null)
+            if (slot is null && whole is null)
             {
                 actionCard.Children.Add(new TextBlock
                 {
@@ -98,21 +104,22 @@ internal sealed class Inspector : FormPanel
                         : "Pick an action to put on this control.",
                     Foreground = MainWindow.Faint, TextWrapping = TextWrapping.Wrap,
                 });
+                BuildPress(control, null, null);
                 return;
             }
 
             // Title: actions with their own "label" setting use that instead, unless the profile already has a title.
-            var fields = _session.Catalog.Fields(slot.Action);
+            var fields = slot is null ? [] : _session.Catalog.Fields(slot.Action);
             var hasLabel = fields.Any(f => f.Key == "label");
-            if (!hasLabel || slot.Title is not null)
+            if (!hasLabel || whole!.Title is not null)
             {
-                var title = new TextBox { Text = slot.Title ?? "", PlaceholderText = "Optional" };
+                var title = new TextBox { Text = whole!.Title ?? "", PlaceholderText = slot is null ? whole.Menu : "Optional" };
                 title.TextChanged += (_, _) => { if (!_building) _session.SetTitle(control, title.Text); };
-                actionCard.Children.Add(Field("Title", title, hasLabel ? "Used when Label below is empty." : "Shown while the action is loading."));
+                actionCard.Children.Add(Field("Title", title, slot is null ? "Empty: the menu's name." : hasLabel ? "Used when Label below is empty." : "Shown while the action is loading."));
             }
 
             // Settings
-            if (fields.Count > 0)
+            if (slot is not null && fields.Count > 0)
             {
                 var settingsCard = Section("Settings");
                 var editor = new SettingsEditor(fields, slot.Settings);
@@ -120,11 +127,13 @@ internal sealed class Inspector : FormPanel
                     settingsCard.Children.Add(FieldEditor(editor, field, v => _session.SetSettings(control, v)));
             }
 
+            BuildPress(control, whole, reg);
+
             // Appearance: only keys have a screen.
             if (control.Type == ControlType.Key)
             {
                 var appearance = Section("Appearance", "Overrides the deck style for this key. Leave empty to use the deck style.");
-                var style = new SettingsEditor(_session.Catalog.StyleFields, EditorSession.StyleValues(slot.Style));
+                var style = new SettingsEditor(_session.Catalog.StyleFields, EditorSession.StyleValues(whole!.Style));
                 foreach (var field in _session.Catalog.StyleFields)
                     appearance.Children.Add(FieldEditor(style, field, v => _session.SetStyle(control, v)));
             }
@@ -135,7 +144,7 @@ internal sealed class Inspector : FormPanel
             press.IsEnabled = _session.Live;
             press.Click += async (_, _) => await _session.PressAsync(control);
             var clear = Ui.Button("Clear", "ghost", "Remove the action from this control");
-            clear.Click += (_, _) => _session.SetAction(control, null);
+            clear.Click += (_, _) => _session.Clear(control);
             buttons.Children.Add(press);
             buttons.Children.Add(clear);
             _panel.Children.Add(buttons);

@@ -199,15 +199,7 @@ internal abstract class FormPanel : UserControl
             HorizontalAlignment = HorizontalAlignment.Stretch,
             ItemTemplate = new FuncDataTemplate<SettingOption>((option, _) => OptionView(option)),
         };
-        var status = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, IsVisible = false };
         var filling = false;
-
-        void Say(string? text, bool problem = false)
-        {
-            status.Text = text;
-            status.IsVisible = text is not null;
-            status.Foreground = problem ? MainWindow.Warn : MainWindow.Faint;
-        }
         void Fill(IReadOnlyList<SettingOption> options)
         {
             var match = options.FirstOrDefault(o => id is not null && o.Values.GetValueOrDefault(field.Key)?.ToJsonString() == id);
@@ -217,6 +209,33 @@ internal abstract class FormPanel : UserControl
             combo.ItemsSource = items;
             combo.SelectedItem = match ?? saved;
             filling = false;
+        }
+
+        combo.SelectionChanged += (_, _) =>
+        {
+            if (_building || filling || combo.SelectedItem is not SettingOption option || ReferenceEquals(option, saved))
+                return;
+            editor.SetOption(source, option == none ? null : option);
+            commit(editor.ToElement());
+            // The colour field shows the new project's colour; not from inside the selection event.
+            Avalonia.Threading.Dispatcher.UIThread.Post(Reload);
+        };
+        Fill([]);
+        return AccountChoices(source, combo, Fill);
+    }
+
+    /// <summary>
+    /// Puts what an account needs around a control with its choices: loading, problems, the token
+    /// and a reload. <paramref name="fill"/> gets the choices each time they were loaded.
+    /// </summary>
+    protected static StackPanel AccountChoices(ISettingOptions source, Avalonia.Controls.Control choices, Action<IReadOnlyList<SettingOption>> fill)
+    {
+        var status = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, IsVisible = false };
+        void Say(string? text, bool problem = false)
+        {
+            status.Text = text;
+            status.IsVisible = text is not null;
+            status.Foreground = problem ? MainWindow.Warn : MainWindow.Faint;
         }
 
         var token = new TextBox { PasswordChar = '\u2022', PlaceholderText = source.TokenLabel, HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -246,7 +265,7 @@ internal abstract class FormPanel : UserControl
             try
             {
                 var options = await source.LoadAsync(refresh);
-                Fill(options);
+                fill(options);
                 Say(options.Count == 0 ? "Nothing to choose from in this account." : null);
             }
             catch (Exception ex)
@@ -280,15 +299,6 @@ internal abstract class FormPanel : UserControl
             }
         }
 
-        combo.SelectionChanged += (_, _) =>
-        {
-            if (_building || filling || combo.SelectedItem is not SettingOption option || ReferenceEquals(option, saved))
-                return;
-            editor.SetOption(source, option == none ? null : option);
-            commit(editor.ToElement());
-            // The colour field shows the new project's colour; not from inside the selection event.
-            Avalonia.Threading.Dispatcher.UIThread.Post(Reload);
-        };
         connect.Click += async (_, _) => await Connect();
         token.KeyDown += async (_, e) =>
         {
@@ -298,18 +308,17 @@ internal abstract class FormPanel : UserControl
         reload.Click += async (_, _) => await Load(refresh: true);
         change.Click += (_, _) => tokenForm.IsVisible = !tokenForm.IsVisible;
 
-        Fill([]);
         _ = Load(refresh: false);
 
         var stack = new StackPanel { Spacing = 8 };
-        stack.Children.Add(combo);
+        stack.Children.Add(choices);
         stack.Children.Add(status);
         stack.Children.Add(tokenForm);
         stack.Children.Add(links);
         return stack;
     }
 
-    private static Avalonia.Controls.Control OptionView(SettingOption? option)
+    protected static Avalonia.Controls.Control OptionView(SettingOption? option)
     {
         if (option is null)
             return new TextBlock();

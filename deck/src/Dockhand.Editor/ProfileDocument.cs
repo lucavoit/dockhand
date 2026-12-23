@@ -50,6 +50,7 @@ public sealed class ProfileDocument
     {
         var profile = ProfileJson.Parse(json);
         profile.Pages = new Dictionary<string, Page>(profile.Pages, StringComparer.OrdinalIgnoreCase);
+        profile.Menus = new Dictionary<string, DeckMenu>(profile.Menus, StringComparer.OrdinalIgnoreCase);
         if (profile.Pages.Count == 0)
             profile.Pages["main"] = new Page();
         return profile;
@@ -139,6 +140,12 @@ public sealed class ProfileDocument
     /// <summary>Puts a slot on a control. See <see cref="Changed"/> for <paramref name="mergeKey"/>.</summary>
     public void Set(string page, Control control, Slot? slot, string? mergeKey = null)
     {
+        Place(page, control, slot);
+        Changed(mergeKey, page);
+    }
+
+    private void Place(string page, Control control, Slot? slot)
+    {
         var p = Profile.Pages.GetValueOrDefault(page) ?? throw new KeyNotFoundException($"No page '{page}'");
         var list = control.Type switch
         {
@@ -151,7 +158,6 @@ public sealed class ProfileDocument
         list[control.Index] = slot;
         while (list.Count > 0 && list[^1] is null)
             list.RemoveAt(list.Count - 1);
-        Changed(mergeKey, page);
     }
 
     public void SetDeckStyle(Dockhand.Core.Rendering.KeyStyle? style)
@@ -198,7 +204,7 @@ public sealed class ProfileDocument
         Profile.Pages = pages;
         if (string.Equals(Profile.StartPage, from, StringComparison.OrdinalIgnoreCase))
             Profile.StartPage = to;
-        foreach (var slot in pages.Values.SelectMany(p => p.Keys.Concat(p.Buttons).Concat(p.Knobs)).OfType<Slot>())
+        foreach (var slot in Slots().Select(s => s.Slot).Concat(Profile.Menus.Values.SelectMany(m => m.Entries ?? [])))
         {
             if (slot.Action == "deck.page" && slot.Settings is { ValueKind: JsonValueKind.Object } s
                 && s.TryGetProperty("page", out var target) && string.Equals(target.GetString(), from, StringComparison.OrdinalIgnoreCase))
@@ -218,6 +224,59 @@ public sealed class ProfileDocument
         Profile.Pages.Remove(name);
         if (string.Equals(Profile.StartPage, name, StringComparison.OrdinalIgnoreCase))
             Profile.StartPage = null;
+        Changed();
+    }
+
+    // ---- menus ----
+
+    /// <summary>Every control with something on it, on all pages.</summary>
+    private IEnumerable<(string Page, Control Control, Slot Slot)> Slots() =>
+        from page in Profile.Pages
+        from list in new[] { (ControlType.Key, page.Value.Keys), (ControlType.Button, page.Value.Buttons), (ControlType.Knob, page.Value.Knobs) }
+        from item in list.Item2.Select((slot, index) => (slot, index))
+        where item.slot is not null
+        select (page.Key, new Control(list.Item1, item.index), item.slot);
+
+    /// <summary>The controls that open a menu.</summary>
+    public IReadOnlyList<(string Page, Control Control)> OpenersOf(string menu) =>
+        [.. Slots().Where(s => string.Equals(s.Slot.Menu, menu, StringComparison.OrdinalIgnoreCase)).Select(s => (s.Page, s.Control))];
+
+    /// <summary>Adds a menu, or replaces the one with that name.</summary>
+    public void SetMenu(string name, DeckMenu menu, string? mergeKey = null)
+    {
+        Profile.Menus[name] = menu;
+        Changed(mergeKey);
+    }
+
+    /// <summary>Renames a menu, also on every control that opens it.</summary>
+    public void RenameMenu(string from, string to)
+    {
+        to = to.Trim();
+        if (string.Equals(from, to, StringComparison.Ordinal))
+            return;
+        if (to.Length == 0)
+            throw new InvalidOperationException("A menu needs a name.");
+        if (Profile.Menus.ContainsKey(to) && !string.Equals(from, to, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"There is a menu named '{to}' already.");
+        // Keep the order: rebuild the dictionary.
+        Profile.Menus = Profile.Menus.ToDictionary(m => string.Equals(m.Key, from, StringComparison.OrdinalIgnoreCase) ? to : m.Key, m => m.Value, StringComparer.OrdinalIgnoreCase);
+        foreach (var (page, control) in OpenersOf(from))
+            Get(page, control)!.Menu = to;
+        Changed();
+    }
+
+    /// <summary>Deletes a menu. Controls that opened it get their own press back, or become empty.</summary>
+    public void DeleteMenu(string name)
+    {
+        var openers = OpenersOf(name);
+        Profile.Menus = Profile.Menus.Where(m => !string.Equals(m.Key, name, StringComparison.OrdinalIgnoreCase)).ToDictionary(StringComparer.OrdinalIgnoreCase);
+        foreach (var (page, control) in openers)
+        {
+            var slot = Get(page, control)!;
+            slot.Menu = null;
+            if (slot.Action.Length == 0)
+                Place(page, control, null);
+        }
         Changed();
     }
 

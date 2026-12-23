@@ -23,6 +23,7 @@ public sealed class TogglService(TogglApi api) : DeckService
     private long? _workspaceId;
     private TimeSpan _todayDone;
     private Dictionary<long, TogglProject> _projects = [];
+    private Dictionary<long, TimeSpan> _todayByProject = [];
 
     public TogglEntry? Running { get; private set; }
 
@@ -38,6 +39,10 @@ public sealed class TogglService(TogglApi api) : DeckService
 
     /// <summary>Time tracked today, the running entry included.</summary>
     public TimeSpan Today(DateTimeOffset now) => _todayDone + (Running?.Elapsed(now) ?? TimeSpan.Zero);
+
+    /// <summary>Time tracked today on one project, the running entry included.</summary>
+    public TimeSpan Today(long projectId, DateTimeOffset now) =>
+        _todayByProject.GetValueOrDefault(projectId) + (Running is { } r && r.ProjectId == projectId ? r.Elapsed(now) : TimeSpan.Zero);
 
     protected override async Task StartAsync(CancellationToken cancellationToken)
     {
@@ -110,6 +115,8 @@ public sealed class TogglService(TogglApi api) : DeckService
         Running = today.FirstOrDefault(e => e.IsRunning);
         Last = today.Where(e => !e.IsRunning).MaxBy(e => e.Start ?? DateTimeOffset.MinValue);
         _todayDone = TimeSpan.FromSeconds(today.Where(e => !e.IsRunning).Sum(e => Math.Max(0, e.Duration)));
+        _todayByProject = today.Where(e => !e.IsRunning && e.ProjectId is not null).GroupBy(e => e.ProjectId!.Value)
+            .ToDictionary(g => g.Key, g => TimeSpan.FromSeconds(g.Sum(e => Math.Max(0, e.Duration))));
         if (Running is not null)
             _workspaceId ??= Running.WorkspaceId;
         var usedToday = today.Where(e => e.ProjectId is not null).Select(e => e.ProjectId!.Value).Distinct().ToList();
@@ -155,6 +162,8 @@ public sealed class TogglService(TogglApi api) : DeckService
                 await api.StopAsync(running, ct);
                 var stopped = running with { Duration = (long)running.Elapsed(DateTimeOffset.UtcNow).TotalSeconds };
                 _todayDone += stopped.Elapsed(DateTimeOffset.UtcNow);
+                if (stopped.ProjectId is { } project)
+                    _todayByProject = new(_todayByProject) { [project] = _todayByProject.GetValueOrDefault(project) + stopped.Elapsed(DateTimeOffset.UtcNow) };
                 Last = stopped;
             }
             Running = null;

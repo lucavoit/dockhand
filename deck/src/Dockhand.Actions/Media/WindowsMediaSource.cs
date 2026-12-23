@@ -44,6 +44,13 @@ internal sealed class WindowsMediaSource : IMediaSource
         return [.. tracks.OrderByDescending(t => t.App == current)];
     }
 
+    public async Task<bool> SkipAsync(string app, bool next)
+    {
+        if (_manager?.GetSessions().FirstOrDefault(s => s.SourceAppUserModelId == app) is not { } session)
+            return false;
+        return next ? await session.TrySkipNextAsync() : await session.TrySkipPreviousAsync();
+    }
+
     private async Task<MediaTrack?> ReadAsync(Session session, CancellationToken ct)
     {
         var status = session.GetPlaybackInfo().PlaybackStatus;

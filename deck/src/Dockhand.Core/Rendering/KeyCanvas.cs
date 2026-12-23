@@ -171,6 +171,14 @@ public sealed class KeyCanvas
         _ => accent,
     };
 
+    /// <summary>Fill for a raised area on a menu, such as a circle behind an icon.</summary>
+    public SKColor Raised => Preset switch
+    {
+        KeyStyle.Glass => SKColors.White.WithAlpha(34),
+        KeyStyle.Cartoon => SKColors.White,
+        _ => new SKColor(0x1B, 0x21, 0x30),
+    };
+
     private static SKColor Hue(SKColor c, float shift)
     {
         c.ToHsl(out var h, out var sat, out var l);

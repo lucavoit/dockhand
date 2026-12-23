@@ -1,5 +1,7 @@
+using System.ComponentModel;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Dockhand.Core.Actions;
 using Dockhand.Core.Rendering;
 using Dockhand.Device;
 
@@ -43,6 +45,22 @@ public sealed class Profile
     public KeyStyle? Style { get; set; }
 
     public Dictionary<string, Page> Pages { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Menus by name. A slot opens one with its <see cref="Slot.Menu"/>.</summary>
+    public Dictionary<string, DeckMenu> Menus { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Upper and lower case don't matter, as for pages.</summary>
+    public DeckMenu? FindMenu(string? name) =>
+        name is null ? null : Menus.GetValueOrDefault(name) ?? Menus.FirstOrDefault(m => string.Equals(m.Key, name, StringComparison.OrdinalIgnoreCase)).Value;
+
+    /// <summary><paramref name="stem"/>, or with a number if there is such a menu already.</summary>
+    public string NewMenuName(string stem)
+    {
+        var name = stem;
+        for (var i = 2; FindMenu(name) is not null; i++)
+            name = $"{stem} {i}";
+        return name;
+    }
 
     public string FirstPage => StartPage is { } p && Pages.ContainsKey(p) ? p : Pages.Keys.FirstOrDefault() ?? "main";
 }
@@ -91,12 +109,72 @@ public sealed class Slot
     /// <summary>This key's style; overrides the profile's.</summary>
     public KeyStyle? Style { get; set; }
 
+    /// <summary>The menu (by name, see <see cref="Profile.Menus"/>) a press opens, instead of the action's own press.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Menu { get; set; }
+
+    /// <summary>An early version kept a knob's menu here; <see cref="ProfileJson.Parse"/> moves it to <see cref="Profile.Menus"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DeckMenu? Popup { get; set; }
+
     /// <summary>Identity used to decide whether a key's action must be re-created after an edit.</summary>
-    internal string Fingerprint => Action + "\u0001" + Title + "\u0001" + (Settings?.GetRawText() ?? "") + "\u0001" + StyleKey(Style);
+    internal string Fingerprint => Action + "\u0001" + Title + "\u0001" + (Settings?.GetRawText() ?? "") + "\u0001" + StyleKey(Style)
+        + "\u0001" + Menu;
 
     internal static string StyleKey(KeyStyle? style) =>
         style is null || style.IsEmpty ? "" : $"{style.Preset}|{style.Font}|{style.TextColor}|{style.TextSize}|{style.IconSize}|{style.Background}";
 }
+
+/// <summary>A menu on the PC's screen. Any control can open it; one knob turns and chooses.</summary>
+public sealed record DeckMenu
+{
+    public const int DefaultSeconds = 4;
+
+    /// <summary>The kind whose entries are written in the profile.</summary>
+    public const string Own = "own";
+
+    /// <summary>What it offers: "own" (<see cref="Entries"/>), "toggl" (projects) or "media" (previous and next song).</summary>
+    public string Show { get; init; } = Own;
+
+    /// <summary>How it looks, e.g. "list" or "dial"; empty = the first one.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Look { get; init; }
+
+    /// <summary>The knob that turns and chooses: 0 = left, 1 = big, 2 = right.</summary>
+    public int Knob { get; init; } = 1;
+
+    /// <summary>Seconds without a turn until it closes and takes the choice, if there was a turn. 0 = only a press closes it.</summary>
+    public int Seconds { get; init; } = DefaultSeconds;
+
+    /// <summary>Icon on keys that only open this menu.</summary>
+    [Description("Shown on keys that only open this menu.")]
+    [Icon]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Icon { get; init; }
+
+    /// <summary>#rrggbb, for the same keys.</summary>
+    [Color]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Color { get; init; }
+
+    /// <summary>The menu's own look. What it leaves empty comes from the key that opens it, then from the deck.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public KeyStyle? Style { get; init; }
+
+    /// <summary>For kinds with choices from an account: what to offer, in this order; empty = everything.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<MenuPick>? Items { get; init; }
+
+    /// <summary>For "own": what can be chosen. Each entry is an action with its settings, as on a key.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<Slot>? Entries { get; init; }
+
+    /// <summary>Equal for equal menus. Record equality compares the lists by reference.</summary>
+    public static string KeyOf(DeckMenu? menu) => menu is null ? "" : JsonSerializer.Serialize(menu, ProfileJson.Options);
+}
+
+/// <summary>One picked choice, e.g. a Toggl project. Name and colour are kept so it shows before the account has answered.</summary>
+public sealed record MenuPick(string Id, string Name, string? Color = null);
 
 public static class ProfileJson
 {
@@ -108,6 +186,22 @@ public static class ProfileJson
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
     };
 
-    public static Profile Parse(string json) =>
-        JsonSerializer.Deserialize<Profile>(json, Options) ?? new Profile();
+    public static Profile Parse(string json)
+    {
+        var profile = JsonSerializer.Deserialize<Profile>(json, Options) ?? new Profile();
+        foreach (var page in profile.Pages.Values)
+        {
+            for (var knob = 0; knob < page?.Knobs.Count; knob++)
+            {
+                if (page.Knobs[knob] is not { Popup: { } popup } slot)
+                    continue;
+                popup = popup with { Knob = knob };
+                var same = profile.Menus.FirstOrDefault(m => DeckMenu.KeyOf(m.Value) == DeckMenu.KeyOf(popup)).Key;
+                slot.Menu ??= same ?? profile.NewMenuName(popup.Show switch { "toggl" => "Toggl", "media" => "Songs", var other => other });
+                profile.Menus.TryAdd(slot.Menu, popup);
+                slot.Popup = null;
+            }
+        }
+        return profile;
+    }
 }

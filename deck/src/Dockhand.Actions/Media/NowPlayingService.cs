@@ -40,6 +40,9 @@ public interface IMediaSource : IDisposable
 
     /// <summary>All apps with something loaded, the one Windows considers current first.</summary>
     Task<IReadOnlyList<MediaTrack>> ReadAsync(CancellationToken ct);
+
+    /// <summary>Asks an app for the next or previous song. False if it can't be asked this way.</summary>
+    Task<bool> SkipAsync(string app, bool next) => Task.FromResult(false);
 }
 
 /// <summary>
@@ -74,6 +77,25 @@ public sealed class NowPlayingService : DeckService
     {
         var tracks = Tracks.Where(t => apps is null || apps.Any(a => t.App.Contains(a, StringComparison.OrdinalIgnoreCase))).ToList();
         return tracks.Find(t => t.Playing) ?? tracks.FirstOrDefault();
+    }
+
+    /// <summary>
+    /// Next or previous song in the app that <see cref="Find"/> shows. Asks that app, so another
+    /// player doesn't react; false if it doesn't take the request.
+    /// </summary>
+    public async Task<bool> SkipAsync(bool next)
+    {
+        if (_source is not { } source || Find(null) is not { } track)
+            return false;
+        try
+        {
+            return await source.SkipAsync(track.App, next);
+        }
+        catch (Exception ex)
+        {
+            Log.LogInformation("{App} can't skip: {Message}", track.App, ex.Message);
+            return false;
+        }
     }
 
     protected override Task StartAsync(CancellationToken cancellationToken)
