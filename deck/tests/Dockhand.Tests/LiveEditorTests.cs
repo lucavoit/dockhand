@@ -139,7 +139,8 @@ public sealed class LiveEditorTests : IAsyncDisposable
     {
         var (_, paths) = await StartDeckAsync();
         var session = new EditorSession(paths);
-        await session.PollAsync();
+        for (var i = 0; i < 25 && !session.Live; i++)
+            await session.PollAsync(); // the pipe may not be open yet; each try waits a moment for it
         Assert.True(session.Live);
         var changes = 0;
         session.Changed += () => changes++;
