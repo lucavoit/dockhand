@@ -83,7 +83,10 @@ public sealed class PopupMenus : IDisposable
                 if (_confirmed)
                     return true; // still turning or pressing for the choice that was just taken
                 if (input.Kind == InputKind.Down)
+                {
+                    _log.LogInformation("Menu: {Knob} pressed after {Ms} ms, takes the choice", input.Control, Environment.TickCount64 - _openedAt);
                     Choose(pressed: true);
+                }
                 else
                 {
                     menu.Turn(input.Delta);
@@ -93,14 +96,23 @@ public sealed class PopupMenus : IDisposable
             }
             if (input.Kind == InputKind.Down && !_confirmed)
             {
+                _log.LogInformation("Menu closed by {Control} after {Ms} ms", input.Control, Environment.TickCount64 - _openedAt);
                 Close(); // something else was pressed: drop the choice
                 if (input.Control == _opener)
                     return true;
             }
         }
-        if (input.Kind != InputKind.Down || opens is null || !_display.IsAvailable || Kind(opens.Show) is not { } kind)
+        if (input.Kind != InputKind.Down || string.IsNullOrEmpty(name))
             return false;
-        Open(input.Control, kind, name ?? "", opens, style);
+        var kind = Kind(opens?.Show);
+        if (opens is null || kind is null || !_display.IsAvailable)
+        {
+            _log.LogWarning("{Control} can't open menu '{Menu}': {Reason}", input.Control, name,
+                opens is null ? "there is no menu with that name" : kind is null ? $"unknown kind '{opens.Show}'" : "menus can't be shown here");
+            return false;
+        }
+        _log.LogInformation("{Control} opens menu '{Menu}', turned with {Knob}", input.Control, name, Control.Knob(opens.Knob));
+        Open(input.Control, kind, name, opens, style);
         return true;
     }
 

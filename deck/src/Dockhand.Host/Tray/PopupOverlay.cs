@@ -155,6 +155,7 @@ internal sealed class PopupOverlay(ILogger<PopupOverlay> log) : IPopupDisplay, I
         {
             SetWindowPos(hwnd, TopMost, 0, 0, 0, 0, SwpNoSize | SwpNoMove | SwpNoActivate | SwpShowWindow);
             _shown = true;
+            log.LogInformation("Menu on the screen at {X},{Y}, {Width}x{Height}, scale {Scale}", at.X, at.Y, width, height, _scale);
         }
     }
 
