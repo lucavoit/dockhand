@@ -738,16 +738,41 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         }
     }
 
+    /// <summary>The screensaver on a small deck, as a PNG for the editor.</summary>
+    public static byte[] ScreensaverPreview(ScreenSettings settings, DateTime now, int columns = 3, int rows = 2)
+    {
+        const int gap = 14;
+        const float cell = KeyCanvas.Size;
+        var icon = IconLibrary.Contains(settings.ScreensaverImage) ? settings.ScreensaverImage : null;
+        var frame = icon is null ? AnimatedImage.Load(settings.ScreensaverImage)?.Frames[0] : null;
+        using var surface = SKSurface.Create(new SKImageInfo((int)(columns * (cell + gap)) - gap, (int)(rows * (cell + gap)) - gap));
+        for (var i = 0; i < columns * rows; i++)
+        {
+            var (column, row) = (i % columns, i / columns);
+            using var key = SKImage.FromEncodedData(KeyRenderer.RenderPreviewPng(c => DrawScreensaver(c, settings, frame, icon, column, row, columns, rows, now)));
+            var place = SKRect.Create(column * (cell + gap), row * (cell + gap), cell, cell);
+            surface.Canvas.Save();
+            using (var corners = new SKRoundRect(place, 14))
+                surface.Canvas.ClipRoundRect(corners, antialias: true);
+            surface.Canvas.DrawImage(key, place);
+            surface.Canvas.Restore();
+        }
+        using var picture = surface.Snapshot();
+        using var png = picture.Encode(SKEncodedImageFormat.Png, 100);
+        return png.ToArray();
+    }
+
     internal static void DrawScreensaver(KeyCanvas canvas, ScreenSettings settings, SKImage? frame, string? icon,
         int column, int row, int columns, int rows, DateTime now)
     {
-        canvas.Canvas.Clear(SKColors.Black);
+        canvas.Canvas.Clear(string.IsNullOrEmpty(settings.ScreensaverBackground) ? SKColors.Black : KeyCanvas.Color(settings.ScreensaverBackground));
+        var zoom = Math.Clamp(settings.ScreensaverScale, 10, 1000) / 100f;
         if (frame is not null)
-            canvas.Tile(frame, column, row, columns, rows);
+            canvas.Spread(frame, column, row, columns, rows, settings.ScreensaverFit, zoom);
         else if (icon is not null)
         {
             // One large icon across the whole grid.
-            var size = rows * KeyCanvas.Size * 0.8f;
+            var size = rows * KeyCanvas.Size * 0.8f * zoom;
             canvas.Icon(icon, columns * KeyCanvas.Size / 2 - column * KeyCanvas.Size, rows * KeyCanvas.Size / 2 - row * KeyCanvas.Size, size,
                 IconLibrary.KeyColor(icon) ?? Theme.Accent);
         }

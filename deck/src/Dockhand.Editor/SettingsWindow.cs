@@ -100,8 +100,20 @@ internal sealed class SettingsPanel(EditorSession session) : FormPanel(session)
     {
         var screenCard = Section("Screensaver and sleep", "When nobody touches the deck. Any press ends the screensaver and does nothing else.");
         var screen = new SettingsEditor(_session.Catalog.ScreenFields, _session.ScreenValues());
+        var preview = new Image { MaxWidth = 270, HorizontalAlignment = HorizontalAlignment.Center, Name = "ScreensaverPreview" };
+        void ShowPreview() => preview.Source = new Avalonia.Media.Imaging.Bitmap(new MemoryStream(
+            Dockhand.Core.Runtime.DeckRuntime.ScreensaverPreview(_session.Document.Profile.Screen ?? new ScreenSettings(), DateTime.Now)));
         foreach (var field in _session.Catalog.ScreenFields)
-            screenCard.Children.Add(FieldEditor(screen, field, v => _session.SetScreen(v)));
+        {
+            if (field.Key == "screensaverImage")
+                screenCard.Children.Add(preview);
+            screenCard.Children.Add(FieldEditor(screen, field, v =>
+            {
+                _session.SetScreen(v);
+                ShowPreview();
+            }));
+        }
+        ShowPreview();
     }
 
     private void BuildPopup(Profile profile) =>

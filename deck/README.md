@@ -112,7 +112,7 @@ keeps a copy as `profile.json.bak`.
 ```jsonc
 {
   "brightness": 70,
-  "screen": { "screensaverAfterMinutes": 5, "screensaverWhenLocked": true, "screensaverImage": "C:\\Pictures\\waves.gif", "screensaverClock": true, "sleepAfterMinutes": 30 },
+  "screen": { "screensaverAfterMinutes": 5, "screensaverWhenLocked": true, "screensaverImage": "C:\\Pictures\\waves.gif", "screensaverFit": "fill", "screensaverScale": 100, "screensaverClock": true, "sleepAfterMinutes": 30 },
   "popup": { "hotkey": "Ctrl+Alt+D", "closeAfterPress": false },
   "remote": { "enabled": false, "port": 8765 },
   "backup": { "folder": "C:\\Users\\you\\OneDrive\\Dockhand", "keep": 30 },
@@ -132,6 +132,10 @@ keeps a copy as `profile.json.bak`.
   }
 }
 ```
+
+`screensaverFit` places the picture like a Windows wallpaper: `fill`, `fit`, `stretch`, `tile` or
+`center`. `screensaverScale` (percent) makes it larger or smaller on top of that, and
+`screensaverBackground` colours what it leaves free. For `tile` and `center` a key counts as 144 pixels.
 
 `popup` is the on-screen deck: its global `hotkey` and whether it closes after a press. `remote`
 turns the phone remote on (the port must be free; Windows asks once to allow it through the

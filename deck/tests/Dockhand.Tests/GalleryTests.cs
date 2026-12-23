@@ -74,27 +74,12 @@ public sealed class GalleryTests
     
         // The screensaver across a 2×3 deck, with an animated picture if one is given.
         var picture = Environment.GetEnvironmentVariable("DOCKHAND_SCREENSAVER_IMAGE");
-        var frame = AnimatedImage.Load(picture)?.FrameAt(TimeSpan.FromMilliseconds(400));
         var screen = new Dockhand.Core.Configuration.ScreenSettings { ScreensaverImage = picture };
+        foreach (var fit in new[] { "fill", "fit", "stretch", "tile", "center" })
         {
-            const int cell = 144, gap = 16;
-            using var surface = SKSurface.Create(new SKImageInfo(3 * (cell + gap) + gap, 2 * (cell + gap) + gap));
-            surface.Canvas.Clear(new SKColor(0x0A, 0x0D, 0x14));
-            var now = new DateTime(2026, 12, 22, 9, 41, 0);
-            for (var i = 0; i < 6; i++)
-            {
-                var (col, row) = (i % 3, i / 3);
-                using var key = SKImage.FromEncodedData(KeyRenderer.RenderPreviewPng(c =>
-                    Dockhand.Core.Runtime.DeckRuntime.DrawScreensaver(c, screen, frame, null, col, row, 3, 2, now)));
-                var x = gap + col * (cell + gap);
-                var y = gap + row * (cell + gap);
-                surface.Canvas.Save();
-                surface.Canvas.ClipRoundRect(new SKRoundRect(new SKRect(x, y, x + cell, y + cell), 14), antialias: true);
-                surface.Canvas.DrawImage(key, x, y);
-                surface.Canvas.Restore();
-            }
-            using var png = surface.Snapshot().Encode(SKEncodedImageFormat.Png, 100);
-            File.WriteAllBytes(Path.Combine(output, "screensaver.png"), png.ToArray());
+            screen.ScreensaverFit = fit;
+            File.WriteAllBytes(Path.Combine(output, $"screensaver-{fit}.png"),
+                Dockhand.Core.Runtime.DeckRuntime.ScreensaverPreview(screen, new DateTime(2026, 12, 22, 9, 41, 0)));
         }
     }
 }
