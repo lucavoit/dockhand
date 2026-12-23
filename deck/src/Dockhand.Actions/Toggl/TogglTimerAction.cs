@@ -24,6 +24,8 @@ public sealed class TogglTimerSettings
 /// timer, or resumes the last entry when nothing runs. A Toggl knob picks a project to start;
 /// the pick shows here.
 /// </summary>
+[LiveState("tracking", "Tracking", "")]
+[LiveState("idle", "Not tracking", "#f59e0b", LiveLook.Frame)]
 public sealed class TogglTimerAction(TogglService toggl) : DeckAction<TogglTimerSettings>
 {
     private Action? _onChanged;
@@ -106,8 +108,14 @@ public sealed class TogglTimerAction(TogglService toggl) : DeckAction<TogglTimer
         if (running is not null)
         {
             var (name, color) = ProjectOf(running.ProjectId);
-            g.Surface(color, emphasis: 1);
-            g.AccentPill(color, 60);
+            // In the project's color, unless the key says otherwise.
+            var live = g.Live("tracking", out var shown, color, emphasis: 1);
+            if (live)
+                color = shown.Color;
+            else
+                g.Surface(color, emphasis: 1);
+            if (!live || shown.Look == LiveLook.Icon)
+                g.AccentPill(color, 60);
             g.Text(g.Fit(name, KeyCanvas.Size - 20, 17, FontWeight.SemiBold), KeyCanvas.Center, 40, 17, Theme.Text, FontWeight.SemiBold);
             var clock = Clock(running.Elapsed(now));
             g.Text(clock, KeyCanvas.Center, 82, clock.Length > 5 ? 32 : 38, Theme.Text, FontWeight.Bold);
@@ -120,7 +128,8 @@ public sealed class TogglTimerAction(TogglService toggl) : DeckAction<TogglTimer
             return;
         }
 
-        g.Surface(Theme.Dim);
+        if (!g.Live("idle", out _))
+            g.Surface(Theme.Dim);
         g.Text("No timer", KeyCanvas.Center, 48, 20, Theme.Text, FontWeight.Bold);
         if (toggl.LastError is { } error)
             g.TextBlock(error, 82, 14, Theme.Error, 2, 16, FontWeight.SemiBold, 128);

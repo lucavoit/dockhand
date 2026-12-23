@@ -280,6 +280,7 @@ internal sealed partial class Inspector
         var style = new SettingsEditor(_session.Catalog.StyleFields, EditorSession.StyleValues(whole.Style));
         foreach (var field in _session.Catalog.StyleFields)
             appearance.Children.Add(FieldEditor(style, field, v => _session.SetStyle(control, v)));
+        BuildLive(control, whole);
     }
 
     private void BuildPressRow(DeckControl control, Slot? whole, Slot? slot)

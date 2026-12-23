@@ -125,6 +125,8 @@ public sealed class ControlPipe(DeckRuntime runtime, ProfileStore profiles, Dock
                 else
                     runtime.StartScreensaver();
                 return new DeckReply(true);
+            case "speed": // takes a few seconds; each connection has its own thread
+                return runtime.MeasureSpeedAsync().GetAwaiter().GetResult() is { } speed ? new DeckReply(true, Speed: speed) : new DeckReply(false, "No deck connected");
             case "test":
                 return runtime.LightTest() ? new DeckReply(true) : new DeckReply(false, "No deck connected");
             case "reconnect":

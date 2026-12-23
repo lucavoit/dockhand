@@ -37,7 +37,19 @@ public sealed class KeyStyle
     public string? Background { get; set; }
 
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool IsEmpty => Preset is null && Font is null && TextColor is null && TextSize is null && IconSize is null && Background is null;
+    public bool IsEmpty => Preset is null && Font is null && TextColor is null && TextSize is null && IconSize is null && Background is null
+        && !Adapt && Album is null && Live is null;
+
+    // Set by the runtime for what is going on right now; never written to the profile.
+
+    /// <summary>The background isn't the user's own choice: text and icons change colour where they couldn't be read on it.</summary>
+    internal bool Adapt { get; init; }
+
+    /// <summary>The colours of the song that plays.</summary>
+    internal AlbumKey? Album { get; init; }
+
+    /// <summary>The states this key can be in; null when live states are off.</summary>
+    internal LiveKey? Live { get; init; }
 
     /// <summary>The key's own values over the deck-wide ones.</summary>
     public static KeyStyle? Merge(KeyStyle? deck, KeyStyle? key)
@@ -54,6 +66,9 @@ public sealed class KeyStyle
             TextSize = key.TextSize ?? deck.TextSize,
             IconSize = key.IconSize ?? deck.IconSize,
             Background = key.Background ?? deck.Background,
+            Adapt = key.Adapt || deck.Adapt,
+            Album = key.Album ?? deck.Album,
+            Live = key.Live ?? deck.Live,
         };
     }
 

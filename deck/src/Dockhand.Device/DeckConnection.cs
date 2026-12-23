@@ -24,6 +24,7 @@ public sealed class DeckConnection : IDisposable
     private Timer? _keepAlive;
     private long _lastKeepAliveTicks;
     private int _faulted;
+    private bool _writing;
 
     public DeckConnection(IHidStream stream, HidCandidate candidate, ILogger? log = null, TimeSpan? keepAliveInterval = null)
     {
@@ -101,6 +102,16 @@ public sealed class DeckConnection : IDisposable
         _work.Release();
     }
 
+    /// <summary>True while key pictures wait to be sent or are being sent.</summary>
+    public bool IsBusy
+    {
+        get
+        {
+            lock (_gate)
+                return _writing || _pendingFrames.Count > 0;
+        }
+    }
+
     /// <summary>Uploads a boot logo (320×240 JPEG, already rotated for the model).</summary>
     public void SetBootLogo(byte[] jpeg)
     {
@@ -136,6 +147,7 @@ public sealed class DeckConnection : IDisposable
                     _commands.Clear();
                     frames = [.. _pendingFrames];
                     _pendingFrames.Clear();
+                    _writing = frames.Count > 0;
                 }
 
                 foreach (var report in commands)
@@ -151,6 +163,8 @@ public sealed class DeckConnection : IDisposable
                         _stream.Write(report);
                 }
                 _stream.Write(Protocol.Flush(Model.PacketSize));
+                lock (_gate)
+                    _writing = false;
             }
         }
         catch (OperationCanceledException) when (_cts.IsCancellationRequested)

@@ -222,6 +222,8 @@ public sealed class ActionCatalogView : IDisposable
             action.BindSettings(shownSettings);
             if (action is Dockhand.Core.Connect.ExternalAction external)
                 external.Bind(shownId, Registry.Get(shownId));
+            if (profile?.Visuals?.LiveStates != false && LiveStateAttribute.Of(type) is { Count: > 0 } states)
+                style = KeyStyle.Merge(style, new KeyStyle { Live = new LiveKey(states, slot.Live) });
             var needsServices = Dependencies.ServiceTypes(type).Count > 0;
             return KeyRenderer.RenderPreviewPng(c =>
             {

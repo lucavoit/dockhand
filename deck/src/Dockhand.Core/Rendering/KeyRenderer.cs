@@ -31,6 +31,36 @@ public static class KeyRenderer
         return data.ToArray();
     }
 
+    /// <summary>
+    /// Runs the drawing once and keeps it, so the same picture can be scaled, cut and moved
+    /// (animations) and drawn for both the device and the preview.
+    /// </summary>
+    internal static SKPicture Record(Action<KeyCanvas> draw, KeyStyle? style, out KeyCanvas drawn)
+    {
+        using var recorder = new SKPictureRecorder();
+        var canvas = recorder.BeginRecording(new SKRect(0, 0, KeyCanvas.Size, KeyCanvas.Size));
+        canvas.Clear(SKColors.Black);
+        drawn = new KeyCanvas(canvas, style);
+        draw(drawn);
+        return recorder.EndRecording();
+    }
+
+    /// <summary>A picture that was made for the device, upright again.</summary>
+    internal static SKPicture? FromDevice(DeviceModel model, byte[] jpeg)
+    {
+        using var image = SKImage.FromEncodedData(jpeg);
+        if (image is null)
+            return null;
+        using var recorder = new SKPictureRecorder();
+        var canvas = recorder.BeginRecording(new SKRect(0, 0, KeyCanvas.Size, KeyCanvas.Size));
+        // The inverse of the steps in Render, in reverse order.
+        canvas.Translate(KeyCanvas.Center, KeyCanvas.Center);
+        canvas.Scale(model.MirrorX ? -1 : 1, model.MirrorY ? -1 : 1);
+        canvas.RotateDegrees(-(int)model.KeyImageRotation);
+        canvas.DrawImage(image, new SKRect(-KeyCanvas.Center, -KeyCanvas.Center, KeyCanvas.Center, KeyCanvas.Center), new SKSamplingOptions(SKFilterMode.Linear));
+        return recorder.EndRecording();
+    }
+
     /// <summary>Renders at logical size into a PNG, for previews and the virtual deck.</summary>
     public static byte[] RenderPreviewPng(Action<KeyCanvas> draw, int size = 144, KeyStyle? style = null)
     {
