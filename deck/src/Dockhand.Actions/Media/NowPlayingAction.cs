@@ -43,7 +43,7 @@ public sealed class NowPlayingSettings
 /// media.nowPlaying: opens a music app like a launch key, and shows what is playing in one of
 /// several looks; the app's logo when nothing is.
 /// </summary>
-public sealed class NowPlayingAction(NowPlayingService media) : DeckAction<NowPlayingSettings>
+public sealed class NowPlayingAction(NowPlayingService media) : DeckAction<NowPlayingSettings>, IMusicKey
 {
     private static readonly TimeSpan Frame = TimeSpan.FromMilliseconds(100);
     private static readonly SKColor Faded = new(0xD6, 0xDA, 0xE2);

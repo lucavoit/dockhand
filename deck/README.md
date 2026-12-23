@@ -44,6 +44,8 @@ reasoning: [docs/DESIGN.md](docs/DESIGN.md).
   a key, shows how to use Dockhand without the dock, and sets up an extra pad. It works without a dock
   too, and never opens by itself again; the *?* at the top right does. Opened later, a starter layout
   becomes a new page, so your own pages stay as they are.
+- **Double and long press.** Every key, button and knob has one action to begin with; add a second for
+  pressing twice and a third for holding (see [Double and long press](#double-and-long-press)).
 - **Your own look.** Font, text colour, text size and background can be set for the whole deck
   and overridden per key, for every action, in the editor or in `profile.json`.
 - **No deck plugged in? Use it on screen.** `Ctrl+Alt+D` (changeable), or a left click on the tray
@@ -176,6 +178,10 @@ A page can belong to programs: `"code": { "apps": ["Code.exe", "devenv"], "keys"
 shows it when one of them comes to the front and goes back when you leave it. In the editor:
 click the arrow on the page (or right-click it), *Show for apps…*. The same menu renames, deletes and sets the home page.
 
+A page can have an `icon` (built-in or an image file) and a `color`: `"media": { "icon": "music", "color": "#4ade80" }`,
+or *Icon and color…* in the same menu. They show on the page's tab, in the *Pages* menu and on `deck.page`
+keys that lead there and have no icon of their own.
+
 **Menus** open on the PC's screen. Any key, button or knob opens one with `"menu": "<name>"`; one knob
 then turns and chooses, and does its normal job again once the menu is closed.
 
@@ -183,11 +189,15 @@ then turns and chooses, and does its normal job again once the menu is closed.
   without a turn the menu only closes. With `"seconds": 0` only a press chooses, which is safer for
   menus with scripts. Pressing the same key again closes without choosing.
 - `knob` is the knob that turns: 0 left, 1 big (default), 2 right. `look` is `list` or `dial`.
-- `show` is `own` (default: your `entries`), `toggl` (projects) or `media` (right for the next song,
-  left for the previous one). `items` limits the Toggl projects and sets their order:
-  `"items": [ { "id": "123", "name": "Website" } ]`; without it all are shown, the ones used today first.
-- Every profile has the menus *Toggl* and *Songs*; if one is missing, it is added. They can be renamed and
-  changed, but not deleted. If there are several of a kind, this goes for the first one.
+- `show` is `own` (default: your `entries`), `toggl` (projects), `media` (right for the next song,
+  left for the previous one), `capture` (screenshot, GIF, MP4, window, screen, read text, your ShareNot workflows),
+  `latestCapture` (edit, copy or pin the newest capture, read its text, show its folder) or `pages` (go to any page of the deck). `items` sorts, renames (`label`)
+  and hides (`hidden`) what these menus offer: `"items": [ { "id": "gif", "name": "GIF", "label": "Clip" }, { "id": "last", "name": "…", "hidden": true } ]`.
+  Entries that aren't listed follow at the end, so new workflows and pages show up by themselves. Of Toggl's projects only the listed
+  ones are offered, unless `"others": true`; without `items` all are, the ones used today first. "Stop recording" always comes first.
+- While ShareNot records, a key that only opens a `capture` menu turns red and shows the time.
+- Every profile has the menus *Toggl*, *Songs*, *Capture* and *Latest capture*; if one is missing, it is added. They can be renamed and
+  changed, entry by entry, but not deleted. If there are several of a kind, this goes for the first one.
 - An entry is an action with its settings, as on a key. If it fails, the screen says so.
 - A key with only a menu shows the menu's `icon`, `color` and name. A key with an action and a menu
   keeps showing its action, but a press opens the menu. Both get a small sign in the corner.
@@ -221,7 +231,11 @@ Microsoft Teams) asked Simple Icons to remove theirs, so use your own PNG for th
 | `system.hotkey` | key/button | `keys: ["Ctrl+Shift+M", …]`, `delayMs`, `hardware` (scan codes, for games), `label`, `color`, `icon` |
 | `system.text` | key/button | `text` |
 | `system.close` | key/button | `process` (e.g. spotify; empty = front window, Alt+F4), `force` |
-| `system.screenshot` | key/button | `mode`: snip (pick an area), screen (save to Pictures\Screenshots), window, clipboard |
+| `system.screenshot` | key/button | `capture`: screenshot, gif, mp4. `mode`: snip (pick an area), window, screen, last (the same area again), clipboard (all screens). `tool`: windows, sharenot. GIF and MP4 need ShareNot: a press starts, the key turns red and counts, the next press stops. |
+| `sharenot.latest` | key | The newest ShareNot capture as the key's picture, `showTime`. A press opens the menu *Latest capture*. |
+| `sharenot.use` | key/button | `do`: edit, copy, pin, readText, folder. Does it with the newest capture. |
+| `sharenot.text` | key/button | Reads the text in an area you pick. |
+| `sharenot.workflow` | key/button | `workflow`: the description of a workflow in ShareNot's hotkey settings |
 | `system.password` | key/button | `secret` (saved with `Dockhand secret set <name>`), `pressEnter` |
 | `system.script` | key/button | `file` (.ps1) or `script` (inline PowerShell), `shell` (powershell, pwsh), `hidden`, `showOutput`, `timeoutSeconds`. Flashes green or red by exit code. |
 | `mouse.event` | key/button | `action`: click, rightClick, middleClick, doubleClick, scrollUp/Down/Left/Right, moveTo, moveBy; `x`, `y`, `amount` |
@@ -237,11 +251,70 @@ Microsoft Teams) asked Simple Icons to remove theirs, so use your own PNG for th
 | `deck.toggle` | key/button | `on`, `off` (each `{ action, settings }`), `onLabel`, `offLabel`, `onIcon`, `offIcon` |
 | `info.clock` | key | `format`, `dateFormat` |
 | `info.stats` | key | `metric` (cpu, ram, gpu, temperature, disk, download, upload), `display` (ring, graph), `drive`, `interval`, `label`, `color`. Press opens Task Manager. |
-| `info.timer` | key/knob | `mode` (stopwatch, countdown), `minutes`, `seconds`, `label`, `sound`. Press starts/pauses, double press or hold resets; turning a knob sets the countdown. |
+| `info.timer` | key/knob | `mode` (stopwatch, countdown), `minutes`, `seconds`, `label`, `sound`. Press starts/pauses, double or long press resets; turning a knob sets the countdown. |
 | `ai.usage` | key | `provider` (claude, copilot), `claudeMetric`, `claudeLimit`, `style`, `theme`: same as the old plugin. Copilot uses `Dockhand copilot-login`, else the old plugin's sign-in (copied to Credential Manager the first time it works), else other Copilot clients or `gh`. If none works, the key says *Sign in*: press it and a window shows the code and opens GitHub. |
 | `toggl.timer` | key | `showToday`, `showDescription`, `syncMinutes` (default 5, 0 = only at start and on presses). The running timer, ticking every second: project, description, today's total. Press stops it, or resumes the last entry. Replaces Toggl's mini timer window. |
 | `toggl.knob` | knob | Turn or press to open the project popup, turn to pick, press to start (or "Stop timer"). It uses the look and projects of the profile's first `toggl` menu, if there is one. Where no popup can be shown, turning picks on the Toggl timer key instead. |
 | `toggl.switch` | key | `projectId` (empty = stop key), `workspaceId`, `projectName`, `projectColor`, `description`, `label`, `icon`. In the editor, pick the project from a dropdown; it fills in the first four. |
+
+## Visuals
+
+![Live states in four looks: plain, the day colors "paper", the night colors "harbour", and the colors of an album cover](docs/images/visuals.png)
+
+All of this is set in the editor under **Deck**; the look of a single key's states is on the key, under *Display* > *Live states*.
+
+- **Live states.** Keys change with what happens. Muted is a still red frame, a running timer closes a line around its
+  key and turns amber near the end, PC load rises like water, and a Toggl timer you forgot has an amber frame. Only a
+  finished timer pulses. Each state of each key has its own color, look (`icon`, `frame`, `glow`, `fill`, and for
+  progress `edge`, `level`, `bar`) and pulse.
+- **Day and night.** Two looks that take turns, at set times or with Windows' light and dark mode. Each has its colors
+  (`paper`, `sky`, `citrus`, `ink`, `harbour`, `ember`), look and brightness.
+- **Album colors.** The music keys, or all keys, take their colors from the cover of the song: `icons` only, the whole
+  `key`, or the `cover` itself spread over the deck. Warnings and live states stay as they are.
+- **Animations.** A pressed key moves (`dip`, `ripple`, `bounce`, `invert`) and a page change does too (`split-flap`,
+  `slide`, `deal`, `fade`). *Check my deck's speed* measures how many pictures a second your deck takes; a slower deck
+  shows fewer steps in the same time.
+
+Live states and animations are on, day and night and album colors are off until you turn them on.
+
+```json
+"visuals": {
+  "liveStates": true,
+  "theme": { "switch": "time", "dayFrom": "07:00", "nightFrom": "19:00",
+             "day": { "palette": "paper", "brightness": 100 }, "night": { "palette": "harbour", "look": "glass", "brightness": 70 } },
+  "album": { "keys": "music", "strength": "key", "backWhenPaused": true },
+  "motion": { "press": "dip", "page": "split-flap", "speed": "normal" }
+},
+"pages": { "main": { "keys": [ { "action": "audio.mute", "live": { "muted": { "color": "#ff3355", "look": "fill", "pulse": true } } } ] } }
+```
+## Double and long press
+
+```jsonc
+{ "action": "system.hotkey", "settings": { "keys": ["Ctrl+Shift+M"], "label": "Mute" },
+  "double": { "action": "system.hotkey", "settings": { "keys": ["Ctrl+Shift+K"] }, "label": "Raise hand", "icon": "hand" },
+  "long": { "menu": "Work" } }
+```
+
+`double` and `long` take an action with its settings, or a `menu`. Their `label`, `color` and `icon` are
+shown for a second when they run: on the key itself, or as a note on the PC's screen for buttons and
+knobs. Actions that need turning, only show something, or remember a state on their key (timer, toggle)
+can't be one. What the key shows stays as it is.
+
+- **A control without them is as fast as ever:** its action runs on the touch.
+- **With a double press** the normal press runs 0.3 s after the touch, once no second one can follow.
+  **With a long press** it runs when you let go. `"pressAtOnce": true` skips the wait; a double or long
+  press then runs the normal press too.
+- A long press runs after 0.5 s, while you still hold. Touching another control settles a press that
+  still waits. While a menu is open, its knob chooses at once.
+- The timer brings its own: both reset it. One you set yourself replaces that.
+- Double and long presses also work on the phone remote, the on-screen deck and while trying the keys in
+  the editor. A pad's shortcut doesn't say when the key is let go, so pads have the double press only.
+  The same goes for decks with the older v2 protocol.
+
+`presses` in the profile holds the timing and signs, set under *Deck* in the editor: `doubleMs` (200 to
+500, default 300), `longMs` (350 to 1000, default 500), `marks` (two dots and a dash on keys that have
+more presses; `"marks"` on a key overrides it), `progress` (a frame fills while you hold a key) and
+`showRan`.
 
 ## Key groups
 
@@ -279,13 +352,13 @@ comes first. Tiles that don't fit the selected control are left out until you cl
 the end; round ones need a knob. Search covers all groups; each connected app has a group of its own, and its tiles carry the
 app's icon or initials.
 
-- **Drag a tile onto a key.** The top third sets only the picture, the bottom third only what a press
-  does, the middle both. Tiles that have nothing to press (the clock) set the picture. Where a tile
+- **Drag a tile onto a key.** The top third sets only the display, the bottom third only what a press
+  does, the middle both. Tiles that have nothing to press (the clock) set the display. Where a tile
   doesn't fit, the deck says why. Esc cancels.
-- **Or click a tile** to use it on the selected control. For a key, a tile changes picture
-  and press together. Click the link in the sidebar to take them apart into *Shows* and *Does when
-  pressed*, and then a half to choose which one tiles change. Linking again drops the
-  separate picture; unlinking brings it back while the editor is open.
+- **Or click a tile** to use it on the selected control. The sidebar lists what
+  the control has: *Display* (keys only), *Press*, *Double press* and *Long press*. One row is open, and tiles change
+  that one; they can also be dragged onto any row. The display follows the press until you give it one
+  of its own; *Same as the press action* joins them again.
 - **Menus tab:** drag a menu onto a control and a press opens it (a knob keeps its action for
   turning). Click a menu to edit it in the sidebar; the shelf then offers the tiles that work as
   entries. Drag them into the list, or click to add at the end. Grips sort, and a click on an entry
@@ -310,6 +383,23 @@ Dockhand ctl connect list                  # allowed apps, online or not
 Dockhand ctl connect revoke <app>          # take an app's permission away
 ```
 
+## Load test
+
+Dockhand runs all day, so it should cost next to nothing. `Dockhand loadtest` runs the real app for about
+a minute and a half on a deck that exists only in memory, and prints processor use, pictures and data sent, memory, and
+the time from a press to the first picture. It covers a resting deck, running timers and PC stats with and
+without visuals, quick presses and page changes, a new album cover every three seconds, six GIFs, and 300
+page changes in a row to find memory that is never given back. It leaves your deck, profile and running
+Dockhand alone, and also says what that one uses.
+
+CI runs it on Windows with the published app for every PR and fails when a limit is passed. The limits stand
+next to each scenario in `src/Dockhand.Host/LoadTest.cs`, well above what a run needs, because CI machines
+vary. How fast the real deck takes pictures is a different question: *Check my deck's speed* in the editor.
+
+```powershell
+Start-Process Dockhand -ArgumentList loadtest, report.md -Wait   # or: Dockhand loadtest --only=gifs
+```
+
 ## CLI
 
 ```
@@ -317,6 +407,7 @@ Dockhand [--no-tray]              run (what the logon task starts)
 Dockhand start                    run in the background and return
 Dockhand edit                     open the editor (same as left-clicking the tray icon)
 Dockhand detect | test            hardware check
+Dockhand loadtest [report.md]     what Dockhand costs this PC (see Load test)
 Dockhand ctl status               page, brightness, every key's action, every service's state
 Dockhand popup                    open or close the on-screen deck
 Dockhand profile export <file>    profile + its pictures -> one .dockhand file
@@ -396,6 +487,10 @@ Decisions that shape the code, and why. New ones get added here.
 | **Missing characters come from another font** (`KeyCanvas.Text`) | The cartoon font only has Latin letters; symbols, Cyrillic or Japanese song titles would show as boxes. | Shipping large fonts. |
 | **Screensaver drawn by the runtime** (`screen` in profile.json) | One picture or GIF spread across all keys like a wallpaper, with an optional clock; while it shows, keys don't upload and the next press only ends it. Sleep after idle still turns the screen off later. It also shows while Windows is locked (`screensaverWhenLocked`, on by default): the deck then ignores presses, and unlocking brings the keys back at once. Windows reports both to the tray's window, so nothing polls. | A screensaver action per key. |
 | **Screenshots via Windows' own shortcuts** | Snipping Tool (Win+Shift+S) and Win+PrintScreen already save and copy; no capture code or extra install. | Own GDI capture. |
+| **ShareNot is run by its command line and watched from outside** (`ShareNotClient`) | [ShareNot](https://github.com/Cosebdd/ShareNot) records GIF and MP4, reads text and edits, and takes commands from a second start of its .exe. It reports nothing back, so a recording is told by the ffmpeg it runs (checked twice a second, only while such a key is visible) and captures by the folder it saves to. Catches: a paused recording looks stopped, and a ShareNot window that is open comes to the front with every command, so keep it in the tray. | Sending ShareNot's hotkeys (breaks when they change), reading its memory, or capturing and encoding here. |
+| **A page's icon and color belong to the page** (`icon`, `color`) | Set once, they show wherever the page does, and keys that lead there follow. A key's own icon still wins. | Setting them again on every key and menu entry. |
+| **Ready-made menus store only differences** (`items` on a menu) | Order, own names and hidden entries are kept by id, and what isn't listed is added at the end. So a later version's new entries appear in menus you have changed. | Turning a ready-made menu into a copy of its entries, which would never get new ones. |
+| **Captures are never cached** | The key with the latest capture shows what was on your screen, so its picture stays in memory only. | The frame cache on disk. |
 | **Toggl synced every 5 minutes, ticking locally** | The free plan allows about 30 requests an hour. One request (today's entries) gives the running timer, its start and today's total; the seconds are counted on the PC. Timers started in the Toggl app or website show up within `syncMinutes` (default 5, a setting on the timer key); presses update at once. | Polling every few seconds like the desktop app. |
 | **PC stats from Windows' own counters** (`SystemStats`) | CPU from kernel times, RAM from memory status, GPU and temperature from performance counters, network from adapter byte counts: no driver, no admin rights, no package such as LibreHardwareMonitor. The catch: temperature is the ACPI thermal zone (a board sensor), not the exact CPU core. | LibreHardwareMonitor (needs admin and a kernel driver). |
 | **Scripts run as `-EncodedCommand`** | Inline PowerShell is passed base64-encoded, so quotes and newlines never break. Scripts run off the input queue, so the key shows "running" and other keys stay responsive. | Writing temp .ps1 files, or quoting on the command line. |
@@ -440,6 +535,16 @@ Decisions that shape the code, and why. New ones get added here.
 | **Key groups are rectangles that only decide the picture** (`pages.*.groups`) | A group joins neighbouring display keys into one picture (clock, PC stats, now playing, text or an image) while every key keeps its own action, so a bigger display never costs a key. Rectangles only, because a picture needs straight edges to be cut cleanly. | Merging keys into one big key with one action. |
 | **Built-in group layouts keep every number and word inside one key** | Backgrounds and pictures run across the gaps between keys (the gap setting says how much of the picture the real gap hides), but text, numbers and icons never do. A test draws every layout on every shape and fails if anything reaches a key's edge. | Letting text run over several keys and trusting the margin. |
 | **An optional action indicator per key on a group's picture** | Off by default for a clean picture; icon, text or both, set for the group and overridable per key, so a key can still say what it does. | Always showing the action's own icon, which would cut up the picture. |
+| **An action names its states, the drawing code gives them a look** (`LiveStateAttribute`, `KeyCanvas.Live`) | A new action gets every look, the per-key colors and the editor's form from one line per state. With live states off, keys draw exactly as before. | Drawing each state by hand in each action. |
+| **Muted is a still red frame; only a finished timer pulses** | Movement means "do something now". A muted mic is often on purpose, so it should be easy to see but not nag. A fully red key is kept for things like a running recording. | Letting every warning pulse. |
+| **Day and night looks replace the deck's style, never a key's own** | The order is deck style, day or night look, the key's own style, so what is set by hand always wins. Text and icons move towards black or white where they couldn't be read; tests check that on every palette. | A second full set of styles per key. |
+| **Album colors tint backgrounds and icons only** | Three colors come from the cover (its largest field, a second one, its most vivid spot), toned down so text stays readable. States, red and amber keep theirs, so a red cover can't hide a muted mic. Tinted pictures aren't kept for the next start. | Recoloring everything. |
+| **Animations run by time, and wait for the deck** (`KeyAnimator`) | A picture is only sent when the deck has taken the last ones, at most 15 a second. A slow deck shows fewer steps, but a page change never takes longer and nothing piles up. Presses count for the new page from the start. | A fixed number of steps, which would lag behind on a slow deck. |
+| **The app file isn't compressed** | Compressed it is 85 MB on disk instead of 215, but unpacks itself into memory at every start. Measured on Windows: 180 MB while running instead of 70 MB. | A smaller `Dockhand.exe`. |
+| **The load test runs the real app on a deck in memory** (`Dockhand loadtest`) | The same measurement works in CI and on any PC, without a deck and without touching the one that is there. It counts processor time rather than elapsed time, so other work on the machine changes little. | Timing single functions, which says nothing about a program that mostly waits. |
+| **Double and long press are added per control, and only those controls wait** (`double`, `long`) | A press can't be told from the first half of a double press before the time is up, so waiting is the price of having one. Controls without extras never pay it, and *Run without waiting* turns it off where running both is fine. | Telling presses apart everywhere, which delays every key. |
+| **One state machine decides what a press was** (`PressSorter`) | It gets the time with every call and has no timers of its own, so every rule is tested without waiting, and actions don't look for double presses themselves (the timer used to). | A timer in each action. |
+| **A knob's release within 20 ms of its press is a bounce** (`KnobFilter`) | Otherwise a bouncing contact would end a long press as it starts. | Taking the first release. |
 | **MSI via InstallKit, for all users, autostart from Task Scheduler** | The installer adds a task that starts Dockhand when you sign in, without the Startup folder's delay. The deck itself runs without admin rights. | Startup folder shortcut. |
 
 ## Brand

@@ -18,7 +18,7 @@ namespace Dockhand.Core.Runtime;
 /// The router: binds the current page's actions to controls, delivers input, renders keys and
 /// uploads only frames that changed. Also implements page switching, brightness and sleep.
 /// </summary>
-public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
+public sealed partial class DeckRuntime : IHostedService, IDeckController, IDeckPages, IDisposable
 {
     private static readonly TimeSpan PressWaitLimit = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan FlashDuration = TimeSpan.FromMilliseconds(600);
@@ -60,6 +60,12 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     private readonly Timer _groupTimer;
     private readonly Dictionary<string, string> _groupStamps = new();
     private IGroupData? _groupData;
+    private readonly object _pressGate = new();
+    private readonly PressSorter<Binding> _presses = new();
+    private readonly Timer _pressTimer;
+    private const long HoldShownAfterMs = 140; // a normal press never shows the frame
+    private static readonly TimeSpan HoldFrame = TimeSpan.FromMilliseconds(80);
+    private static readonly TimeSpan RanDuration = TimeSpan.FromSeconds(1);
 
     public DeckRuntime(DeviceWatcher watcher, ProfileStore profiles, ActionRegistry registry, ServiceSupervisor supervisor,
         FrameCache cache, IServiceProvider provider, ILoggerFactory loggers, PressStats? stats = null, PopupMenus? popups = null)
@@ -79,6 +85,9 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         _idleTimer = new Timer(_ => CheckIdle(), null, IdleCheck, IdleCheck);
         _resumeTimer = new Timer(_ => ReconnectDeck());
         _groupTimer = new Timer(_ => TickGroups(), null, GroupTick, GroupTick);
+        _animator = new KeyAnimator(MovingDeck, SendFrame, SendFace);
+        _visualTimer = new Timer(_ => TickVisuals());
+        _pressTimer = new Timer(_ => TickPresses());
     }
 
     public string CurrentPage { get { lock (_gate) return _page; } }
@@ -86,6 +95,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     /// <summary>Press counts per key, for finding keys that are never used.</summary>
     public PressStats Stats { get; }
     public IReadOnlyList<string> Pages => [.. _profile.Pages.Where(p => p.Value.Pad is null).Select(p => p.Key)];
+    public Page? FindPage(string name) => _profile.Pages.GetValueOrDefault(name) is { Pad: null } page ? page : null;
     public int Brightness { get; private set; }
     public bool IsAsleep { get; private set; }
 
@@ -106,7 +116,9 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        Brightness = _profile.Brightness;
+        _themeLook = _profile.Visuals?.Theme?.At(Clock(), WindowsIsDark);
+        Brightness = PlannedBrightness;
+        _visualTimer.Change(VisualTick, VisualTick);
         _watcher.Connected += OnConnected;
         _watcher.Disconnected += OnDisconnected;
         _profiles.Changed += OnProfileChanged;
@@ -131,6 +143,8 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         foreach (var service in _supervisor.Services)
             service.StateChanged -= OnServiceStateChanged;
         _resumeTimer.Change(Timeout.Infinite, Timeout.Infinite);
+        _visualTimer.Change(Timeout.Infinite, Timeout.Infinite);
+        _animator.Stop();
         _popups?.Cancel();
         List<Binding> bindings;
         lock (_gate)
@@ -150,7 +164,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         session.Connection.Input += input =>
         {
             if (knobs.Accept(input, Environment.TickCount64))
-                OnInput(input);
+                OnInput(input, releases: session.Model.SupportsKeyUp);
             else
                 _log.LogInformation("Ignored {Control} {Kind}: too close to the last press", input.Control, input.Kind);
         };
@@ -166,7 +180,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             if (_page != session.InitialPage && _profile.Pages.ContainsKey(session.InitialPage) && _bindings.Count == 0)
                 _page = session.InitialPage;
         }
-        if (session.Connection.Model is { } model && Brightness != _profile.Brightness)
+        if (Brightness != _profile.Brightness)
             session.Connection.SetBrightness(Brightness);
         CoverWhileLocked(); // first, so the keys never show in between
         // Cached frames were pushed by the watcher already. Actions that run keep running (timers, toggles).
@@ -186,6 +200,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             if (ReferenceEquals(_session, session))
                 _session = null;
         }
+        _animator.Stop();
         _popups?.Cancel(); // nobody can turn its knob any more
         Changed();
     }
@@ -262,11 +277,14 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         bool styleChanged;
         lock (_gate)
         {
-            styleChanged = Slot.StyleKey(_profile.Style) != Slot.StyleKey(profile.Style);
+            styleChanged = Slot.StyleKey(_profile.Style) != Slot.StyleKey(profile.Style)
+                || (_profile.Visuals?.LiveStates ?? true) != (profile.Visuals?.LiveStates ?? true)
+                || _profile.Visuals?.Album?.Keys != profile.Visuals?.Album?.Keys || _profile.Visuals?.Album?.Strength != profile.Visuals?.Album?.Strength;
             _profile = profile;
         }
-        if (profile.Brightness != Brightness)
-            SetBrightness(profile.Brightness);
+        TickVisuals(); // a new day or night look shows at once
+        if (PlannedBrightness != Brightness)
+            SetBrightness(PlannedBrightness);
         SyncPads();
         var page = profile.Pages.ContainsKey(CurrentPage) ? CurrentPage : profile.FirstPage;
         ShowPage(page, pushCached: false, onlyChanged: page == CurrentPage);
@@ -377,10 +395,17 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         List<Binding> removed = [];
         List<Binding> added = [];
         _popups?.Cancel(); // it belongs to a control of the page before
+        if (!onlyChanged || !string.Equals(page, CurrentPage, StringComparison.OrdinalIgnoreCase))
+            DropPress();
         lock (_groupStamps)
             _groupStamps.Clear();
         foreach (var kind in definition.Groups?.Select(g => g.Show).Distinct() ?? [])
             Groups?.Prepare(kind);
+
+        var moves = pushCached && page != CurrentPage && !IsScreensaverOn && Motion.Page != MotionSettings.None && MovingDeck() is not null;
+        if (moves)
+            _animator.ChangeAll(Motion.Page, Motion.Pictures, DirectionTo(page));
+        List<(int Key, byte[] Jpeg)> cached = [];
 
         lock (_gate)
         {
@@ -392,6 +417,12 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             {
                 foreach (var (key, jpeg) in _cache.Load(session.Model, page))
                 {
+                    if (moves)
+                    {
+                        cached.Add((key, jpeg));
+                        session.CachedKeys.Add(key);
+                        continue;
+                    }
                     var hash = FrameCache.Hash(jpeg);
                     if (session.SentHashes.GetValueOrDefault(key) == hash)
                         continue;
@@ -422,6 +453,12 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             }
         }
 
+        foreach (var (key, jpeg) in cached)
+        {
+            // Not drawn live yet, so it may be out of date: it moves in, and the live picture replaces it.
+            if (KeyRenderer.FromDevice(session!.Model, jpeg) is { } picture && !_animator.Show(key, new KeyFace(picture, Final: false)))
+                SendFrame(key, jpeg);
+        }
         foreach (var binding in removed)
             _ = binding.DisappearAsync();
         Changed();
@@ -443,7 +480,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         List<Binding> removed = [], added = [];
         lock (_gate)
         {
-            var wanted = _profile.PadSlots().Where(p => p.Slot.Action.Length > 0 || p.Slot.Menu is not null)
+            var wanted = _profile.PadSlots().Where(p => p.Slot.Action.Length > 0 || p.Slot.Menu is not null || p.Slot.Extras.Any())
                 .ToDictionary(p => Control.Key(p.Index), p => p.Slot);
             foreach (var control in _bindings.Keys.Where(c => c.Index >= InputBinding.PadBase).ToList())
             {
@@ -479,7 +516,13 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
 
     /// <summary>A key that only opens a menu shows the menu's icon, so it changes with the menu.</summary>
     private string? FingerprintOf(Slot? slot) => slot is null ? null
-        : slot.Fingerprint + (_registry.DisplayOf(slot) is { } shown ? $"\u0001shows {shown.Fingerprint}" : "") + (slot.Action.Length == 0 && _profile.FindMenu(slot.Menu) is { } menu ? $"\u0001{menu.Show}|{menu.Icon}|{menu.Color}" : "");
+        : slot.Fingerprint + (_registry.DisplayOf(slot) is { } shown ? $"\u0001shows {shown.Fingerprint}" : "") + (slot.Action.Length == 0 && _profile.FindMenu(slot.Menu) is { } menu ? $"\u0001{menu.Show}|{menu.Icon}|{menu.Color}" : "")
+        + (PressMarks.Shows(slot, _profile.Presses) ? "\u0001marks" : "") + PageLookOf(slot.Action, slot.Settings) + PageLookOf(slot.Display?.Action, slot.Display?.Settings);
+
+    /// <summary>A "Go to page" key takes on the page's icon and color, so it changes with them.</summary>
+    private string PageLookOf(string? action, JsonElement? settings) =>
+        action == "deck.page" && settings is { ValueKind: JsonValueKind.Object } s && s.TryGetProperty("page", out var name) && name.ValueKind == JsonValueKind.String
+            && FindPage(name.GetString()!) is { } page ? $"\u0001page {page.Icon}|{page.Color}" : "";
 
     private Binding CreateBinding(Control control, Slot slot)
     {
@@ -487,9 +530,11 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         if (slot is { Action.Length: 0, Menu: { } name })
         {
             var menu = _profile.FindMenu(name);
-            binding = new Binding(this, control, slot, new MenuKeyAction(name, menu, _popups?.Kind(menu?.Show)) { Title = slot.Title }, [], _log) { Fingerprint = FingerprintOf(slot) };
+            var kind = _popups?.Kind(menu?.Show);
+            var state = kind?.KeyState is { } type ? (IMenuKeyState)ActivatorUtilities.CreateInstance(_provider, type) : null;
+            binding = new Binding(this, control, slot, new MenuKeyAction(name, menu, kind, state) { Title = slot.Title }, [], _log) { Fingerprint = FingerprintOf(slot) };
         }
-        else if (slot.Action.Length == 0 && _registry.DisplayOf(slot) is not null)
+        else if (slot.Action.Length == 0 && (_registry.DisplayOf(slot) is not null || slot.Extras.Any()))
             binding = new Binding(this, control, slot, new DisplayOnlyAction(), [], _log) { Fingerprint = FingerprintOf(slot) };
         else
         {
@@ -554,15 +599,15 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             SetPreview(key, null);
             if (session is null)
                 continue;
-            var jpeg = KeyRenderer.Render(session.Model, c => c.Clear(SKColors.Black));
-            Upload(session, page, key, jpeg, cache: false);
+            Present(session, page, key, KeyRenderer.Record(c => c.Clear(SKColors.Black), null, out _), cache: false);
             _cache.Delete(session.Model, page, key);
         }
     }
 
     // ---- input ----
 
-    private void OnInput(InputEvent input)
+    /// <summary><paramref name="releases"/> is false for decks that never say when a key is let go; they have no long press.</summary>
+    private void OnInput(InputEvent input, bool releases = true)
     {
         Interlocked.Exchange(ref _lastInputTicks, Environment.TickCount64);
         if (LockCovers)
@@ -588,9 +633,186 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         Binding? binding;
         lock (_gate)
             _bindings.TryGetValue(input.Control, out binding);
+        if (input.Kind == InputKind.Down && input.Control.HasDisplay && binding is not null && Motion.Press != MotionSettings.None)
+            _animator.Press(input.Control.Index, Motion.Press);
+        if (input.Kind != InputKind.Turn && SortPress(input, binding, releases))
+            return;
+        Deliver(input, binding, releases);
+    }
+
+    // ---- double and long press ----
+
+    /// <summary>
+    /// Holds a press back while it can still become a double or long one. False = the input does what
+    /// it always did, at once: controls without extra presses, and everything an open menu takes.
+    /// </summary>
+    private bool SortPress(InputEvent input, Binding? binding, bool releases)
+    {
+        var now = Environment.TickCount64;
+        if (input.Kind == InputKind.Up)
+        {
+            IReadOnlyList<(PressKind, Binding)> ended;
+            bool mine;
+            lock (_pressGate)
+                ended = _presses.Up(input.Control, now, out mine);
+            RunPresses(ended);
+            if (mine)
+                binding?.RequestRedraw(); // takes the frame off
+            return mine;
+        }
+
+        // An open menu comes first: its knob chooses at once, and its opener closes it. Unless this is the
+        // second half of a double press whose first half opened the menu.
+        bool second;
+        lock (_pressGate)
+            second = _presses.ExpectsSecond(input.Control, now);
+        if (binding?.HasExtras != true || (!second && _popups?.Handle(input, null, null) == true))
+        {
+            IReadOnlyList<(PressKind, Binding)> before;
+            lock (_pressGate)
+                before = _presses.Settle();
+            RunPresses(before);
+            return binding?.HasExtras == true;
+        }
+
+        var (slot, settings) = (binding.Slot, _profile.Presses ?? new PressSettings());
+        var own = binding.Action.OwnExtraPress is not null;
+        var plan = new PressPlan(slot.Double is not null || own, releases && (slot.Long is not null || own), slot.PressAtOnce || !slot.Extras.Any(),
+            settings.DoubleWindow, settings.LongHold);
+        IReadOnlyList<(PressKind, Binding)> run;
+        lock (_pressGate)
+            run = _presses.Down(input.Control, plan, binding, now);
+        RunPresses(run);
+        return true;
+    }
+
+    private void TickPresses()
+    {
+        try
+        {
+            IReadOnlyList<(PressKind, Binding)> run;
+            lock (_pressGate)
+                run = _presses.Tick(Environment.TickCount64);
+            RunPresses(run);
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "A double or long press failed");
+        }
+    }
+
+    /// <summary>Runs what has been decided, outside the lock, and sets the clock for the next decision.</summary>
+    private void RunPresses(IReadOnlyList<(PressKind Kind, Binding Binding)> presses)
+    {
+        lock (_pressGate)
+        {
+            var now = Environment.TickCount64;
+            var due = _presses.DueAt(now);
+            var wait = due is { } at ? TimeSpan.FromMilliseconds(Math.Max(1, at - now)) : Timeout.InfiniteTimeSpan;
+            if (_presses.Holding is { } hold && _profile.Presses?.Progress != false && hold.Control.HasDisplay)
+            {
+                if (now - hold.Since >= HoldShownAfterMs)
+                    BindingOf(hold.Control)?.RequestRedraw();
+                if (wait == Timeout.InfiniteTimeSpan || wait > HoldFrame)
+                    wait = HoldFrame;
+            }
+            _pressTimer.Change(wait, Timeout.InfiniteTimeSpan);
+        }
+        foreach (var (kind, binding) in presses)
+        {
+            var control = binding.Control;
+            switch (kind)
+            {
+                case PressKind.Press:
+                    Deliver(new InputEvent(control, InputKind.Down), binding, releases: true);
+                    Deliver(new InputEvent(control, InputKind.Up), binding, releases: true);
+                    break;
+                case PressKind.Double:
+                    RunExtra(binding, binding.Slot.Double, "Double press");
+                    break;
+                default:
+                    RunExtra(binding, binding.Slot.Long, "Long press");
+                    break;
+            }
+        }
+    }
+
+    private void RunExtra(Binding binding, ExtraPress? press, string how)
+    {
+        var control = binding.Control;
+        var style = KeyStyle.Merge(DeckStyle, binding.Slot.Style);
+        _log.LogInformation("{How} on {Control}: {What}", how, control, press is null ? binding.Action.OwnExtraPress : press.Menu ?? press.Action);
+        Stats.Count(CurrentPage, control, binding.Slot.Action);
+        if (press is null)
+        {
+            binding.Enqueue(() => binding.Action.OnOwnExtraPressAsync());
+            return;
+        }
+        // An action can bring a menu along, as it does on a key.
+        var (menu, shown) = press.Menu is { } set ? (set, _profile.FindMenu(set))
+            : _popups is not null && _registry.Get(press.Action) is { Menu: { } kind, Placement: not ActionPlacement.Knob } action ? MenuOfKind(kind, action.DisplayName) : (null, null);
+        if (menu is not null)
+        {
+            // Sorted presses never leave a release behind, so the menu gets it here.
+            var opened = _popups?.Handle(new InputEvent(control, InputKind.Down), menu, shown, style);
+            _popups?.Handle(new InputEvent(control, InputKind.Up), null, null);
+            if (opened != true)
+                ((IActionHost)binding).Flash(success: false);
+            return;
+        }
+        if (press.Action.Length == 0)
+            return;
+        if (_profile.Presses?.ShowRan != false)
+        {
+            try
+            {
+                var (face, _) = ActionFaces.Of(press, _profile, _registry, _provider);
+                if (control.HasDisplay && control.Index < InputBinding.PadBase)
+                    binding.ShowRan(face, RanDuration);
+                else
+                    _popups?.Note(face, control.Index >= InputBinding.PadBase ? $"{how} on a pad" : $"{how}, {control.Type.ToString().ToLowerInvariant()} {control.Index + 1}", DeckStyle);
+            }
+            catch (Exception ex)
+            {
+                _log.LogWarning(ex, "Can't show what the {How} on {Control} runs", how, control); // the press still counts
+            }
+        }
+        binding.Enqueue(() => PressAsync(press.Action, press.Settings, ok => ((IActionHost)binding).Flash(ok)));
+    }
+
+    private Binding? BindingOf(Control control)
+    {
+        lock (_gate)
+            return _bindings.GetValueOrDefault(control);
+    }
+
+    /// <summary>Forgets a press that isn't decided yet: another page, or nothing may run now.</summary>
+    private void DropPress()
+    {
+        lock (_pressGate)
+            _presses.Drop();
+    }
+
+    /// <summary>How far the hold is that a key shows, from 0 to 1, or null.</summary>
+    private float? HoldPart(Binding binding)
+    {
+        if (_profile.Presses?.Progress == false)
+            return null;
+        lock (_pressGate)
+        {
+            if (_presses.Holding is not { } hold || hold.Control != binding.Control)
+                return null;
+            var held = Environment.TickCount64 - hold.Since;
+            return held < HoldShownAfterMs ? null : Math.Clamp((float)held / hold.LongMs, 0, 1);
+        }
+    }
+
+    /// <summary>Does a normal input at once: opens the control's menu, or passes it to the action.</summary>
+    private void Deliver(InputEvent input, Binding? binding, bool releases)
+    {
         var wasOpen = _popups?.IsOpen == true;
         var (menuName, menu, onTurn) = MenuFor(input, binding?.Slot);
-        if (_popups?.Handle(input, menuName, menu, KeyStyle.Merge(_profile.Style, binding?.Slot.Style), onTurn) == true)
+        if (_popups?.Handle(input, menuName, menu, KeyStyle.Merge(DeckStyle, binding?.Slot.Style), onTurn) == true)
         {
             if (!wasOpen && input.Kind == InputKind.Down && binding is not null)
                 Stats.Count(CurrentPage, input.Control, binding.Slot.Action);
@@ -599,12 +821,11 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         if (binding is null)
             return;
 
-        var model = _session?.Model;
         switch (input.Kind)
         {
             case InputKind.Down:
                 Stats.Count(CurrentPage, input.Control, binding.Slot.Action);
-                binding.Enqueue(() => binding.PressAsync(synthesiseUp: model is { SupportsKeyUp: false }));
+                binding.Enqueue(() => binding.PressAsync(synthesiseUp: !releases));
                 break;
             case InputKind.Up:
                 binding.Enqueue(() => binding.Action.OnKeyUpAsync());
@@ -618,22 +839,25 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
 
     /// <summary>
     /// The menu an input opens: the one set on the control, or the one a knob's action brings along
-    /// (<see cref="DeckActionRegistration.Menu"/>). That one is turned with the same knob, and looks and
+    /// (<see cref="DeckActionRegistration.Menu"/>). A knob turns that one itself. It looks and
     /// offers what the profile's menu of this kind says, if there is one.
     /// </summary>
     private (string? Name, DeckMenu? Menu, bool OnTurn) MenuFor(InputEvent input, Slot? slot)
     {
         var set = (slot?.Menu, _profile.FindMenu(slot?.Menu), false);
-        if (slot is null || input.Control.Type != ControlType.Knob || input.Kind == InputKind.Up
+        if (slot is null || input.Kind == InputKind.Up || (input.Control.Type != ControlType.Knob && input.Kind != InputKind.Down)
             || (input.Kind == InputKind.Down && slot.Menu is not null)
-            || _registry.Get(slot.Action) is not { Menu: { } kind } action)
+            || _registry.Get(slot.Action) is not { Menu: { } kind } action
+            || (action.Placement == ActionPlacement.Knob) != (input.Control.Type == ControlType.Knob))
             return set;
-        bool Fits(DeckMenu? m) => string.Equals(m?.Show, kind, StringComparison.OrdinalIgnoreCase);
-        var (name, menu) = Fits(set.Item2) ? (slot.Menu!, set.Item2!)
-            : _profile.Menus.FirstOrDefault(m => Fits(m.Value)) is { Value: { } own } found ? (found.Key, own)
-            : (action.DisplayName, new DeckMenu { Show = kind });
-        return (name, menu with { Knob = input.Control.Index }, true);
+        var (name, menu) = string.Equals(set.Item2?.Show, kind, StringComparison.OrdinalIgnoreCase) ? (slot.Menu!, set.Item2!) : MenuOfKind(kind, action.DisplayName);
+        return input.Control.Type == ControlType.Knob ? (name, menu with { Knob = input.Control.Index }, true) : (name, menu, false);
     }
+
+    /// <summary>The profile's first menu of a kind, or a plain one if it has none.</summary>
+    private (string Name, DeckMenu Menu) MenuOfKind(string kind, string name) =>
+        _profile.Menus.FirstOrDefault(m => string.Equals(m.Value?.Show, kind, StringComparison.OrdinalIgnoreCase)) is { Value: { } own } found ? (found.Key, own)
+        : (name, new DeckMenu { Show = kind });
 
     public Task PressAsync(string actionId, JsonElement? settings, CancellationToken cancellationToken = default) =>
         PressAsync(actionId, settings, flash: null, cancellationToken);
@@ -666,7 +890,9 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     {
         StopScreensaver(resync: false);
         _popups?.Cancel();
+        DropPress();
         IsAsleep = true;
+        _animator.Stop();
         _sleptWhileLocked = _locked;
         _session?.Connection.Sleep();
         Changed();
@@ -701,6 +927,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         {
             _sleptWhileLocked = false;
             _popups?.Cancel();
+            DropPress();
             CoverWhileLocked();
             return;
         }
@@ -747,7 +974,9 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
                 return;
             IsScreensaverOn = true;
         }
+        _animator.Stop();
         _popups?.Cancel();
+        DropPress();
         var settings = _profile.Screen ?? new ScreenSettings();
         var (columns, rows) = SaverGrid(_session?.Model.DisplayKeys ?? KeysWithoutModel);
         var interval = SaverInterval(settings, settings.Tiles(columns, rows));
@@ -975,7 +1204,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         return (first?.Shown as Connect.ExternalAction)?.GroupFace();
     }
 
-    private static int ColumnsOf(int displayKeys) => displayKeys <= 6 ? 3 : 5;
+    internal static int ColumnsOf(int displayKeys) => displayKeys <= 6 ? 3 : 5;
 
     /// <summary>The group of the current page this key belongs to, with its cell in it.</summary>
     private (KeyGroup Group, int Column, int Row)? GroupOf(int key, int displayKeys)
@@ -992,8 +1221,9 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     {
         var frame = GroupFrame.Take(member.Group, Groups, DateTime.Now, AppFaceOf(member.Group));
         void Draw(KeyCanvas c) => GroupPainter.Draw(c, member.Group, member.Column, member.Row, frame);
-        SetPreview(key, KeyRenderer.RenderPreviewPng(Draw, style: _profile.Style));
-        Upload(session, page, key, KeyRenderer.Render(session.Model, Draw, _profile.Style), cache: false);
+        var picture = KeyRenderer.Record(Draw, DeckStyle, out _);
+        SetPreview(key, KeyRenderer.RenderPreviewPng(c => c.Canvas.DrawPicture(picture)));
+        Present(session, page, key, picture, cache: false);
     }
 
     /// <summary>Five times a second, which is cheap because nothing is drawn unless it changed: draws a group again when what it shows has changed (the minute, a reading, the song).</summary>
@@ -1066,14 +1296,24 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             return; // drawn again when the screensaver ends
         var grouped = GroupOf(control.Index, session?.Model.DisplayKeys ?? KeysWithoutModel);
         var live = binding.ShownReady || grouped is not null;
-        var style = KeyStyle.Merge(_profile.Style, binding.Slot.Style);
+        var style = grouped is null ? StyleOf(binding.Slot, binding.Shown, control.Index, session?.Model.DisplayKeys ?? KeysWithoutModel)
+            : KeyStyle.Merge(DeckStyle, binding.Slot.Style);
+        var (hold, ran) = (HoldPart(binding), binding.Ran);
+        var marks = PressMarks.Shows(binding.Slot, _profile.Presses, grouped is not null);
         Action<KeyCanvas> draw = canvas =>
         {
+            if (ran is not null)
+            {
+                PressMarks.DrawRan(canvas, ran);
+                DrawStatus(canvas, binding, true);
+                return;
+            }
             if (grouped is { } member)
             {
                 // The group draws the picture; the key keeps its action, and can say which one on top.
                 GroupPainter.Draw(canvas, member.Group, member.Column, member.Row, GroupFrame.Take(member.Group, Groups, DateTime.Now, AppFaceOf(member.Group)),
                     GroupPainter.IndicatorOf(binding.Slot, member.Group, _registry));
+                DrawPresses();
                 DrawStatus(canvas, binding, true);
                 return;
             }
@@ -1083,33 +1323,48 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
                 binding.Shown.RenderPlaceholder(canvas);
             if (live && binding.Slot.Menu is not null && binding.Flash is null)
                 MenuKeyAction.DrawSign(canvas);
+            DrawPresses();
             DrawStatus(canvas, binding, live);
+
+            void DrawPresses()
+            {
+                if (marks && binding.Flash is null)
+                    PressMarks.Draw(canvas, binding.Slot);
+                if (hold is { } part)
+                    PressMarks.DrawHold(canvas, part);
+            }
         };
-        byte[]? jpeg = null;
+        SKPicture picture;
+        string? state = null;
+        var pulses = false;
         try
         {
-            if (session is not null)
-                jpeg = KeyRenderer.Render(session.Model, draw, style);
-            if (preview)
-                SetPreview(control.Index, KeyRenderer.RenderPreviewPng(draw, style: style));
+            picture = KeyRenderer.Record(draw, style, out var drawn);
+            (state, pulses) = (binding.Flash is null ? drawn.State : null, drawn.Pulses);
         }
         catch (Exception ex)
         {
             binding.Log.LogError(ex, "Render failed on {Control}", control);
             var message = ex.GetBaseException().Message;
-            if (session is not null)
-                jpeg = KeyRenderer.Render(session.Model, c => ErrorFrame(c, message));
-            if (preview)
-                SetPreview(control.Index, KeyRenderer.RenderPreviewPng(c => ErrorFrame(c, message)));
+            picture = KeyRenderer.Record(c => ErrorFrame(c, message), null, out _);
             live = false;
         }
-        if (session is not null && jpeg is not null && !IsScreensaverOn && !KeepCachedFrame(session, binding, control.Index, live))
-            Upload(session, CurrentPage, control.Index, jpeg, cache: grouped is null && live && binding.Flash is null && !binding.Shown.IsAnimated);
+        if (preview)
+            SetPreview(control.Index, KeyRenderer.RenderPreviewPng(c => c.Canvas.DrawPicture(picture)));
+        if (pulses)
+            binding.RedrawAfter(KeyCanvas.PulseFrame);
+        lock (_gate)
+        {
+            if (!ReferenceEquals(_bindings.GetValueOrDefault(control), binding))
+                return; // the page changed while this was drawn
+        }
+        if (session is not null && !IsScreensaverOn && !KeepCachedFrame(session, binding, control.Index, live))
+            Present(session, CurrentPage, control.Index, picture, cache: grouped is null && live && !pulses && style?.Album is null && binding.Flash is null && hold is null && ran is null && !binding.Shown.IsAnimated, state);
     }
 
     private bool KeepCachedFrame(DeckSession session, Binding binding, int key, bool live)
     {
-        if (live || binding.Flash is not null || binding.ShownDependencies.Any(d => d.State == ServiceState.Unhealthy))
+        if (live || binding.Flash is not null || binding.Ran is not null || binding.ShownDependencies.Any(d => d.State == ServiceState.Unhealthy))
             return false;
         lock (_gate)
             return session.CachedKeys.Contains(key);
@@ -1183,6 +1438,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         if (IsAsleep)
             Wake();
         _testing = true; // what the actions draw meanwhile is dropped; Resync draws it all again
+        _animator.Stop();
         for (var key = 0; key < session.Model.DisplayKeys; key++)
         {
             var k = key;
@@ -1248,7 +1504,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         sb.AppendLine(session is null ? "Device: not connected" : $"Device: {session.Model}");
         sb.AppendLine($"Page: {CurrentPage}   Brightness: {Brightness}%   Asleep: {IsAsleep}");
         foreach (var binding in SnapshotBindings().OrderBy(b => b.Control.Type).ThenBy(b => b.Control.Index))
-            sb.AppendLine($"  {binding.Control,-8} {binding.Slot.Action}{(binding.Slot.Menu is { } menu ? $"  opens '{menu}'" : "")}{(binding.DependenciesReady ? "" : "  (waiting for services)")}");
+            sb.AppendLine($"  {binding.Control,-8} {binding.Slot.Action}{(binding.Slot.Menu is { } menu ? $"  opens '{menu}'" : "")}{(binding.Slot.Double is { } twice ? $"  double: {twice.Menu ?? twice.Action}" : "")}{(binding.Slot.Long is { } hold ? $"  long: {hold.Menu ?? hold.Action}" : "")}{(binding.DependenciesReady ? "" : "  (waiting for services)")}");
         sb.AppendLine("Services:");
         foreach (var service in _supervisor.Services)
             sb.AppendLine($"  {service.Name,-24} {service.State}{(service.StatusMessage is { } m ? "  " + m : "")}");
@@ -1258,7 +1514,10 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     public void Dispose()
     {
         _idleTimer.Dispose();
+        _visualTimer.Dispose();
+        _animator.Dispose();
         _groupTimer.Dispose();
+        _pressTimer.Dispose();
         _saverTimer?.Dispose();
     }
 
@@ -1271,7 +1530,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         private readonly List<Timer> _timers = [];
         private Task _tail = Task.CompletedTask;
         private int _redrawQueued;
-        private Timer? _flashTimer;
+        private Timer? _flashTimer, _pulseTimer, _ranTimer;
         private bool _gone;
 
         public Binding(DeckRuntime runtime, Control control, Slot slot, DeckAction action, DeckService[] dependencies, ILogger log)
@@ -1323,6 +1582,13 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         public ILogger Log { get; }
         public IDeckController Deck => _runtime;
         public bool? Flash { get; private set; }
+
+        /// <summary>True if a double or long press does something here.</summary>
+        public bool HasExtras => Slot.Extras.Any() || Action.OwnExtraPress is not null;
+
+        /// <summary>What a double or long press just ran, while the key shows it.</summary>
+        public ActionFace? Ran { get; private set; }
+
         public object RenderGate { get; } = new();
         public bool DependenciesReady => Dependencies.All(d => d.IsReady);
 
@@ -1386,6 +1652,16 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             });
         }
 
+        /// <summary>One more drawing after a while, for keys that pulse. Asking again moves it.</summary>
+        public void RedrawAfter(TimeSpan time)
+        {
+            lock (_gate)
+            {
+                if (!_gone)
+                    (_pulseTimer ??= new Timer(_ => RequestRedraw())).Change(time, Timeout.InfiniteTimeSpan);
+            }
+        }
+
         void IActionHost.Redraw() => RequestRedraw();
 
         void IActionHost.RedrawEvery(TimeSpan interval)
@@ -1409,6 +1685,23 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             }, null, FlashDuration, Timeout.InfiniteTimeSpan);
         }
 
+        public void ShowRan(ActionFace face, TimeSpan time)
+        {
+            lock (_gate)
+            {
+                if (_gone)
+                    return;
+                Ran = face;
+                _ranTimer?.Dispose();
+                _ranTimer = new Timer(_ =>
+                {
+                    Ran = null;
+                    RequestRedraw();
+                }, null, time, Timeout.InfiniteTimeSpan);
+            }
+            RequestRedraw();
+        }
+
         public async Task DisappearAsync()
         {
             Task tail;
@@ -1421,6 +1714,8 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
                     timer.Dispose();
                 _timers.Clear();
                 _flashTimer?.Dispose();
+                _pulseTimer?.Dispose();
+                _ranTimer?.Dispose();
                 tail = _tail;
             }
             try

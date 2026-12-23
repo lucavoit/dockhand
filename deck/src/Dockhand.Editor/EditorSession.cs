@@ -26,6 +26,7 @@ public sealed partial class EditorSession : IDisposable
         Paths = paths;
         Document = new ProfileDocument(paths.ProfilePath);
         Catalog = catalog ?? new ActionCatalogView();
+        Catalog.UseProfile(() => Document.Profile);
         Page = Document.Profile.FirstPage;
     }
 
@@ -116,6 +117,8 @@ public sealed partial class EditorSession : IDisposable
             return;
         EditingDeckStyle = false;
         EditingMenu = null;
+        if (control != Selected)
+            (_row, ChoosingExtra) = (ControlRow.Press, false);
         Selected = control;
         Changed?.Invoke();
     }
@@ -139,13 +142,14 @@ public sealed partial class EditorSession : IDisposable
         // The menu a press opens doesn't belong to the action, so it survives a new one.
         // The picture the key shows is its own choice too, so it survives a new action.
         if (actionId is null)
-            Document.Set(Page, control, current is { Menu: not null } or { Display: not null } or { Chord: not null } or { TurnLeft: not null } or { TurnRight: not null }
-                ? new Slot { Menu = current.Menu, Title = current.Title, Style = current.Style, Display = current.Display, Chord = current.Chord, TurnLeft = current.TurnLeft, TurnRight = current.TurnRight } : null);
+            Document.Set(Page, control, current is { Menu: not null } or { Display: not null } or { Chord: not null } or { TurnLeft: not null } or { TurnRight: not null } or { Double: not null } or { Long: not null }
+                ? new Slot { Double = current.Double, Long = current.Long, PressAtOnce = current.PressAtOnce, Marks = current.Marks, Menu = current.Menu, Title = current.Title, Style = current.Style, Display = current.Display, Chord = current.Chord, TurnLeft = current.TurnLeft, TurnRight = current.TurnRight } : null);
         else if (current?.Action != actionId)
             Document.Set(Page, control, new Slot
             {
                 Action = actionId, Title = current?.Title, Menu = current?.Menu, Display = current?.Display,
                 Chord = current?.Chord, TurnLeft = current?.TurnLeft, TurnRight = current?.TurnRight,
+                Double = current?.Double, Long = current?.Long, PressAtOnce = current?.PressAtOnce ?? false, Marks = current?.Marks,
             });
         Changed?.Invoke();
     }
@@ -325,7 +329,7 @@ public sealed partial class EditorSession : IDisposable
             return;
         slot = slot is null ? new Slot() : Clone(slot);
         slot.Display = actionId is null ? null : new SlotDisplay { Action = actionId };
-        Document.Set(Page, control, slot.Action.Length == 0 && slot.Menu is null && slot.Display is null ? null : slot);
+        Document.Set(Page, control, slot.Action.Length == 0 && slot.Menu is null && slot.Display is null && !slot.Extras.Any() ? null : slot);
         Changed?.Invoke();
     }
 
@@ -347,7 +351,7 @@ public sealed partial class EditorSession : IDisposable
             return;
         slot = slot is null ? new Slot() : Clone(slot);
         slot.Menu = menu;
-        Document.Set(Page, control, slot.Action.Length == 0 && menu is null && slot.Display is null or { Action.Length: 0 } ? null : slot);
+        Document.Set(Page, control, slot.IsEmpty ? null : slot);
         Changed?.Invoke();
     }
 
@@ -532,6 +536,12 @@ public sealed partial class EditorSession : IDisposable
     public void SetPageApps(IEnumerable<string> apps)
     {
         Document.SetPageApps(Page, apps);
+        Changed?.Invoke();
+    }
+
+    public void SetPageLook(string page, string? icon, string? color)
+    {
+        Document.SetPageLook(page, icon, color);
         Changed?.Invoke();
     }
 

@@ -29,11 +29,12 @@ internal static class RemotePage
   #pages button.on { color:#111; background:var(--amber); border-color:var(--amber); font-weight:600; }
   #keys { width:100%; max-width:520px; display:grid; gap:12px; }
   .key { aspect-ratio:1; border-radius:18px; background:#000; border:0; padding:0; overflow:hidden; box-shadow:0 4px 18px #0006; transition:transform .08s; }
-  .key img { width:100%; height:100%; display:block; }
-  .key:active { transform:scale(.94); }
+  .key, .btn, .press { touch-action:none; -webkit-touch-callout:none; -webkit-user-select:none; }
+  .key img { width:100%; height:100%; display:block; pointer-events:none; }
+  .key.held { transform:scale(.94); }
   .row { width:100%; max-width:520px; display:flex; gap:12px; margin-top:12px; }
   .btn { flex:1; height:54px; border-radius:14px; border:1px solid var(--line); background:var(--card); color:var(--text); font:inherit; font-weight:600; }
-  .btn:active { background:#1d212c; }
+  .btn.held, .knob button.held { background:#1d212c; }
   .knob { flex:1; display:flex; align-items:center; justify-content:space-between; background:var(--card); border:1px solid var(--line); border-radius:999px; padding:4px; }
   .knob button { width:44px; height:44px; border-radius:50%; border:0; background:#1d212c; color:var(--text); font-size:18px; }
   .knob button.press { width:auto; flex:1; margin:0 6px; border-radius:999px; font-size:13px; color:var(--dim); }
@@ -62,26 +63,44 @@ async function api(path, body) {
   if (r.status === 401) throw new Error("auth");
   return r.json();
 }
-const input = (control, index, kind, delta) => { navigator.vibrate?.(12); api("/api/input", { control, index, kind, delta }).then(poll); };
+// One after the other: a release must never overtake its press.
+let sending = Promise.resolve();
+const input = (control, index, kind, delta) => {
+  if (kind !== "up") navigator.vibrate?.(12);
+  sending = sending.then(() => api("/api/input", { control, index, kind, delta })).catch(() => {});
+  sending.then(poll);
+};
+// A finger on a key is a finger on the deck: down, held, up. So double and long presses work here too.
+function pressable(b, control, index) {
+  let held = false;
+  const up = () => { if (held) { held = false; b.classList.remove("held"); input(control, index, "up"); } };
+  b.onpointerdown = e => {
+    if (e.button || held) return;
+    held = true; b.classList.add("held"); b.setPointerCapture?.(e.pointerId); input(control, index, "down");
+  };
+  b.onpointerup = b.onpointercancel = b.onlostpointercapture = up;
+  b.oncontextmenu = e => e.preventDefault();
+  b.onkeydown = e => { if (!e.repeat && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); input(control, index, "press"); } };
+}
 function build(s) {
   const cols = s.keys <= 6 ? 3 : 5;
   $("keys").style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
   $("keys").innerHTML = "";
   for (let i = 0; i < s.keys; i++) {
     const b = document.createElement("button"); b.className = "key"; b.id = "k" + i;
-    b.innerHTML = "<img alt=''>"; b.onclick = () => input("key", i, "press"); $("keys").append(b);
+    b.innerHTML = "<img alt=''>"; pressable(b, "key", i); $("keys").append(b);
   }
   $("buttons").innerHTML = ""; $("buttonsLabel").style.display = s.buttons ? "" : "none";
   for (let i = 0; i < s.buttons; i++) {
     const b = document.createElement("button"); b.className = "btn"; b.textContent = i + 1;
-    b.onclick = () => input("button", i, "press"); $("buttons").append(b);
+    pressable(b, "button", i); $("buttons").append(b);
   }
   $("knobs").innerHTML = ""; $("knobsLabel").style.display = s.knobs ? "" : "none";
   for (let i = 0; i < s.knobs; i++) {
     const k = document.createElement("div"); k.className = "knob";
     k.innerHTML = "<button>‹</button><button class='press'>" + (i + 1) + "</button><button>›</button>";
     const [l, p, r] = k.children;
-    l.onclick = () => input("knob", i, "turn", -1); p.onclick = () => input("knob", i, "press"); r.onclick = () => input("knob", i, "turn", 1);
+    l.onclick = () => input("knob", i, "turn", -1); pressable(p, "knob", i); r.onclick = () => input("knob", i, "turn", 1);
     $("knobs").append(k);
   }
 }

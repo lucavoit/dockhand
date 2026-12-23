@@ -6,6 +6,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Dockhand.Core.Actions;
 using Dockhand.Core.Configuration;
+using Dockhand.Core.Popups;
 using DeckControl = Dockhand.Device.Control;
 
 namespace Dockhand.Editor;
@@ -87,8 +88,11 @@ internal sealed partial class Inspector
                 id => _session.ChangeMenu(name, m => m with { Source = id.Length == 0 ? null : id })));
         }
         else if (kind is not null && _session.Catalog.Options(kind) is { } source)
-            Section("Show only", "In this order. Leave it empty to show all, the ones used today first.").Children.Add(
-                Picks(source, () => _session.MenuOf(name)?.Items ?? [], items => _session.ChangeMenu(name, m => m with { Items = items.Count == 0 ? null : items })));
+            BuildProjects(name, source);
+        else if (kind is not null && _session.Catalog.Entries(kind, _session.Document.Profile) is { } fixedEntries)
+            BuildArranged(name, fixedEntries);
+        else if (menu.Show == "media")
+            Section("Entries", "This menu has no list. A turn to the right plays the next song, to the left the previous one.");
 
         var looks = kind?.Looks.Count > 1;
         if (!readyMade || looks)
@@ -163,7 +167,7 @@ internal sealed partial class Inspector
 
     private StackPanel? _entryRows;
     private Border? _entryHint;
-    private Action<Action<List<Slot>>>? _changeEntries;
+    private Action<int, int>? _moveEntry;
     private Action? _showEntries;
 
     /// <summary>
@@ -208,21 +212,7 @@ internal sealed partial class Inspector
             {
                 var index = i;
                 var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto") };
-                var grip = Ui.Button("", "ghost", "Drag to sort. Or use the up and down arrow keys.");
-                grip.Name = $"Grip_{index}";
-                grip.Content = IconView("grip-vertical", 15);
-                grip.Padding = new Thickness(4, 8);
-                grip.Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.SizeNorthSouth);
-                grip.KeyDown += (_, e) =>
-                {
-                    var to = e.Key switch { Avalonia.Input.Key.Up => index - 1, Avalonia.Input.Key.Down => index + 1, _ => -1 };
-                    if (to < 0 || to >= entries.Count)
-                        return;
-                    e.Handled = true;
-                    Change(l => (l[index], l[to]) = (l[to], l[index]));
-                    rows.Children.OfType<Grid>().ElementAt(to).Children[0].Focus();
-                };
-                _draggable(grip, new DragItem(DragKind.Entry, name, index));
+                var grip = Grip(name, index, entries.Count, rows, to => Change(l => (l[index], l[to]) = (l[to], l[index])));
                 var head = Ui.Button("", "ghost", "Change this entry's name and settings");
                 head.HorizontalAlignment = HorizontalAlignment.Stretch;
                 head.HorizontalContentAlignment = HorizontalAlignment.Left;
@@ -262,7 +252,8 @@ internal sealed partial class Inspector
             _building = building;
         }
         _refreshPreview = ShowPreview;
-        (_entryRows, _entryHint, _changeEntries, _showEntries) = (rows, hint, Change, Show);
+        (_entryRows, _entryHint, _showEntries) = (rows, hint, Show);
+        _moveEntry = (from, to) => Change(l => Move(l, from, to));
         Show();
         card.Children.Add(rows);
         card.Children.Add(hint);
@@ -285,12 +276,14 @@ internal sealed partial class Inspector
     public void MoveEntry(int from, int before)
     {
         if (before != from && before != from + 1)
-            _changeEntries?.Invoke(l =>
-            {
-                var moved = l[from];
-                l.RemoveAt(from);
-                l.Insert(Math.Clamp(before > from ? before - 1 : before, 0, l.Count), moved);
-            });
+            _moveEntry?.Invoke(from, before);
+    }
+
+    private static void Move<T>(List<T> list, int from, int before)
+    {
+        var moved = list[from];
+        list.RemoveAt(from);
+        list.Insert(Math.Clamp(before > from ? before - 1 : before, 0, list.Count), moved);
     }
 
     /// <summary>
@@ -387,29 +380,207 @@ internal sealed partial class Inspector
         return Field(label, box, help);
     }
 
-    /// <summary>Buttons to move and remove a row, in columns 1 to 3.</summary>
-    private static void AddTools<T>(Grid row, int index, int count, Action<Action<List<T>>> change)
+    /// <summary>The handle in front of a row: drag it, or move the row with the arrow keys.</summary>
+    private Button Grip(string menu, int index, int count, StackPanel rows, Action<int> swap)
     {
-        void Tool(int column, string text, string tip, bool enabled, Action<List<T>> edit)
+        var grip = Ui.Button("", "ghost", "Drag to sort. Or use the up and down arrow keys.");
+        grip.Name = $"Grip_{index}";
+        grip.Content = IconView("grip-vertical", 15);
+        grip.Padding = new Thickness(4, 8);
+        grip.Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.SizeNorthSouth);
+        grip.KeyDown += (_, e) =>
         {
-            var button = Ui.Button(text, "ghost", tip);
-            button.IsEnabled = enabled;
-            button.Opacity = enabled ? 1 : 0; // keeps its place, so the others stay in line
-            button.Padding = new Thickness(9, 4);
-            button.VerticalAlignment = VerticalAlignment.Center;
-            button.Click += (_, _) => change(edit);
-            Grid.SetColumn(button, column);
-            row.Children.Add(button);
-        }
-        Tool(1, "\u2191", "Move up", index > 0, l => (l[index - 1], l[index]) = (l[index], l[index - 1]));
-        Tool(2, "\u2193", "Move down", index < count - 1, l => (l[index + 1], l[index]) = (l[index], l[index + 1]));
-        Tool(3, "\u2715", "Remove", true, l => l.RemoveAt(index));
+            var to = e.Key switch { Avalonia.Input.Key.Up => index - 1, Avalonia.Input.Key.Down => index + 1, _ => -1 };
+            if (to < 0 || to >= count)
+                return;
+            e.Handled = true;
+            swap(to);
+            rows.Children.OfType<Grid>().ElementAt(to).Children[0].Focus();
+        };
+        _draggable(grip, new DragItem(DragKind.Entry, menu, index));
+        return grip;
     }
 
-    /// <summary>The picked choices with buttons to move and remove them, and a dropdown to add more.</summary>
-    private StackPanel Picks(ISettingOptions source, Func<IReadOnlyList<MenuPick>> get, Action<IReadOnlyList<MenuPick>> set)
+    /// <summary>A row of a ready-made menu. <paramref name="Icon"/> makes its picture; only what isn't a fixed part of the menu can be removed.</summary>
+    private sealed record PickRow(MenuPick Pick, Func<Avalonia.Controls.Control?> Icon, bool CanRemove, string? Note = null)
     {
+        public string Original => Pick.Name;
+        public string Shown => string.IsNullOrWhiteSpace(Pick.Label) ? Pick.Name : Pick.Label;
+    }
+
+    /// <summary>The rows of a ready-made menu: a grip sorts, a click on the name edits it in place, the eye hides. Returns what draws them again.</summary>
+    private Action PickRows(string name, StackPanel rows, Border hint, Func<List<PickRow>> read, Action<List<MenuPick>, string?> save)
+    {
+        void Change(Action<List<MenuPick>> edit, string? field = null)
+        {
+            List<MenuPick> picks = [.. read().Select(r => r.Pick)];
+            edit(picks);
+            save(picks, field);
+            if (field is null) // while typing, the row stays
+                Show();
+        }
+        // The name becomes a text box where it stands. Leaving it only puts the name back: a rebuild
+        // would take away the button that is being clicked.
+        void Rename(Grid row, Button head, int index)
+        {
+            if (read().ElementAtOrDefault(index) is not { } item)
+                return;
+            var box = new TextBox { Name = "PickLabel", Text = item.Shown, PlaceholderText = item.Original, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0) };
+            ToolTip.SetTip(box, "Enter to keep it, Esc to go back. Empty means the original name.");
+            Grid.SetColumn(box, 1);
+            void Set(string? label)
+            {
+                label = string.IsNullOrWhiteSpace(label) || label.Trim() == item.Original ? null : label.Trim();
+                if (label != read().ElementAtOrDefault(index)?.Pick.Label)
+                    Change(l => l[index] = l[index] with { Label = label }, $"pick {index}");
+            }
+            void Close()
+            {
+                if (!row.Children.Remove(box))
+                    return;
+                head.IsVisible = true;
+                if (read().ElementAtOrDefault(index) is { } now)
+                    head.Content = PickView(now);
+            }
+            box.TextChanged += (_, _) =>
+            {
+                if (row.Children.Contains(box))
+                    Set(box.Text);
+            };
+            box.LostFocus += (_, _) => Close();
+            box.KeyDown += (_, e) =>
+            {
+                if (e.Key is not (Avalonia.Input.Key.Enter or Avalonia.Input.Key.Escape))
+                    return;
+                e.Handled = true;
+                Set(e.Key == Avalonia.Input.Key.Escape ? item.Pick.Label : box.Text);
+                Close();
+                head.Focus();
+            };
+            head.IsVisible = false;
+            row.Children.Add(box);
+            box.Focus();
+            box.SelectAll();
+        }
+        void Show()
+        {
+            var building = _building;
+            _building = true;
+            rows.Children.Clear();
+            var items = read();
+            for (var i = 0; i < items.Count; i++)
+            {
+                var (index, item) = (i, items[i]);
+                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto") };
+                var head = Ui.Button("", "ghost", "Give it a name of your own");
+                head.Name = $"Pick_{index}";
+                head.HorizontalAlignment = HorizontalAlignment.Stretch;
+                head.HorizontalContentAlignment = HorizontalAlignment.Left;
+                head.Padding = new Thickness(6, 5);
+                head.Content = PickView(item);
+                head.Click += (_, _) => Rename(row, head, index);
+                var hide = Ui.Button("", "ghost", item.Pick.Hidden ? "Show in the menu" : "Hide from the menu");
+                hide.Name = $"Hide_{index}";
+                hide.Content = IconView(item.Pick.Hidden ? "eye-off" : "eye", 16);
+                hide.Padding = new Thickness(8, 6);
+                hide.VerticalAlignment = VerticalAlignment.Center;
+                hide.Click += (_, _) => Change(l => l[index] = l[index] with { Hidden = !l[index].Hidden });
+                row.Children.Add(Grip(name, index, items.Count, rows, to => Change(l => (l[index], l[to]) = (l[to], l[index]))));
+                Grid.SetColumn(head, 1);
+                row.Children.Add(head);
+                Grid.SetColumn(hide, 2);
+                row.Children.Add(hide);
+                if (item.CanRemove)
+                {
+                    var remove = Ui.Button("\u2715", "ghost", "Remove");
+                    remove.Name = $"Remove_{index}";
+                    remove.Padding = new Thickness(9, 4);
+                    remove.VerticalAlignment = VerticalAlignment.Center;
+                    remove.Click += (_, _) => Change(l => l.RemoveAt(index));
+                    Grid.SetColumn(remove, 3);
+                    row.Children.Add(remove);
+                }
+                rows.Children.Add(row);
+            }
+            _building = building;
+        }
+        (_entryRows, _entryHint, _showEntries) = (rows, hint, Show);
+        _moveEntry = (from, to) => Change(l => Move(l, from, to));
+        return Show;
+    }
+
+    private static StackPanel PickView(PickRow item)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Opacity = item.Pick.Hidden ? 0.45 : 1 };
+        if (item.Icon() is { } icon)
+        {
+            icon.VerticalAlignment = VerticalAlignment.Center;
+            row.Children.Add(icon);
+        }
+        var text = new StackPanel();
+        text.Children.Add(new TextBlock { Text = item.Shown, Foreground = Ui.Text, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 190 });
+        if ((item.Note ?? (item.Shown == item.Original ? null : item.Original)) is { } note)
+            text.Children.Add(new TextBlock { Text = note, Foreground = Ui.Faint, FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 190 });
+        row.Children.Add(text);
+        return row;
+    }
+
+    private static Border SortHint(string text) => new()
+    {
+        Name = "MenuEntryHint", Child = new TextBlock { Text = text, Foreground = Ui.Faint, FontSize = 12, TextWrapping = TextWrapping.Wrap },
+    };
+
+    /// <summary>The fixed entries of a ready-made menu.</summary>
+    private void BuildArranged(string name, IReadOnlyList<MenuEntry> all)
+    {
+        var card = Section("Entries");
         var rows = new StackPanel { Spacing = 4, Name = "MenuPicks" };
+        var hint = SortHint("Drag the grips to sort. Click a name to change it, or its eye to hide it.");
+        var reset = Ui.Button("Back to the original list", "ghost", "Original order and names, nothing hidden");
+        reset.Name = "ResetPicks";
+        reset.HorizontalAlignment = HorizontalAlignment.Left;
+
+        List<PickRow> Read()
+        {
+            var picks = _session.MenuOf(name)?.Items ?? [];
+            // A workflow deleted in ShareNot stays in the list until it is removed here: it may come back.
+            var rest = all.Where(e => picks.All(p => p.Id != e.Id)).Select(e => new MenuPick(e.Id, e.Name));
+            return [.. picks.DistinctBy(p => p.Id).Concat(rest).Select(p => all.FirstOrDefault(e => e.Id == p.Id) is { } entry
+                ? new PickRow(p with { Name = entry.Name }, () => Image(entry), false)
+                : new PickRow(p, () => null, true, "Not available now"))];
+        }
+        Avalonia.Controls.Control Image(MenuEntry entry) => new Image
+        {
+            Source = new Bitmap(new MemoryStream(_session.Catalog.EntryIcon(new ActionFace(entry.Name, entry.Color, entry.Icon.Length == 0 ? null : ActionFaces.IconOf(entry.Icon, entry.Color))))),
+            Width = 20, Height = 20,
+        };
+        void Save(List<MenuPick> picks, string? field)
+        {
+            var original = picks.Count == all.Count && picks.Zip(all).All(p => p.First.Id == p.Second.Id && p.First is { Hidden: false, Label: null });
+            _session.ChangeMenu(name, m => m with { Items = original ? null : picks }, field);
+            reset.IsVisible = _session.MenuOf(name)?.Items is not null;
+        }
+        var show = PickRows(name, rows, hint, Read, Save);
+        reset.IsVisible = _session.MenuOf(name)?.Items is not null;
+        reset.Click += (_, _) =>
+        {
+            _session.ChangeMenu(name, m => m with { Items = null });
+            reset.IsVisible = false;
+            show();
+        };
+        show();
+        card.Children.Add(rows);
+        card.Children.Add(hint);
+        card.Children.Add(reset);
+    }
+
+    /// <summary>Picked projects of an account, with a dropdown to add more.</summary>
+    private void BuildProjects(string name, ISettingOptions source)
+    {
+        var card = Section("Projects", "Without any here, the menu shows all, the ones used today first.");
+        var rows = new StackPanel { Spacing = 4, Name = "MenuPicks" };
+        var hint = SortHint("Drag the grips to sort. Click a name to change it, or its eye to hide it.");
+        var others = new ToggleSwitch { Name = "PickOthers", OnContent = "Then all other projects", OffContent = "Only the projects above" };
         var add = new ComboBox
         {
             Name = "MenuPickAdd",
@@ -420,48 +591,52 @@ internal sealed partial class Inspector
         IReadOnlyList<SettingOption> all = [];
         var filling = false;
         string Id(SettingOption option) => option.Values.GetValueOrDefault(source.Keys[0])?.ToString() ?? "";
+        IReadOnlyList<MenuPick> Items() => _session.MenuOf(name)?.Items ?? [];
 
-        void Change(Action<List<MenuPick>> edit)
+        // The account's current name and colour win over the saved ones.
+        List<PickRow> Read() => [.. Items().Select(p =>
         {
-            var items = get().ToList();
-            edit(items);
-            set(items);
-            Show();
+            var pick = all.FirstOrDefault(o => Id(o) == p.Id) is { } known ? p with { Name = known.Name, Color = known.Color } : p;
+            return new PickRow(pick, () => Color.TryParse(pick.Color, out var color) ? new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(5), Background = new SolidColorBrush(color) } : null, true);
+        })];
+        void Save(List<MenuPick> picks, string? field)
+        {
+            _session.ChangeMenu(name, m => m with { Items = picks.Count == 0 ? null : picks, Others = picks.Count > 0 && m.Others }, field);
+            Update();
         }
-        void Show()
+        void Update()
         {
-            var items = get();
-            rows.Children.Clear();
-            for (var i = 0; i < items.Count; i++)
-            {
-                var (index, item) = (i, items[i]);
-                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto,Auto") };
-                // The account's current name and colour win over the saved ones.
-                var known = all.FirstOrDefault(o => Id(o) == item.Id);
-                var name = OptionView(known ?? new SettingOption(item.Name, item.Color, new Dictionary<string, System.Text.Json.Nodes.JsonNode?> { [source.Keys[0]] = item.Id }));
-                name.VerticalAlignment = VerticalAlignment.Center;
-                name.ClipToBounds = true;
-                row.Children.Add(name);
-                AddTools<MenuPick>(row, index, items.Count, Change);
-                rows.Children.Add(row);
-            }
-            rows.IsVisible = items.Count > 0;
+            var items = Items();
             filling = true;
+            rows.IsVisible = hint.IsVisible = others.IsVisible = items.Count > 0;
+            others.IsChecked = _session.MenuOf(name)?.Others;
             add.ItemsSource = all.Where(o => items.All(i => i.Id != Id(o))).ToList();
             add.SelectedItem = null;
             filling = false;
         }
-
+        var show = PickRows(name, rows, hint, Read, Save);
         add.SelectionChanged += (_, _) =>
         {
             if (_building || filling || add.SelectedItem is not SettingOption option)
                 return;
             // Not from inside the selection event: it replaces the list that is being used.
-            Avalonia.Threading.Dispatcher.UIThread.Post(() => Change(l => l.Add(new MenuPick(Id(option), option.Name, option.Color))));
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                Save([.. Items(), new MenuPick(Id(option), option.Name, option.Color)], null);
+                show();
+            });
         };
-        Show();
-        var account = AccountChoices(source, add, options => { all = options; Show(); });
+        others.IsCheckedChanged += (_, _) =>
+        {
+            if (!_building && !filling)
+                _session.ChangeMenu(name, m => m with { Others = others.IsChecked == true });
+        };
+        show();
+        Update();
+        var account = AccountChoices(source, add, options => { all = options; show(); Update(); });
         account.Children.Insert(0, rows);
-        return account;
+        account.Children.Insert(1, hint);
+        account.Children.Insert(2, others);
+        card.Children.Add(account);
     }
 }

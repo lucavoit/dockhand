@@ -338,7 +338,7 @@ internal sealed class Wizard : Panel
             return Page("Place your first key", "Every key on this page is taken, so there is nothing to practise on here.",
                 Two(Deck(), new TextBlock
                 {
-                    Text = "In the editor, drag a tile from the shelf at the bottom onto any key. Drop it on the top half for the picture, the bottom half for the press, or the middle for both.",
+                    Text = "In the editor, drag a tile from the shelf at the bottom onto any key. Drop it on the top half for the display, the bottom half for the press, or the middle for both.",
                     TextWrapping = TextWrapping.Wrap, Foreground = Ui.Dim, VerticalAlignment = VerticalAlignment.Center,
                 }));
 

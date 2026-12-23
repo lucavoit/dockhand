@@ -47,6 +47,17 @@ internal abstract partial class FormPanel : UserControl
         _panel.Children.Add(head);
     }
 
+    /// <summary>While set, sections go into this open row instead of getting cards of their own.</summary>
+    protected StackPanel? _into;
+
+    private void AddCard(Avalonia.Controls.Control content)
+    {
+        if (_into is null)
+            _panel.Children.Add(Ui.CardOf(content));
+        else
+            _into.Children.Add(content);
+    }
+
     /// <summary>Adds a card to the panel and returns the stack to put its fields in.</summary>
     protected StackPanel Section(string? title, string? note = null)
     {
@@ -60,7 +71,7 @@ internal abstract partial class FormPanel : UserControl
                 head.Children.Add(new TextBlock { Text = note, Foreground = Ui.Faint, FontSize = 12, TextWrapping = TextWrapping.Wrap });
             inner.Children.Add(head);
         }
-        _panel.Children.Add(Ui.CardOf(inner));
+        AddCard(inner);
         return inner;
     }
 
@@ -104,6 +115,7 @@ internal abstract partial class FormPanel : UserControl
                 {
                     ChoicesAttribute.Pages => _session.Document.Pages,
                     ChoicesAttribute.Fonts => KeyCanvas.InstalledFonts(),
+                    Dockhand.Actions.ShareNot.WorkflowSettings.ShareNotWorkflows => _session.Catalog.ShareNotWorkflows,
                     _ => [c],
                 }).Distinct().ToList();
                 var current = editor.GetText(field);
@@ -433,18 +445,18 @@ internal abstract partial class FormPanel : UserControl
     }
 
     /// <summary>A built-in icon as crisp vector strokes, or a small image for a file, or nothing.</summary>
-    internal static Avalonia.Controls.Control? IconView(string value, double size)
+    internal static Avalonia.Controls.Control? IconView(string value, double size, IBrush? color = null)
     {
         if (IconLibrary.Find(value) is { } entry)
         {
             var path = new Avalonia.Controls.Shapes.Path { Data = Geometry.Parse(entry.PathData), Width = 24, Height = 24 };
             if (entry.IsBrand && IconLibrary.KeyColor(entry.Name) is { } brand)
             {
-                path.Fill = new SolidColorBrush(Color.FromArgb(brand.Alpha, brand.Red, brand.Green, brand.Blue));
+                path.Fill = color ?? new SolidColorBrush(Color.FromArgb(brand.Alpha, brand.Red, brand.Green, brand.Blue));
             }
             else
             {
-                path.Stroke = Ui.Text;
+                path.Stroke = color ?? Ui.Text;
                 path.StrokeThickness = 2;
                 path.StrokeLineCap = PenLineCap.Round;
                 path.StrokeJoin = PenLineJoin.Round;

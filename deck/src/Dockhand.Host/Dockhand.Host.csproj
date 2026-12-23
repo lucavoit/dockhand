@@ -17,8 +17,8 @@
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <PublishReadyToRun>true</PublishReadyToRun>
-    <!-- ~100 MB -> ~47 MB on disk; costs a little start-up time, measure on the device -->
-    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <!-- A compressed file has 85 MB instead of 215, but unpacks itself into memory at every start: 180 MB instead of 70 MB while running. -->
+    <EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
     <CopyDebugSymbolFilesFromPackages>false</CopyDebugSymbolFilesFromPackages>
     <DebugType>none</DebugType>
   </PropertyGroup>

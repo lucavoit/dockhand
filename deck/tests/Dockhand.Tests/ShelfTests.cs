@@ -74,6 +74,8 @@ public sealed class ShelfTests : EditorWindowTests
 
         session.SetLinked(key, true);
         Assert.Null(session.SlotOf(key)!.Display);
+        Assert.Equal(KeyPart.Picture, session.ActivePart); // the open row stays open
+        session.OpenRow(ControlRow.Press);
         Assert.Equal(KeyPart.Both, session.ActivePart);
         session.SetLinked(key, false);
         Assert.Equal("info.clock", session.SlotOf(key)!.Display!.Action); // the earlier picture is back
@@ -103,7 +105,7 @@ public sealed class ShelfTests : EditorWindowTests
 
             d.Hold("Tile_Action_system.hotkey", d.At(d.Window.FrameOf(Control.Key(0)), 0.5, 0.15));
             string[] Zones() => [.. d.Find<Border>("DropZones").GetLogicalDescendants().OfType<TextBlock>().Select(t => t.Text!)];
-            Assert.Equal(["Picture", "Both", "Press"], Zones());
+            Assert.Equal(["Display", "Both", "Press"], Zones());
             d.Shot("shelf-drag.png");
             d.Window.MouseUp(d.At(d.Window.FrameOf(Control.Key(0)), 0.5, 0.15), MouseButton.Left);
             await d.Settle();
@@ -125,7 +127,7 @@ public sealed class ShelfTests : EditorWindowTests
             Assert.Null(d.Try<Button>("Tile_Action_info.clock"));
             await d.Click("ShelfMore");
             d.Hold("Tile_Action_info.clock", d.At(d.Window.FrameOf(Control.Key(2))));
-            Assert.Equal(["Picture only"], Zones());
+            Assert.Equal(["Display only"], Zones());
             d.Window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             d.Window.MouseUp(d.At(d.Window.FrameOf(Control.Key(2))), MouseButton.Left);
             await d.Settle();
@@ -141,19 +143,22 @@ public sealed class ShelfTests : EditorWindowTests
     }
 
     [Fact]
-    public Task A_click_changes_the_marked_half()
+    public Task A_click_changes_the_open_row()
     {
         var session = Session(Plain);
         return WithWindow(session, async d =>
         {
             Slot Now() => session.SlotOf(Control.Key(0))!;
-            await d.Click("Link");
+            await d.Click("Row_Picture");
             await d.Click("Tile_Action_info.clock");
             Assert.Equal(("system.url", "info.clock"), (Now().Action, Now().Display!.Action));
-            await d.Click("HalfPress");
+            await d.Click("Row_Press");
             await d.Click("Tile_Action_system.text");
             Assert.Equal(("system.text", "info.clock"), (Now().Action, Now().Display!.Action));
-            await d.Click("Link");
+            await d.Click("Row_Picture");
+            d.Find<ToggleSwitch>("Link").IsChecked = true;
+            await d.Settle();
+            await d.Click("Row_Press");
             await d.Click("Tile_Action_system.screenshot");
             Assert.Equal(("system.screenshot", null), (Now().Action, Now().Display));
 
@@ -258,7 +263,9 @@ public sealed class ShelfTests : EditorWindowTests
             d.Shot("shelf-app.png");
 
             // The app gave "Switch scene" the picture of "Live status". Taking them apart keeps it.
-            await d.Click("Link");
+            await d.Click("Row_Picture");
+            d.Find<ToggleSwitch>("Link").IsChecked = false;
+            await d.Settle();
             Assert.Equal("app.desk.live", session.SlotOf(Control.Key(0))!.Display!.Action);
 
             // A key of an app that is gone says so instead of showing an error.
@@ -277,7 +284,7 @@ public sealed class ShelfTests : EditorWindowTests
             Assert.NotNull(d.Try<Button>("Tile_Menu_" + menu));
             d.Shot("shelf-app-menu.png");
             session.Undo(); // one step for the menu and the key
-            Assert.Equal(["Toggl", "Songs"], session.Menus); // the ready-made ones
+            Assert.Equal(["Toggl", "Songs", "Capture", "Latest capture", "Pages"], session.Menus); // the ready-made ones
             Assert.Null(session.SlotOf(Control.Key(2)));
         });
     }
