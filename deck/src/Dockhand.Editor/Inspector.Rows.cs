@@ -15,7 +15,7 @@ using DeckControl = Dockhand.Device.Control;
 namespace Dockhand.Editor;
 
 /// <summary>
-/// A control as a list: its picture, and what a press, a double press and a long press do. One row is
+/// A control as a list: its display (keys only), and what a press, a double press and a long press do. One row is
 /// open at a time; the others say in a line what they are set to.
 /// </summary>
 internal sealed partial class Inspector
@@ -55,7 +55,7 @@ internal sealed partial class Inspector
         {
             var linked = _session.IsLinked(control);
             var shown = _session.Catalog.Registry.DisplayOf(whole);
-            AddRow(ControlRow.Picture, "Picture", open, () => (_session.KeyImage(control.Index), linked ? "From the press action"
+            AddRow(ControlRow.Picture, "Display", open, () => (_session.KeyImage(control.Index), linked ? "From the press action"
                 : shown is not null ? ActionName(shown.Action) : slot is not null ? ActionName(slot.Action) : whole.Menu ?? "Nothing", null),
                 () => BuildPictureRow(control, whole, linked));
         }
@@ -264,7 +264,7 @@ internal sealed partial class Inspector
         };
         card.Children.Add(Field("Same as the press action", same, linked
             ? "Switch it off, or click a tile below, to show something else. The press stays the same."
-            : "Tiles you click below change only the picture."));
+            : "Tiles you click below change only the display."));
         BuildPictureSettings(control, whole);
         if (whole.Extras.Any())
         {
@@ -329,7 +329,9 @@ internal sealed partial class Inspector
             AddFields(Section(null), main);
 
         // Actions with their own "label" setting use that instead of a title, unless the profile already has one.
-        var look = fields.Where(f => f.IsLook && !f.Advanced).ToList();
+        // Without a screen only the name counts: it stands under the control in the editor.
+        var look = fields.Where(f => f.IsLook && !f.Advanced && (f.Key == "label" || _session.HasScreen(control)))
+            .Select(f => _session.HasScreen(control) ? f : f with { Description = "Only shown here, under the control." }).ToList();
         var hasLabel = fields.Any(f => f.Key == "label");
         if (look.Count > 0 || !hasLabel || whole.Title is not null)
         {
@@ -355,7 +357,7 @@ internal sealed partial class Inspector
         }
         if ((slot is not null || whole.Menu is not null) && _session.HasScreen(control) && !_session.IsLinked(control))
         {
-            var button = Ui.Button("Do nothing when pressed", "ghost", "Keeps the picture");
+            var button = Ui.Button("Do nothing when pressed", "ghost", "Keeps the display");
             button.Name = "RemovePress";
             button.HorizontalAlignment = HorizontalAlignment.Left;
             button.Margin = new Thickness(-10, 0, 0, 0);

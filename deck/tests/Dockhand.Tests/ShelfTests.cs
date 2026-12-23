@@ -105,7 +105,7 @@ public sealed class ShelfTests : EditorWindowTests
 
             d.Hold("Tile_Action_system.hotkey", d.At(d.Window.FrameOf(Control.Key(0)), 0.5, 0.15));
             string[] Zones() => [.. d.Find<Border>("DropZones").GetLogicalDescendants().OfType<TextBlock>().Select(t => t.Text!)];
-            Assert.Equal(["Picture", "Both", "Press"], Zones());
+            Assert.Equal(["Display", "Both", "Press"], Zones());
             d.Shot("shelf-drag.png");
             d.Window.MouseUp(d.At(d.Window.FrameOf(Control.Key(0)), 0.5, 0.15), MouseButton.Left);
             await d.Settle();
@@ -127,7 +127,7 @@ public sealed class ShelfTests : EditorWindowTests
             Assert.Null(d.Try<Button>("Tile_Action_info.clock"));
             await d.Click("ShelfMore");
             d.Hold("Tile_Action_info.clock", d.At(d.Window.FrameOf(Control.Key(2))));
-            Assert.Equal(["Picture only"], Zones());
+            Assert.Equal(["Display only"], Zones());
             d.Window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             d.Window.MouseUp(d.At(d.Window.FrameOf(Control.Key(2))), MouseButton.Left);
             await d.Settle();

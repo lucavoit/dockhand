@@ -9,7 +9,7 @@ using Control = Dockhand.Device.Control;
 
 namespace Dockhand.Tests;
 
-/// <summary>The sidebar's list: picture, press, double press, long press.</summary>
+/// <summary>The sidebar's list: display, press, double press, long press.</summary>
 public sealed class PressRowsTests : EditorWindowTests
 {
     private const string Profile = """
@@ -29,6 +29,8 @@ public sealed class PressRowsTests : EditorWindowTests
             Slot Now() => session.SlotOf(Control.Key(0))!;
             string Name(string row) => d.Find<TextBlock>("RowName_" + row).Text!;
             Assert.Equal(("From the press action", "Hotkey"), (Name("Picture"), Name("Press")));
+            Assert.Contains("Display", Texts(d.Find<Button>("Row_Picture")));
+            Assert.Contains("Color", Texts(d.Find<StackPanel>("OpenRow")));
             Assert.Equal("Ctrl+Shift+M", d.Find<TextBlock>("RowDetail_Press").Text);
             Assert.Null(d.Try<Button>("Row_Double")); // only a press to begin with
             d.Shot("press-list.png");
@@ -136,6 +138,11 @@ public sealed class PressRowsTests : EditorWindowTests
             session.Select(Control.Button(0));
             await d.Settle();
             Assert.Null(d.Try<Button>("Row_Picture")); // no screen
+            Assert.Null(d.Try<Border>("Field_icon"));
+            Assert.DoesNotContain("The text on the key", Texts(d.Find<StackPanel>("OpenRow")));
+            Assert.Contains("under the control", Texts(d.Find<StackPanel>("OpenRow")));
+            Assert.DoesNotContain("Color", Texts(d.Find<StackPanel>("OpenRow")));
+            d.Shot("press-button.png");
             Assert.NotNull(d.Try<Button>("Row_Double"));
             session.Select(Control.Knob(1));
             await d.Settle();

@@ -310,12 +310,12 @@ comes first. Tiles that don't fit the selected control are left out until you cl
 the end; round ones need a knob. Search covers all groups; each connected app has a group of its own, and its tiles carry the
 app's icon or initials.
 
-- **Drag a tile onto a key.** The top third sets only the picture, the bottom third only what a press
-  does, the middle both. Tiles that have nothing to press (the clock) set the picture. Where a tile
+- **Drag a tile onto a key.** The top third sets only the display, the bottom third only what a press
+  does, the middle both. Tiles that have nothing to press (the clock) set the display. Where a tile
   doesn't fit, the deck says why. Esc cancels.
 - **Or click a tile** to use it on the selected control. The sidebar lists what
-  the control has: *Picture*, *Press*, *Double press* and *Long press*. One row is open, and tiles change
-  that one; they can also be dragged onto any row. The picture follows the press until you give it one
+  the control has: *Display* (keys only), *Press*, *Double press* and *Long press*. One row is open, and tiles change
+  that one; they can also be dragged onto any row. The display follows the press until you give it one
   of its own; *Same as the press action* joins them again.
 - **Menus tab:** drag a menu onto a control and a press opens it (a knob keeps its action for
   turning). Click a menu to edit it in the sidebar; the shelf then offers the tiles that work as

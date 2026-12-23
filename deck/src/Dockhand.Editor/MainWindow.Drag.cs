@@ -134,8 +134,8 @@ public sealed partial class MainWindow
         if (!_session.HasScreen(control))
             return ([(KeyPart.Both, "Put here")], null);
         if (_session.Catalog.Registry.Get(item.Id) is { CanPress: false })
-            return ([(KeyPart.Picture, "Picture only")], null);
-        return ([(KeyPart.Picture, "Picture"), (KeyPart.Both, "Both"), (KeyPart.Press, "Press")], null);
+            return ([(KeyPart.Picture, "Display only")], null);
+        return ([(KeyPart.Picture, "Display"), (KeyPart.Both, "Both"), (KeyPart.Press, "Press")], null);
     }
 
     private (DeckControl Control, Rect Area)? ControlAt(Point at)

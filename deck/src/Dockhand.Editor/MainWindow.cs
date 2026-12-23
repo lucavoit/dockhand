@@ -921,8 +921,8 @@ public sealed partial class MainWindow : Window
             : TestMode
             ? "You are trying the keys: a click presses, and the arrows under a knob turn it. Close Deck to go back."
             : _session.Live
-                ? "Drag a tile onto a key: top for its picture, bottom for its press, middle for both."
-                : "Drag a tile onto a key: top for its picture, bottom for its press, middle for both. Dockhand isn't running, so live values are missing.";
+                ? "Drag a tile onto a key: top for its display, bottom for its press, middle for both."
+                : "Drag a tile onto a key: top for its display, bottom for its press, middle for both. Dockhand isn't running, so live values are missing.";
 
         if (_session.OnPad)
         {
