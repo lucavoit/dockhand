@@ -13,7 +13,15 @@ public sealed class FakeDeviceSource(DeviceModel model) : IHidDeviceSource
 
     public IReadOnlyList<HidCandidate> Enumerate() => Plugged ? [Candidate] : [];
 
-    public IHidStream Open(HidCandidate candidate) => Stream = new FakeStream();
+    /// <summary>The next opened deck fails on its first write, as one that isn't ready yet.</summary>
+    public bool FailNext { get; set; }
+
+    public IHidStream Open(HidCandidate candidate)
+    {
+        Stream = new FakeStream { ThrowOnWrite = FailNext };
+        FailNext = false;
+        return Stream;
+    }
 
     public void RaiseChanged() => Changed?.Invoke(this, EventArgs.Empty);
 }
@@ -29,8 +37,13 @@ public sealed class FakeStream : IHidStream
 
     public bool ThrowOnWrite { get; set; }
 
+    /// <summary>After standby: writes seem to work, but the deck shows nothing of them. Presses still arrive.</summary>
+    public bool HalfDead { get; set; }
+
     public void Write(byte[] report)
     {
+        if (HalfDead)
+            return;
         if (ThrowOnWrite || _closed.IsCancellationRequested)
             throw new IOException("unplugged");
         lock (_gate)

@@ -51,6 +51,8 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     private Timer? _saverTimer;
     private volatile bool _locked;
     private bool _sleptWhileLocked;
+    private readonly Timer _resumeTimer;
+    private volatile bool _resuming;
     private string? _frontApp;
     private string? _autoPage;   // the page shown because of the app in front
     private string? _returnPage; // the page before that
@@ -71,6 +73,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         _profile = profiles.Current;
         _page = _profile.FirstPage;
         _idleTimer = new Timer(_ => CheckIdle(), null, IdleCheck, IdleCheck);
+        _resumeTimer = new Timer(_ => ReconnectDeck());
     }
 
     public string CurrentPage { get { lock (_gate) return _page; } }
@@ -119,6 +122,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         _profiles.Changed -= OnProfileChanged;
         foreach (var service in _supervisor.Services)
             service.StateChanged -= OnServiceStateChanged;
+        _resumeTimer.Change(Timeout.Infinite, Timeout.Infinite);
         _popups?.Cancel();
         List<Binding> bindings;
         lock (_gate)
@@ -142,20 +146,29 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             else
                 _log.LogInformation("Ignored {Control} {Kind}: too close to the last press", input.Control, input.Kind);
         };
-        session.Connection.Resumed += () => Resync("resume");
+        session.Connection.Resumed += OnPcResumed;
+        bool stayOff;
         lock (_gate)
         {
+            stayOff = _resuming && IsAsleep; // same deck, reopened: a screen that was off stays off
+            _resuming = false;
             _session = session;
-            IsAsleep = false;
+            IsAsleep = stayOff;
             IsScreensaverOn = false;
             if (_page != session.InitialPage && _profile.Pages.ContainsKey(session.InitialPage) && _bindings.Count == 0)
                 _page = session.InitialPage;
         }
         if (session.Connection.Model is { } model && Brightness != _profile.Brightness)
             session.Connection.SetBrightness(Brightness);
-        ShowPage(_page, pushCached: false); // cached frames were pushed by the watcher already
-        CoverWhileLocked();
+        CoverWhileLocked(); // first, so the keys never show in between
+        // Cached frames were pushed by the watcher already. Actions that run keep running (timers, toggles).
+        ShowPage(_page, pushCached: false, onlyChanged: true);
+        RedrawAll();
+        if (stayOff)
+            session.Connection.Sleep();
         Changed();
+        if (session.Connection.IsFaulted)
+            OnDisconnected(session); // failed while this ran, so its own event came too early
     }
 
     private void OnDisconnected(DeckSession session)
@@ -169,7 +182,35 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         Changed();
     }
 
-    /// <summary>Re-sends everything (after the PC slept, or the screen was woken).</summary>
+    /// <summary>How long to wait after the PC or its display woke, so several signals cause one reconnect.</summary>
+    internal TimeSpan ResumeDelay { get; set; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// Called when the PC or its display wakes. Sending the pictures again is not enough after standby
+    /// (see <see cref="DeviceWatcher.Reconnect"/>), so the deck is opened afresh.
+    /// </summary>
+    public void OnPcResumed()
+    {
+        Interlocked.Exchange(ref _lastInputTicks, Environment.TickCount64); // the time asleep was not idle time
+        _resumeTimer.Change(ResumeDelay, Timeout.InfiniteTimeSpan);
+    }
+
+    /// <summary>Opens the deck afresh and draws everything again.</summary>
+    public void ReconnectDeck()
+    {
+        _log.LogInformation("Reopening the deck");
+        try
+        {
+            _resuming = true;
+            _watcher.Reconnect(showCached: !IsAsleep && !IsScreensaverOn);
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "Reopening the deck failed");
+        }
+    }
+
+    /// <summary>Re-sends everything (after the screensaver, or when the screen was woken).</summary>
     private void Resync(string reason)
     {
         var session = _session;
@@ -682,16 +723,41 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         }
     }
 
+    /// <summary>The screensaver on a small deck, as a PNG for the editor.</summary>
+    public static byte[] ScreensaverPreview(ScreenSettings settings, DateTime now, int columns = 3, int rows = 2)
+    {
+        const int gap = 14;
+        const float cell = KeyCanvas.Size;
+        var icon = IconLibrary.Contains(settings.ScreensaverImage) ? settings.ScreensaverImage : null;
+        var frame = icon is null ? AnimatedImage.Load(settings.ScreensaverImage)?.Frames[0] : null;
+        using var surface = SKSurface.Create(new SKImageInfo((int)(columns * (cell + gap)) - gap, (int)(rows * (cell + gap)) - gap));
+        for (var i = 0; i < columns * rows; i++)
+        {
+            var (column, row) = (i % columns, i / columns);
+            using var key = SKImage.FromEncodedData(KeyRenderer.RenderPreviewPng(c => DrawScreensaver(c, settings, frame, icon, column, row, columns, rows, now)));
+            var place = SKRect.Create(column * (cell + gap), row * (cell + gap), cell, cell);
+            surface.Canvas.Save();
+            using (var corners = new SKRoundRect(place, 14))
+                surface.Canvas.ClipRoundRect(corners, antialias: true);
+            surface.Canvas.DrawImage(key, place);
+            surface.Canvas.Restore();
+        }
+        using var picture = surface.Snapshot();
+        using var png = picture.Encode(SKEncodedImageFormat.Png, 100);
+        return png.ToArray();
+    }
+
     internal static void DrawScreensaver(KeyCanvas canvas, ScreenSettings settings, SKImage? frame, string? icon,
         int column, int row, int columns, int rows, DateTime now)
     {
-        canvas.Canvas.Clear(SKColors.Black);
+        canvas.Canvas.Clear(string.IsNullOrEmpty(settings.ScreensaverBackground) ? SKColors.Black : KeyCanvas.Color(settings.ScreensaverBackground));
+        var zoom = Math.Clamp(settings.ScreensaverScale, 10, 1000) / 100f;
         if (frame is not null)
-            canvas.Tile(frame, column, row, columns, rows);
+            canvas.Spread(frame, column, row, columns, rows, settings.ScreensaverFit, zoom);
         else if (icon is not null)
         {
             // One large icon across the whole grid.
-            var size = rows * KeyCanvas.Size * 0.8f;
+            var size = rows * KeyCanvas.Size * 0.8f * zoom;
             canvas.Icon(icon, columns * KeyCanvas.Size / 2 - column * KeyCanvas.Size, rows * KeyCanvas.Size / 2 - row * KeyCanvas.Size, size,
                 IconLibrary.KeyColor(icon) ?? Theme.Accent);
         }
@@ -844,10 +910,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         }
         session.Connection.QueueFrame(key, jpeg);
         if (cache)
-        {
-            try { _cache.Save(session.Model, page, key, jpeg); }
-            catch (IOException ex) { _log.LogDebug("Frame cache write failed: {Message}", ex.Message); }
-        }
+            _cache.Save(session.Model, page, key, jpeg);
     }
 
     private static void DrawStatus(KeyCanvas canvas, Binding binding, bool live)

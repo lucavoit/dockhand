@@ -112,7 +112,7 @@ keeps a copy as `profile.json.bak`.
 ```jsonc
 {
   "brightness": 70,
-  "screen": { "screensaverAfterMinutes": 5, "screensaverWhenLocked": true, "screensaverImage": "C:\\Pictures\\waves.gif", "screensaverClock": true, "sleepAfterMinutes": 30 },
+  "screen": { "screensaverAfterMinutes": 5, "screensaverWhenLocked": true, "screensaverImage": "C:\\Pictures\\waves.gif", "screensaverFit": "fill", "screensaverScale": 100, "screensaverClock": true, "sleepAfterMinutes": 30 },
   "popup": { "hotkey": "Ctrl+Alt+D", "closeAfterPress": false },
   "remote": { "enabled": false, "port": 8765 },
   "backup": { "folder": "C:\\Users\\you\\OneDrive\\Dockhand", "keep": 30 },
@@ -132,6 +132,10 @@ keeps a copy as `profile.json.bak`.
   }
 }
 ```
+
+`screensaverFit` places the picture like a Windows wallpaper: `fill`, `fit`, `stretch`, `tile` or
+`center`. `screensaverScale` (percent) makes it larger or smaller on top of that, and
+`screensaverBackground` colours what it leaves free. For `tile` and `center` a key counts as 144 pixels.
 
 `popup` is the on-screen deck: its global `hotkey` and whether it closes after a press. `remote`
 turns the phone remote on (the port must be free; Windows asks once to allow it through the
@@ -219,7 +223,7 @@ Dockhand popup                    open or close the on-screen deck
 Dockhand profile export <file>    profile + its pictures -> one .dockhand file
 Dockhand profile import <file>    the reverse; the current profile is kept as a .bak first
 Dockhand stats                    presses per key, and keys never pressed
-Dockhand ctl page <name> | next | prev | brightness <n> | sleep | screensaver | wake | reload | quit
+Dockhand ctl page <name> | next | prev | brightness <n> | sleep | screensaver | wake | reconnect | reload | quit
 Dockhand secret set toggl         API token -> Windows Credential Manager (or: Connect, in a Toggl project key's settings)
 Dockhand copilot-login            one-time GitHub device login for the Copilot quota
 Dockhand toggl projects           project ids and colours to paste into the profile
@@ -278,6 +282,7 @@ Decisions that shape the code, and why. New ones get added here.
 | **C# / .NET 10** for everything | Same language as your other projects; the Generic Host gives ordered startup, restarts and logging for free; one self-contained `Dockhand.exe`. | Rust (lighter, but a second toolchain for you), Node/Electron (what makes the official app heavy). |
 | **One background process, no plugin runtime** | Actions are C# classes compiled in. Nothing downloaded runs, nothing to sandbox, and a key press is a method call, not a WebSocket round trip. | The Stream Dock plugin model (a Node or browser process per plugin). |
 | **Keys drawn with SkiaSharp** on a 144×144 canvas | Vector drawing scaled to the device size keeps text sharp; the same code draws the deck, the editor previews and the tests. | HTML/canvas in a web view, or bitmaps scaled down. |
+| **Deck opened afresh when the PC or its display wakes** | After standby the old connection can be half dead: presses arrive, but pictures never show and nothing reports an error. *Reconnect deck* in the tray does the same by hand. | Sending the pictures again on the old connection. |
 | **Last images cached on disk** and sent before anything loads | This is what makes keys light up immediately at logon and after sleep. | Waiting for every action to start. |
 | **Styles applied by the canvas**, not by each action | Font, text colour/size and background work for every action, including new ones, with no extra code. Only white/grey text is recoloured, so status colours keep their meaning. | A style setting on every action. |
 | **Editor in Avalonia 12, written in C# code (no XAML)** | Native, cross-platform .NET UI with a dark Fluent theme; plain code is compile-checked and short for a handful of screens; renders headless, so tests take the screenshots. | WPF/WinForms (Windows-only, can't be tested headless here), a web UI (needs a browser engine). |

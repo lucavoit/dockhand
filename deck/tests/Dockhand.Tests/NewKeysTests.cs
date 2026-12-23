@@ -139,6 +139,36 @@ public sealed class ScriptAndStatsTests
         _ = Dockhand.Actions.Desktop.SystemStats.Read(); // never throws, off Windows too
     }
 
+    /// <summary>A 216×72 picture, left half red, right half lime, on 3×2 keys (432×288).</summary>
+    [Theory]
+    [InlineData("fill", 100, "10,5 red", "420,280 lime")]
+    [InlineData("fit", 100, "10,20 blue", "10,144 red", "420,144 lime", "420,270 blue")]
+    [InlineData("fit", 200, "10,5 red", "420,280 lime")]
+    [InlineData("stretch", 100, "10,5 red", "210,280 red", "222,5 lime", "420,280 lime")]
+    [InlineData("tile", 100, "10,5 red", "120,5 lime", "230,5 red", "10,280 red", "420,280 lime")]
+    [InlineData("tile", 50, "10,5 red", "60,5 lime", "120,5 red")]
+    [InlineData("center", 100, "100,144 blue", "120,144 red", "310,144 lime", "330,144 blue")]
+    [InlineData("center", 50, "120,144 blue", "200,144 red")]
+    public void Screensaver_picture_is_placed_like_a_wallpaper(string fit, int scale, params string[] pixels)
+    {
+        using var surface = SkiaSharp.SKSurface.Create(new SkiaSharp.SKImageInfo(216, 72));
+        surface.Canvas.Clear(SkiaSharp.SKColors.Red);
+        using (var lime = new SkiaSharp.SKPaint { Color = SkiaSharp.SKColors.Lime })
+            surface.Canvas.DrawRect(108, 0, 108, 72, lime);
+        using var picture = surface.Snapshot();
+        var settings = new ScreenSettings { ScreensaverFit = fit, ScreensaverScale = scale, ScreensaverBackground = "#0000ff", ScreensaverClock = false };
+        Assert.False(settings.IsDefault);
+        foreach (var expected in pixels)
+        {
+            var (at, name) = (expected.Split(' ')[0].Split(',').Select(int.Parse).ToArray(), expected.Split(' ')[1]);
+            using var key = SkiaSharp.SKBitmap.Decode(Dockhand.Core.Rendering.KeyRenderer.RenderPreviewPng(c =>
+                Dockhand.Core.Runtime.DeckRuntime.DrawScreensaver(c, settings, picture, null, at[0] / 144, at[1] / 144, 3, 2, default)));
+            var pixel = key.GetPixel(at[0] % 144, at[1] % 144);
+            var color = name switch { "red" => SkiaSharp.SKColors.Red, "lime" => SkiaSharp.SKColors.Lime, _ => SkiaSharp.SKColors.Blue };
+            Assert.True(pixel == color, $"{fit} {scale}% at {at[0]},{at[1]}: {pixel}, not {name}");
+        }
+    }
+
     [Fact]
     public void Stats_press_opens_task_manager()
     {
