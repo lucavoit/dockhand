@@ -151,6 +151,22 @@ public sealed class LiveEditorTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Closing_the_client_while_a_request_is_being_written_is_fine()
+    {
+        var name = "dockhand-test-" + Guid.NewGuid().ToString("N");
+        await using var server = DeckPipe.CreateServer(name);
+        var connected = server.WaitForConnectionAsync();
+        var client = new DeckClient(name);
+        // More than the pipe holds, and nobody reads it: the write can't finish.
+        var request = client.SendAsync(new DeckRequest("page", Name: new string('x', 8_000_000)), 5000);
+        await connected;
+        await Task.Delay(200);
+        Assert.False(request.IsCompleted);
+        client.Dispose();
+        Assert.Null(await request.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
     public async Task Page_buttons_cycle_and_go_home()
     {
         var (host, _) = await StartDeckAsync();
