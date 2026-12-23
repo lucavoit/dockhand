@@ -47,7 +47,7 @@ Ready-made ones switch Toggl projects and skip songs; you can build your own for
 
 ### Keys that react
 Keys change with what happens: muted turns a red frame on, a running timer closes a line around
-its key, a hot CPU shifts colour, a finished countdown flashes. Two looks can take turns by time of
+its key, a hot CPU shifts colour, a finished countdown turns red. Two looks can take turns by time of
 day or with Windows' light and dark mode, and the music keys can borrow their colours from the
 album cover. Each of these can be turned off, and with all of them off keys draw as before.
 
