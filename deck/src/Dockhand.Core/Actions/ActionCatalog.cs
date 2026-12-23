@@ -18,7 +18,10 @@ public enum ActionPlacement
     Screen,
 }
 
-/// <summary>An action id, its class and how the editor shows it.</summary>
+/// <summary>
+/// An action id, its class and how the editor shows it. <paramref name="Menu"/> is the kind of menu
+/// that a knob with this action opens by itself, on a press and on a turn.
+/// </summary>
 public sealed record DeckActionRegistration(
     string Id,
     Type ActionType,
@@ -28,7 +31,8 @@ public sealed record DeckActionRegistration(
     ActionPlacement Placement = ActionPlacement.Press,
     IReadOnlyList<SettingField>? Fields = null,
     Connect.ConnectActionDef? External = null,
-    string? AppId = null)
+    string? AppId = null,
+    string? Menu = null)
 {
     public string DisplayName => Name ?? Id;
 

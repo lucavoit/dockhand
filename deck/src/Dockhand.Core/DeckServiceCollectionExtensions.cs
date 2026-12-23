@@ -50,10 +50,11 @@ public static class DeckServiceCollectionExtensions
 
     /// <summary>Makes an action available in profile.json under <paramref name="id"/>.</summary>
     public static IServiceCollection AddDeckAction<TAction>(this IServiceCollection services, string id,
-        string? name = null, string? group = null, string? description = null, ActionPlacement placement = ActionPlacement.Press)
+        string? name = null, string? group = null, string? description = null, ActionPlacement placement = ActionPlacement.Press,
+        string? menu = null)
         where TAction : DeckAction
     {
-        services.AddSingleton(new DeckActionRegistration(id, typeof(TAction), name, group, description, placement));
+        services.AddSingleton(new DeckActionRegistration(id, typeof(TAction), name, group, description, placement, Menu: menu));
         return services;
     }
 

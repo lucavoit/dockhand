@@ -536,8 +536,8 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         lock (_gate)
             _bindings.TryGetValue(input.Control, out binding);
         var wasOpen = _popups?.IsOpen == true;
-        if (_popups?.Handle(input, binding?.Slot.Menu, _profile.FindMenu(binding?.Slot.Menu),
-                KeyStyle.Merge(_profile.Style, binding?.Slot.Style)) == true)
+        var (menuName, menu, onTurn) = MenuFor(input, binding?.Slot);
+        if (_popups?.Handle(input, menuName, menu, KeyStyle.Merge(_profile.Style, binding?.Slot.Style), onTurn) == true)
         {
             if (!wasOpen && input.Kind == InputKind.Down && binding is not null)
                 Stats.Count(CurrentPage, input.Control, binding.Slot.Action);
@@ -561,6 +561,25 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
                     binding.Enqueue(() => binding.Action.OnTurnAsync(input.Delta));
                 break;
         }
+    }
+
+    /// <summary>
+    /// The menu an input opens: the one set on the control, or the one a knob's action brings along
+    /// (<see cref="DeckActionRegistration.Menu"/>). That one is turned with the same knob, and looks and
+    /// offers what the profile's menu of this kind says, if there is one.
+    /// </summary>
+    private (string? Name, DeckMenu? Menu, bool OnTurn) MenuFor(InputEvent input, Slot? slot)
+    {
+        var set = (slot?.Menu, _profile.FindMenu(slot?.Menu), false);
+        if (slot is null || input.Control.Type != ControlType.Knob || input.Kind == InputKind.Up
+            || (input.Kind == InputKind.Down && slot.Menu is not null)
+            || _registry.Get(slot.Action) is not { Menu: { } kind } action)
+            return set;
+        bool Fits(DeckMenu? m) => string.Equals(m?.Show, kind, StringComparison.OrdinalIgnoreCase);
+        var (name, menu) = Fits(set.Item2) ? (slot.Menu!, set.Item2!)
+            : _profile.Menus.FirstOrDefault(m => Fits(m.Value)) is { Value: { } own } found ? (found.Key, own)
+            : (action.DisplayName, new DeckMenu { Show = kind });
+        return (name, menu with { Knob = input.Control.Index }, true);
     }
 
     public Task PressAsync(string actionId, JsonElement? settings, CancellationToken cancellationToken = default) =>

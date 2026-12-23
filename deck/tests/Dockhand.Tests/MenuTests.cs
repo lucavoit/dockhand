@@ -144,6 +144,56 @@ public sealed class MenuTests : IDisposable
         await Wait.Until(() => log.Take() is ["press"], because: "a knob without a menu is unchanged");
     });
 
+    [Theory]
+    [InlineData("{}", "toggl.knob")]
+    [InlineData("""{ "Mine": { "show": "toggl", "knob": 1, "look": "dial" } }""", "Mine")]
+    public async Task A_knob_with_the_project_picker_opens_the_popup(string menus, string name)
+    {
+        var path = Path.Combine(_dir, "profile.json");
+        File.WriteAllText(path, $$"""{ "menus": {{menus}}, "pages": { "main": { "knobs": [ { "action": "toggl.knob" }, { "action": "test.knob" }, { "action": "toggl.knob" } ] } } }""");
+        var builder = Microsoft.Extensions.Hosting.Host.CreateApplicationBuilder();
+        builder.Logging.ClearProviders();
+        var display = new FakeDisplay();
+        builder.Services.AddSingleton<IPopupDisplay>(display);
+        builder.Services.AddSingleton<Log>();
+        builder.Services.AddDeckRuntime(new DeckPaths(path, Path.Combine(_dir, "data")), new FakeDeviceSource(DeviceModels.Find(0x0300, 0x3002)!));
+        builder.Services.AddDeckAction<TestKnob>("test.knob");
+        builder.Services.AddDeckAction<TestKnob>("toggl.knob", placement: ActionPlacement.Knob, menu: "toggl");
+        builder.Services.AddPopupMenu<TestMenu>("toggl", "Toggl", "");
+        using var host = builder.Build();
+        await host.StartAsync();
+        var runtime = host.Services.GetRequiredService<DeckRuntime>();
+        var popups = host.Services.GetRequiredService<PopupMenus>();
+        var log = host.Services.GetRequiredService<Log>();
+        await Wait.Until(() => runtime.Model is not null);
+
+        // A press opens it, the same small knob turns and chooses, whatever knob the menu names.
+        Press(runtime, Control.Knob(2));
+        Assert.True(popups.IsOpen, name);
+        runtime.Simulate(new(Control.Knob(2), InputKind.Turn, 2));
+        await Wait.Until(() => display.Picture is not null); // or its end below can't be told from its start
+        Press(runtime, Control.Knob(2));
+        await Wait.Until(() => log.Take().Contains("done 2"));
+        await Wait.Until(() => display.Picture is null);
+
+        // A turn opens it too and already counts; another picker's turn leaves the open one alone.
+        runtime.Simulate(new(Control.Knob(0), InputKind.Turn, 1));
+        Assert.True(popups.IsOpen);
+        runtime.Simulate(new(Control.Knob(2), InputKind.Turn, 5));
+        await Wait.Until(() => display.Picture is not null);
+        Press(runtime, Control.Knob(0));
+        await Wait.Until(() => log.Take().Contains("done 1"));
+        await Wait.Until(() => display.Picture is null);
+
+        // Other knobs still do their own job, and so does this one where no popup can be shown.
+        runtime.Simulate(new(Control.Knob(1), InputKind.Turn, 1));
+        await Wait.Until(() => log.Take().Contains("turn 1"));
+        display.IsAvailable = false;
+        runtime.Simulate(new(Control.Knob(0), InputKind.Turn, 3));
+        await Wait.Until(() => log.Take().Contains("turn 3"));
+        await host.StopAsync();
+    }
+
     [Fact]
     public Task Another_knob_can_turn_and_the_menu_can_stay_open() => WithDeck(async (runtime, popups, display, log) =>
     {
@@ -557,14 +607,15 @@ public sealed class MenuTests : IDisposable
     [InlineData("own")]
     [InlineData("toggl")]
     [InlineData("media")]
-    public async Task A_knob_press_on_the_deck_puts_the_menu_on_the_screen(string show)
+    [InlineData("toggl", "toggl.knob")]
+    public async Task A_knob_press_on_the_deck_puts_the_menu_on_the_screen(string show, string? action = null)
     {
         if (!OperatingSystem.IsWindows())
             return;
         var path = Path.Combine(_dir, "profile.json");
         File.WriteAllText(path, $$"""
             { "menus": { "Mine": { "show": "{{show}}", "knob": 1, "seconds": 0, "style": { "preset": "modern", "background": "#ff00ff" } } },
-              "pages": { "main": { "knobs": [ { "action": "media.volume" }, { "action": "media.volume", "menu": "Mine" } ] } } }
+              "pages": { "main": { "knobs": [ { "action": "media.volume" }, {{(action is null ? "{ \"action\": \"media.volume\", \"menu\": \"Mine\" }" : $"{{ \"action\": \"{action}\" }}")}} ] } } }
             """);
         var device = new FakeDeviceSource(DeviceModels.Find(0x0300, 0x3002)!);
         var builder = Microsoft.Extensions.Hosting.Host.CreateApplicationBuilder();
