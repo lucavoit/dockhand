@@ -3,8 +3,8 @@ run-name: Release ${{ inputs.version || github.ref_name }}
 
 # Tests, builds the MSI and publishes it as a GitHub release. Start it from the Actions page
 # (Run workflow, on main, with the version), or push a tag like v0.2.0.
-# The release notes come from deck/release-notes/<version>.md. Without that file, they are
-# the titles of the pull requests merged since the previous release.
+# The release notes are built from the pull requests merged since the previous release (title
+# and first paragraph of each), by .github/scripts/release_notes.py.
 on:
   workflow_dispatch:
     inputs:
@@ -19,6 +19,7 @@ concurrency: release
 
 permissions:
   contents: write
+  pull-requests: read
 
 env:
   DOTNET_CLI_TELEMETRY_OPTOUT: 1
@@ -67,25 +68,11 @@ jobs:
       - name: Release notes
         shell: bash
         working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           prev=$(git tag --list 'v*.*.*' --sort=-v:refname | grep -vx "v$VERSION" | head -n 1 || true)
-          {
-            echo "Windows installer for Dockhand $VERSION. Check it against \`SHA256SUMS.txt\` if you like."
-            echo
-            echo "For research purposes only. The build is unsigned, so Windows SmartScreen will warn on first run."
-            echo
-            if [[ -f "deck/release-notes/$VERSION.md" ]]; then
-              cat "deck/release-notes/$VERSION.md"
-            else
-              echo "## What's changed"
-              echo
-              git log ${prev:+$prev..HEAD} --first-parent --format='%s' | grep -E ' \(#[0-9]+\)$' | sed 's/^/- /' || true
-            fi
-            if [[ -n "$prev" ]]; then
-              echo
-              echo "Full list of changes: https://github.com/$GITHUB_REPOSITORY/compare/$prev...v$VERSION"
-            fi
-          } > "$RUNNER_TEMP/notes.md"
+          python3 .github/scripts/release_notes.py "$VERSION" "$prev" > "$RUNNER_TEMP/notes.md"
           cat "$RUNNER_TEMP/notes.md"
       - name: Publish release
         shell: bash
