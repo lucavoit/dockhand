@@ -1,3 +1,4 @@
+using Dockhand.Core.Actions;
 using Dockhand.Core.Configuration;
 using Dockhand.Core.Rendering;
 using Dockhand.Core.Runtime;
@@ -21,6 +22,7 @@ public sealed class PopupMenus : IDisposable
     private const float FadeMs = 110;
     private const long ConfirmedMs = 280;
     private const long ErrorMs = 4000;
+    private const long NoteMs = 1200;
 
     private readonly IReadOnlyList<PopupMenuRegistration> _kinds;
     private readonly IServiceProvider _provider;
@@ -51,7 +53,20 @@ public sealed class PopupMenus : IDisposable
     }
 
     /// <summary>True while a menu waits for a choice.</summary>
-    public bool IsOpen { get { lock (_gate) return _menu is not null && !_confirmed; } }
+    public bool IsOpen { get { lock (_gate) return _menu is not null and not NoteMenu && !_confirmed; } }
+
+    /// <summary>Says something on the screen for a moment, for controls without a screen. An open menu is more important.</summary>
+    public void Note(ActionFace face, string detail, KeyStyle? style = null)
+    {
+        lock (_gate)
+        {
+            if (_menu is not null and not NoteMenu || !_display.IsAvailable)
+                return;
+            _openedAt = Environment.TickCount64;
+            (_style, _accent) = (style, face.Color);
+            Show(new NoteMenu(face, detail), NoteMs);
+        }
+    }
 
     public PopupMenuRegistration? Kind(string? show) =>
         _kinds.FirstOrDefault(k => string.Equals(k.Id, show, StringComparison.OrdinalIgnoreCase));
@@ -77,6 +92,8 @@ public sealed class PopupMenus : IDisposable
 
     private bool HandleLocked(InputEvent input, string? name, DeckMenu? opens, KeyStyle? style, bool onTurn)
     {
+        if (_menu is NoteMenu)
+            Close(); // only says something, so it never takes an input
         if (_menu is { } menu)
         {
             if (input.Control == _knob)
@@ -197,7 +214,7 @@ public sealed class PopupMenus : IDisposable
     {
         lock (_gate)
         {
-            if (_menu is not null && !_confirmed)
+            if (_menu is not null and not NoteMenu && !_confirmed)
                 return;
             _openedAt = Environment.TickCount64;
             Show(new MessageMenu(message), ErrorMs);
@@ -240,7 +257,7 @@ public sealed class PopupMenus : IDisposable
                 if (_menu is null)
                     return;
             }
-            var left = _confirmed || _span == 0 ? 0 : Math.Clamp((_closesAt - now) / (float)_span, 0, 1);
+            var left = _confirmed || _span == 0 || menu is NoteMenu ? 0 : Math.Clamp((_closesAt - now) / (float)_span, 0, 1);
             _visible = true;
             _display.Show(new PopupPicture(menu.Size, menu.Round, Math.Clamp((now - _openedAt) / FadeMs, 0.15f, 1), left, _confirmed, canvas =>
             {
@@ -257,6 +274,24 @@ public sealed class PopupMenus : IDisposable
     {
         Cancel();
         _timer.Dispose();
+    }
+
+    /// <summary>What a double or long press ran.</summary>
+    private sealed class NoteMenu(ActionFace face, string detail) : PopupMenu
+    {
+        public override SKSize Size => new(290, 76);
+        public override void Turn(int delta) { }
+
+        public override void Draw(KeyCanvas canvas)
+        {
+            if (face.Icon is { } icon)
+                icon(canvas, 42, Size.Height / 2, 36);
+            else
+                canvas.Circle(42, Size.Height / 2, 9, face.Color);
+            var room = Size.Width - 74 - 18;
+            canvas.Text(canvas.Fit(face.Label, room, 18, FontWeight.SemiBold), 74, 36, 18, Theme.Text, FontWeight.SemiBold, SKTextAlign.Left);
+            canvas.Text(canvas.Fit(detail, room, 13), 74, 56, 13, Theme.Dim, FontWeight.Regular, SKTextAlign.Left);
+        }
     }
 
     /// <summary>Tells why a choice failed.</summary>

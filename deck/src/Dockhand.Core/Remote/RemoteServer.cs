@@ -217,6 +217,12 @@ public sealed class RemoteServer(DeckRuntime runtime, ProfileStore profiles, Dec
                             case "turn":
                                 runtime.Simulate(new InputEvent(control, InputKind.Turn, Math.Clamp(r.TryGetProperty("delta", out var d) ? d.GetInt32() : 1, -10, 10)));
                                 break;
+                            case "down":
+                                runtime.Simulate(new InputEvent(control, InputKind.Down));
+                                break;
+                            case "up":
+                                runtime.Simulate(new InputEvent(control, InputKind.Up));
+                                break;
                             default:
                                 runtime.Simulate(new InputEvent(control, InputKind.Down));
                                 runtime.Simulate(new InputEvent(control, InputKind.Up));

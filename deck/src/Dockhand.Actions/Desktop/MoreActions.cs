@@ -7,41 +7,6 @@ using SkiaSharp;
 
 namespace Dockhand.Actions.Desktop;
 
-public sealed class ScreenshotSettings : LabelSettings
-{
-    [Description("snip: pick an area (Snipping Tool). screen: save the whole screen to Pictures\\Screenshots. window: the active window to the clipboard. clipboard: the whole screen to the clipboard.")]
-    [Choices("snip", "screen", "window", "clipboard")]
-    public string Mode { get; set; } = "snip";
-}
-
-/// <summary>system.screenshot: Windows' own screenshot shortcuts, so nothing extra is installed.</summary>
-public sealed class ScreenshotAction : LabelledAction<ScreenshotSettings>
-{
-    protected override string DefaultIcon => Settings.Mode == "snip" ? "scan" : "camera";
-    protected override string DefaultLabel => Settings.Mode switch
-    {
-        "screen" => "Screenshot",
-        "window" => "Window shot",
-        "clipboard" => "Copy screen",
-        _ => "Snip",
-    };
-    protected override SKColor DefaultAccent => KeyCanvas.Color("#a3e635");
-
-    public static string Chord(string mode) => mode switch
-    {
-        "screen" => "Win+PrintScreen",
-        "window" => "Alt+PrintScreen",
-        "clipboard" => "PrintScreen",
-        _ => "Win+Shift+S",
-    };
-
-    public override Task OnKeyDownAsync()
-    {
-        WindowsInput.SendChord(WindowsInput.ParseChord(Chord(Settings.Mode)));
-        return Task.CompletedTask;
-    }
-}
-
 public sealed class CloseSettings : LabelSettings
 {
     [Description("Program to close, e.g. spotify or spotify.exe. Empty: the window in front (Alt+F4).")]

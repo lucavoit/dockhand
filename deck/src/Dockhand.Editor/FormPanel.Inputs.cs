@@ -47,7 +47,7 @@ internal abstract partial class FormPanel
             Show();
         };
         Show();
-        _panel.Children.Add(Ui.CardOf(new StackPanel { Children = { head, inner } }));
+        AddCard(new StackPanel { Children = { head, inner } });
         return inner;
     }
 

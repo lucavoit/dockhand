@@ -51,6 +51,16 @@ public abstract class DeckAction
     /// <summary>Knob turned; <paramref name="ticks"/> is positive clockwise.</summary>
     public virtual Task OnTurnAsync(int ticks) => Task.CompletedTask;
 
+    /// <summary>
+    /// For actions that do something on a double or long press by themselves: its name, e.g. "Reset".
+    /// The runtime tells the presses apart. The normal press then runs at once, so this has to undo it. A
+    /// double or long press set on the key replaces it.
+    /// </summary>
+    public virtual string? OwnExtraPress => null;
+
+    /// <summary>Does what <see cref="OwnExtraPress"/> names.</summary>
+    public virtual Task OnOwnExtraPressAsync() => Task.CompletedTask;
+
     /// <summary>Draws the key once every service it needs is ready.</summary>
     public virtual void Render(KeyCanvas canvas) => RenderPlaceholder(canvas);
 

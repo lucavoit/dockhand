@@ -36,7 +36,7 @@ internal sealed partial class Inspector
         {
             Width = 60, Height = 60, CornerRadius = new CornerRadius(11), ClipToBounds = true, Background = Ui.Bezel,
             Child = new Image { Source = new Bitmap(new MemoryStream(DeckRuntime.ScreensaverKey(_session.Screen, control.Index, _session.Keys, DateTime.Now))) },
-        }, null, $"{Heading(control)}: {char.ToLowerInvariant(name[0])}{name[1..]}", about));
+        }, $"{Heading(control)}: {char.ToLowerInvariant(name[0])}{name[1..]}", about));
         if (tile is not null)
         {
             var editor = new SettingsEditor(TileFields, JsonSerializer.SerializeToElement(tile, ProfileJson.Options));

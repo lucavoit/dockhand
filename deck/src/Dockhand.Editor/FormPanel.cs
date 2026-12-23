@@ -47,6 +47,17 @@ internal abstract partial class FormPanel : UserControl
         _panel.Children.Add(head);
     }
 
+    /// <summary>While set, sections go into this open row instead of getting cards of their own.</summary>
+    protected StackPanel? _into;
+
+    private void AddCard(Avalonia.Controls.Control content)
+    {
+        if (_into is null)
+            _panel.Children.Add(Ui.CardOf(content));
+        else
+            _into.Children.Add(content);
+    }
+
     /// <summary>Adds a card to the panel and returns the stack to put its fields in.</summary>
     protected StackPanel Section(string? title, string? note = null)
     {
@@ -60,7 +71,7 @@ internal abstract partial class FormPanel : UserControl
                 head.Children.Add(new TextBlock { Text = note, Foreground = Ui.Faint, FontSize = 12, TextWrapping = TextWrapping.Wrap });
             inner.Children.Add(head);
         }
-        _panel.Children.Add(Ui.CardOf(inner));
+        AddCard(inner);
         return inner;
     }
 
@@ -104,6 +115,7 @@ internal abstract partial class FormPanel : UserControl
                 {
                     ChoicesAttribute.Pages => _session.Document.Pages,
                     ChoicesAttribute.Fonts => KeyCanvas.InstalledFonts(),
+                    Dockhand.Actions.ShareNot.WorkflowSettings.ShareNotWorkflows => _session.Catalog.ShareNotWorkflows,
                     _ => [c],
                 }).Distinct().ToList();
                 var current = editor.GetText(field);

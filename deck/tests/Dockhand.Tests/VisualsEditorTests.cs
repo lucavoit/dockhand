@@ -58,6 +58,7 @@ public sealed class VisualsEditorTests : EditorWindowTests
             Assert.Null(d.Try<Button>("Fold_live")); // a clock has no states
             session.Select(Control.Key(0));
             await d.Settle();
+            await d.Click("Row_Picture"); // states are part of how the key looks
             await d.Click("Fold_live");
             var fold = d.Find<Button>("Fold_live");
             var scroll = Avalonia.VisualTree.VisualExtensions.FindAncestorOfType<ScrollViewer>(fold)!;

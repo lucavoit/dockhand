@@ -20,8 +20,6 @@ public sealed partial class EditorSession
     /// <summary>The picture a key had before its halves were linked, so that unlinking brings it back.</summary>
     private readonly Dictionary<(string Page, Control Control), (Slot Apart, string Action)> _apart = [];
 
-    private KeyPart _half = KeyPart.Picture;
-
     /// <summary>
     /// True while a control's picture simply follows its action. Not for a key that shows an action
     /// but opens a menu: those are two choices.
@@ -30,16 +28,9 @@ public sealed partial class EditorSession
         !HasScreen(control) || SlotOf(control) is not { } slot || (slot.Display is null && (slot.Menu is null || slot.Action.Length == 0));
 
     /// <summary>What a click on a tile changes on the selected control.</summary>
-    public KeyPart ActivePart => !HasScreen(Selected) ? KeyPart.Press : IsLinked(Selected) ? KeyPart.Both : _half;
-
-    /// <summary>Picks which half the tiles change. Only matters while they are apart.</summary>
-    public void SelectHalf(KeyPart half)
-    {
-        if (half == KeyPart.Both || half == _half)
-            return;
-        _half = half;
-        Changed?.Invoke();
-    }
+    public KeyPart ActivePart => !HasScreen(Selected) ? KeyPart.Press
+        : Row == ControlRow.Picture ? KeyPart.Picture
+        : IsLinked(Selected) ? KeyPart.Both : KeyPart.Press;
 
     /// <summary>Why an action can't go on that part of a control, or null if it can.</summary>
     public string? WhyNot(string actionId, Control target, KeyPart part = KeyPart.Both) => Catalog.Registry.Get(actionId) switch
@@ -109,7 +100,8 @@ public sealed partial class EditorSession
         {
             slot.Display = Catalog.Registry.DisplayOf(slot) is { } preset ? new SlotDisplay { Action = preset.Action } : new SlotDisplay { Action = "" };
         }
-        _half = KeyPart.Picture;
+        if (!linked)
+            _row = ControlRow.Picture; // that is what one wants to change now
         Put(control, slot);
     }
 
@@ -141,8 +133,7 @@ public sealed partial class EditorSession
 
     private bool Put(Control control, Slot slot)
     {
-        var empty = slot is { Action.Length: 0, Menu: null, Display: null or { Action.Length: 0 } };
-        Document.Set(Page, control, empty ? null : slot);
+        Document.Set(Page, control, slot.IsEmpty ? null : slot);
         Revision++;
         Changed?.Invoke();
         return true;

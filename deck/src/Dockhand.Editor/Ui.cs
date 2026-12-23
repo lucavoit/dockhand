@@ -164,32 +164,6 @@ internal static class Ui
         return b;
     }
 
-    /// <summary>One of the two halves of a key in the inspector: a picture, what it is for, and a name.</summary>
-    public static Button Half(string name, string label, string text, Control picture, bool active, string tip)
-    {
-        var b = Button("", "ghost", tip);
-        b.Name = name;
-        b.HorizontalAlignment = HorizontalAlignment.Stretch;
-        b.HorizontalContentAlignment = HorizontalAlignment.Center;
-        b.Padding = new Thickness(8, 12);
-        b.BorderThickness = new Thickness(1.5);
-        b.CornerRadius = new CornerRadius(12);
-        b.Background = active ? AmberSoft : Surface;
-        b.BorderBrush = active ? Amber : Line;
-        b.Classes.Set("active", active);
-        b.Content = new StackPanel
-        {
-            Spacing = 7,
-            Children =
-            {
-                new TextBlock { Text = label, FontSize = 12, Foreground = Dim, HorizontalAlignment = HorizontalAlignment.Center },
-                picture,
-                new TextBlock { Text = text, FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = Text, MaxWidth = 140, TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center },
-            },
-        };
-        return b;
-    }
-
     /// <summary>A rounded card that groups inspector fields.</summary>
     public static Border CardOf(Control content) => new()
     {

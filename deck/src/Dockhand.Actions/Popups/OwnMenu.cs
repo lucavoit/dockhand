@@ -1,7 +1,5 @@
-using System.Text.Json;
 using Dockhand.Core.Actions;
 using Dockhand.Core.Configuration;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Dockhand.Actions.Popups;
 
@@ -27,28 +25,6 @@ public sealed class OwnMenu(ActionRegistry registry, IServiceProvider services) 
     }
 
     /// <summary>An entry's name, colour and icon, and the name of its action.</summary>
-    public static (ActionFace Face, string Kind) FaceOf(Slot entry, ActionRegistry registry, IServiceProvider services)
-    {
-        var kind = registry.Get(entry.Action)?.DisplayName ?? entry.Action;
-        ActionFace? face = null;
-        if (registry.Find(entry.Action) is { } type)
-        {
-            try
-            {
-                var action = (DeckAction)ActivatorUtilities.CreateInstance(services, type);
-                action.Setup(entry.Title, entry.Settings);
-                if (action is Dockhand.Core.Connect.ExternalAction external)
-                    external.Bind(entry.Action, registry.Get(entry.Action));
-                face = action.Face;
-            }
-            catch (JsonException)
-            {
-                // Settings broken by hand: the name still shows, and choosing it tells what is wrong.
-            }
-        }
-        var label = entry.Settings is { ValueKind: JsonValueKind.Object } s && s.TryGetProperty("label", out var l) && l.ValueKind == JsonValueKind.String ? l.GetString() : null;
-        if (string.IsNullOrWhiteSpace(face?.Label))
-            face = new ActionFace(entry.Title ?? (string.IsNullOrWhiteSpace(label) ? kind : label), face?.Color ?? Theme.Accent, face?.Icon);
-        return (face, kind);
-    }
+    public static (ActionFace Face, string Kind) FaceOf(Slot entry, ActionRegistry registry, IServiceProvider services) =>
+        ActionFaces.Of(entry.Action, entry.Title, entry.Settings, registry, services);
 }

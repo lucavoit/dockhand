@@ -224,8 +224,9 @@ internal sealed class Shelf : UserControl
         _menusTab.Classes.Set("selected", menus);
         _groups.IsVisible = !menus;
         _search.PlaceholderText = menus ? "Search menus" : "Search actions";
-        _title.IsVisible = filling is not null;
-        _title.Text = $"Drag into \u201C{filling}\u201D";
+        var extra = _session.OnExtra;
+        _title.IsVisible = filling is not null || extra;
+        _title.Text = filling is not null ? $"Drag into \u201C{filling}\u201D" : $"for {Inspector.NameOf(_session.Selected)}, {(_session.Row == ControlRow.Double ? "double" : "long")} press";
 
         var actions = (filling is null ? _session.Catalog.Registry.All : _session.Catalog.ForMenus).ToList();
         var apps = _session.Catalog.ConnectedApps;
@@ -234,10 +235,10 @@ internal sealed class Shelf : UserControl
         var search = (_search.Text ?? "").Trim();
         // What the selected control can't use stays out of the way, until it is asked for.
         var (control, part) = (_session.Selected, _session.ActivePart);
-        var fits = menus || filling is not null || _session.EditingMenu is not null || _session.EditingDeckStyle ? "" : $"{control.Type}|{part}";
+        var fits = menus || filling is not null || _session.EditingMenu is not null || _session.EditingDeckStyle ? "" : extra ? "extra" : $"{control.Type}|{part}";
         if (fits != _fits)
             (_fits, _all) = (fits, false);
-        bool Fits(DeckActionRegistration a) => fits.Length == 0 || (_session.WhyNot(a.Id, control, part) is null && (part != KeyPart.Press || !_session.HasScreen(control) || a.CanPress));
+        bool Fits(DeckActionRegistration a) => fits.Length == 0 || (extra ? _session.WhyNotExtra(a.Id) is null : _session.WhyNot(a.Id, control, part) is null && (part != KeyPart.Press || !_session.HasScreen(control) || a.CanPress));
         var key = string.Join('\n',
         [
             $"{menus}|{filling}|{_group}|{search}|{style}|{_session.Live}|{fits}|{_all}|{(menus ? "" : string.Join(',', _session.Recent))}",
@@ -444,6 +445,11 @@ internal sealed class Shelf : UserControl
         var control = _session.Selected;
         var (part, apart) = (_session.ActivePart, slot is not null && !_session.IsLinked(control));
         var shown = apart && part == KeyPart.Picture ? _session.Catalog.Registry.DisplayOf(slot!)?.Action ?? slot!.Action : null;
+        var extra = _session.OnExtra;
+        if (extra)
+            slot = _session.ExtraOf(control, _session.Row) is { } press ? new Slot { Action = press.Action, Menu = press.Menu } : null;
+        if (extra)
+            shown = null;
         var pressed = slot?.Menu is not null && _session.HasScreen(control) ? null : slot?.Action;
         foreach (var tile in Tiles)
         {
@@ -458,7 +464,7 @@ internal sealed class Shelf : UserControl
             tile.Classes.Set("current", on);
             var ring = ((Panel)((StackPanel)tile.Content!).Children[0]).Children.OfType<Border>().First();
             ring.BorderBrush = on ? Ui.Amber : Brushes.Transparent;
-            tile.Opacity = item.Kind == DragKind.Action && _session.FillingMenu is null && _session.WhyNot(item.Id, control, part) is not null ? 0.45 : 1;
+            tile.Opacity = item.Kind == DragKind.Action && _session.FillingMenu is null && (extra ? _session.WhyNotExtra(item.Id) : _session.WhyNot(item.Id, control, part)) is not null ? 0.45 : 1;
         }
     }
 

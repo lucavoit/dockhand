@@ -26,12 +26,13 @@ public sealed class ActionCatalogView : IDisposable
     /// <summary>Live readings for previews of key groups; null if the host has none.</summary>
     public Dockhand.Core.Configuration.IGroupData? GroupData => _provider.GetService<Dockhand.Core.Configuration.IGroupData>();
 
-    public ActionCatalogView(Action<IServiceCollection>? extra = null, ISecretStore? secrets = null, string? connectDirectory = null)
+    public ActionCatalogView(Action<IServiceCollection>? extra = null, ISecretStore? secrets = null, string? connectDirectory = null, Dockhand.Core.Configuration.DeckPaths? paths = null)
     {
         var services = new ServiceCollection();
         services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
         services.AddSingleton(secrets ?? new MemorySecretStore());
+        services.AddSingleton(paths ?? new Dockhand.Core.Configuration.DeckPaths());
         services.AddBuiltInActions();
         if (connectDirectory is not null)
             services.AddSingleton<Dockhand.Core.Connect.IExternalActionSource>(new Dockhand.Core.Connect.FileExternalActions(connectDirectory));
@@ -77,6 +78,26 @@ public sealed class ActionCatalogView : IDisposable
     /// <summary>A menu entry's name, colour and icon, and the name of its action.</summary>
     public (ActionFace Face, string Kind) FaceOf(Slot entry) => OwnMenu.FaceOf(entry, Registry, _provider);
 
+    /// <summary>A double or long press as it shows when it runs, and the name of its action.</summary>
+    public (ActionFace Face, string Kind) FaceOf(ExtraPress press, Profile? profile) => ActionFaces.Of(press, profile, Registry, _provider);
+
+    /// <summary>The name, color and icon a double or long press can have of its own.</summary>
+    public IReadOnlyList<SettingField> ExtraFields { get; } = [.. SettingsSchema.ForSettings(typeof(ExtraPress)).Where(f => f.IsLook)
+        .Select(f => f.Key == "label" ? f with { Label = "Name" } : f)];
+
+    private readonly Dictionary<string, string?> _ownExtras = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>What an action does by itself on a double and a long press, e.g. "Reset"; null for most.</summary>
+    public string? OwnExtraPress(string actionId)
+    {
+        if (_ownExtras.TryGetValue(actionId, out var known))
+            return known;
+        if (Registry.Find(actionId) is not { } type)
+            return null;
+        return _ownExtras[actionId] = type.GetProperty(nameof(DeckAction.OwnExtraPress))?.DeclaringType == typeof(DeckAction)
+            ? null : ((DeckAction)ActivatorUtilities.CreateInstance(_provider, type)).OwnExtraPress;
+    }
+
     /// <summary>A small PNG of a menu entry's icon.</summary>
     public byte[] EntryIcon(ActionFace face) => KeyRenderer.RenderPreviewPng(c =>
     {
@@ -121,6 +142,9 @@ public sealed class ActionCatalogView : IDisposable
     public ISettingOptions? Options(SettingField field) =>
         field.OptionsSource is { } source ? (ISettingOptions?)_provider.GetService(source) : null;
 
+    /// <summary>The named workflows in ShareNot's settings.</summary>
+    public IReadOnlyList<string> ShareNotWorkflows => _provider.GetService<Dockhand.Actions.ShareNot.ShareNotClient>()?.Workflows() ?? [];
+
     /// <summary>Connected apps and what they offer, from their saved files.</summary>
     public IReadOnlyList<Dockhand.Core.Connect.ConnectAppFile> ConnectedApps =>
         _provider.GetService<Dockhand.Core.Connect.IExternalActionSource>()?.Apps ?? [];
@@ -128,6 +152,10 @@ public sealed class ActionCatalogView : IDisposable
     /// <summary>The lists connected apps serve, as <c>app/list</c> with a name to show.</summary>
     public IEnumerable<(string Source, string Name)> AppLists =>
         ConnectedApps.SelectMany(a => a.Lists.Select(l => ($"{a.Id}/{l.Key}", $"{a.Name}: {l.Key} ({l.Value.Count})")));
+
+    /// <summary>The entries a ready-made menu always has, or null if it has none to arrange.</summary>
+    public IReadOnlyList<MenuEntry>? Entries(PopupMenuRegistration menu, Profile profile) =>
+        menu.Entries is { } type ? ((IMenuEntries)ActivatorUtilities.CreateInstance(_provider, type)).All(profile) : null;
 
     /// <summary>What a menu can be limited to, or null if it can't.</summary>
     public ISettingOptions? Options(PopupMenuRegistration menu) =>
@@ -144,6 +172,11 @@ public sealed class ActionCatalogView : IDisposable
         var style = KeyStyle.Merge(deckStyle, slot?.Style);
         if (slot is null)
             return KeyRenderer.RenderPreviewPng(c => c.Clear(SkiaSharp.SKColors.Black));
+        void Marks(KeyCanvas c)
+        {
+            if (PressMarks.Shows(slot, profile?.Presses))
+                PressMarks.Draw(c, slot);
+        }
         try
         {
             var shown = Registry.DisplayOf(slot); // a picture of its own: the preset of the action or the key's choice
@@ -151,8 +184,10 @@ public sealed class ActionCatalogView : IDisposable
             {
                 var menu = profile?.FindMenu(name);
                 var key = new MenuKeyAction(name, menu, MenuKinds.FirstOrDefault(k => k.Id == menu?.Show)) { Title = slot.Title };
-                return KeyRenderer.RenderPreviewPng(c => { key.Render(c); MenuKeyAction.DrawSign(c); }, style: style);
+                return KeyRenderer.RenderPreviewPng(c => { key.Render(c); MenuKeyAction.DrawSign(c); Marks(c); }, style: style);
             }
+            if (slot.Action.Length == 0 && shown is null) // only a double or long press
+                return KeyRenderer.RenderPreviewPng(c => { c.Surface(); Marks(c); }, style: style);
             var (shownId, shownSettings) = shown is null ? (slot.Action, slot.Settings) : (shown.Action, shown.Settings);
             if (Registry.Find(shownId) is null && Dockhand.Core.Connect.ConnectCatalog.Split(shownId) is not null)
                 return KeyRenderer.RenderPreviewPng(c => Dockhand.Core.Connect.ConnectCatalog.DrawRemoved(c, slot.Title), style: style);
@@ -180,6 +215,7 @@ public sealed class ActionCatalogView : IDisposable
                     action.Render(c);
                 if (slot.Menu is not null)
                     MenuKeyAction.DrawSign(c);
+                Marks(c);
             }, style: style);
         }
         catch (Exception ex)
