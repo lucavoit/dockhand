@@ -714,10 +714,13 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             binding.Enqueue(() => binding.Action.OnOwnExtraPressAsync());
             return;
         }
-        if (press.Menu is { } menu)
+        // An action can bring a menu along, as it does on a key.
+        var (menu, shown) = press.Menu is { } set ? (set, _profile.FindMenu(set))
+            : _popups is not null && _registry.Get(press.Action) is { Menu: { } kind, Placement: not ActionPlacement.Knob } action ? MenuOfKind(kind, action.DisplayName) : (null, null);
+        if (menu is not null)
         {
             // Sorted presses never leave a release behind, so the menu gets it here.
-            var opened = _popups?.Handle(new InputEvent(control, InputKind.Down), menu, _profile.FindMenu(menu), style);
+            var opened = _popups?.Handle(new InputEvent(control, InputKind.Down), menu, shown, style);
             _popups?.Handle(new InputEvent(control, InputKind.Up), null, null);
             if (opened != true)
                 ((IActionHost)binding).Flash(success: false);
@@ -813,12 +816,14 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             || _registry.Get(slot.Action) is not { Menu: { } kind } action
             || (action.Placement == ActionPlacement.Knob) != (input.Control.Type == ControlType.Knob))
             return set;
-        bool Fits(DeckMenu? m) => string.Equals(m?.Show, kind, StringComparison.OrdinalIgnoreCase);
-        var (name, menu) = Fits(set.Item2) ? (slot.Menu!, set.Item2!)
-            : _profile.Menus.FirstOrDefault(m => Fits(m.Value)) is { Value: { } own } found ? (found.Key, own)
-            : (action.DisplayName, new DeckMenu { Show = kind });
+        var (name, menu) = string.Equals(set.Item2?.Show, kind, StringComparison.OrdinalIgnoreCase) ? (slot.Menu!, set.Item2!) : MenuOfKind(kind, action.DisplayName);
         return input.Control.Type == ControlType.Knob ? (name, menu with { Knob = input.Control.Index }, true) : (name, menu, false);
     }
+
+    /// <summary>The profile's first menu of a kind, or a plain one if it has none.</summary>
+    private (string Name, DeckMenu Menu) MenuOfKind(string kind, string name) =>
+        _profile.Menus.FirstOrDefault(m => string.Equals(m.Value?.Show, kind, StringComparison.OrdinalIgnoreCase)) is { Value: { } own } found ? (found.Key, own)
+        : (name, new DeckMenu { Show = kind });
 
     public Task PressAsync(string actionId, JsonElement? settings, CancellationToken cancellationToken = default) =>
         PressAsync(actionId, settings, flash: null, cancellationToken);

@@ -293,6 +293,81 @@ public sealed class ShareNotTests : IDisposable
         await host.StopAsync();
     }
 
+    [Theory]
+    [InlineData("", 0)]
+    [InlineData(""", "double": { "action": "sharenot.text" }""", 0)]
+    [InlineData(""", "long": { "action": "sharenot.text" }""", 0)]
+    [InlineData(""", "double": { "action": "sharenot.text" }, "pressAtOnce": true""", 0)]
+    [InlineData("double", 1)]
+    [InlineData("long", 2)]
+    public async Task A_recording_key_starts_and_stops_with_any_press(string more, int how)
+    {
+        const string gif = """ "action": "system.screenshot", "settings": { "capture": "gif", "tool": "sharenot" } """;
+        var key = how == 0 ? $$"""{ {{gif}} {{more}} }""" : $$"""{ "action": "sharenot.workflow", "{{more}}": { {{gif}} } }""";
+        var path = Path.Combine(_dir, "deck.json");
+        File.WriteAllText(path, $$"""{ "pages": { "main": { "keys": [ {{key}} ] } } }""");
+        var builder = Microsoft.Extensions.Hosting.Host.CreateApplicationBuilder();
+        builder.Logging.ClearProviders();
+        builder.Services.AddDeckRuntime(new DeckPaths(path, Path.Combine(_dir, "data")), new FakeDeviceSource(DeviceModels.Find(0x0300, 0x3002)!));
+        builder.Services.AddBuiltInActions();
+        builder.Services.AddSingleton(_client);
+        using var host = builder.Build();
+        await host.StartAsync();
+        var runtime = host.Services.GetRequiredService<DeckRuntime>();
+        await Wait.Until(() => runtime.Model is not null);
+        _running.Add(new(1, 0, "ShareNot.exe"));
+        async Task Do()
+        {
+            for (var n = 0; n < (how == 1 ? 2 : 1); n++)
+            {
+                runtime.Simulate(new(Control.Key(0), InputKind.Down));
+                if (how == 2) await Task.Delay(700);
+                runtime.Simulate(new(Control.Key(0), InputKind.Up));
+            }
+        }
+        await Do();
+        await Wait.Until(() => _sent.Count == 1);
+        await Task.Delay(500);
+        Assert.Equal(["-ScreenRecorderGIF -silent"], _sent);
+        _running.Add(new(987_654_321, 1, "ffmpeg.exe"));
+        await Do();
+        await Wait.Until(() => _sent.Count == 2);
+        await Task.Delay(500);
+        Assert.Equal(["-ScreenRecorderGIF -silent", "-StopScreenRecording -silent"], _sent);
+        await host.StopAsync();
+    }
+
+    [Theory]
+    [InlineData("double")]
+    [InlineData("long")]
+    public async Task A_double_or_long_press_opens_the_menu_an_action_brings_along(string which)
+    {
+        var path = Path.Combine(_dir, "deck.json");
+        File.WriteAllText(path, $$"""{ "pages": { "main": { "keys": [ { "action": "sharenot.text", "{{which}}": { "action": "sharenot.latest" } } ] } } }""");
+        var builder = Microsoft.Extensions.Hosting.Host.CreateApplicationBuilder();
+        builder.Logging.ClearProviders();
+        builder.Services.AddDeckRuntime(new DeckPaths(path, Path.Combine(_dir, "data")), new FakeDeviceSource(DeviceModels.Find(0x0300, 0x3002)!));
+        builder.Services.AddBuiltInActions();
+        builder.Services.AddSingleton(_client);
+        builder.Services.AddSingleton<IPopupDisplay>(new FakeDisplay());
+        using var host = builder.Build();
+        await host.StartAsync();
+        var runtime = host.Services.GetRequiredService<DeckRuntime>();
+        var popups = host.Services.GetRequiredService<PopupMenus>();
+        await Wait.Until(() => runtime.Model is not null);
+        Capture("a.png");
+        for (var n = 0; n < (which == "double" ? 2 : 1); n++)
+        {
+            runtime.Simulate(new(Control.Key(0), InputKind.Down));
+            if (which == "long")
+                await Task.Delay(700);
+            runtime.Simulate(new(Control.Key(0), InputKind.Up));
+        }
+        await Wait.Until(() => popups.IsOpen);
+        Assert.Empty(_sent);
+        await host.StopAsync();
+    }
+
     [Fact]
     public void The_editor_can_create_every_action()
     {
