@@ -34,7 +34,7 @@ SKIP_START = ("http", "**Also", "**Part of", "**This branch", "<!--", "_Requeste
 def summary(body):
     body = body or ""
     # A "Release note" section in the description wins over the first paragraph.
-    m = re.search(r"^#{1,4}\s*Release notes?\s*\n+(.*?)(?=^#{1,4}\s|\Z)", body, re.S | re.M | re.I)
+    m = re.search(r"^#{1,4}\s*Release notes?\s*\n+(.*?)(?=^#{1,4}\s|^---\s*$|\Z)", body, re.S | re.M | re.I)
     if m:
         return re.sub(r"\s*\n\s*", " ", m[1].strip())
     for block in re.split(r"\n\s*\n", body.replace("\r", "")):
