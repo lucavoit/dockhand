@@ -110,6 +110,8 @@ public sealed partial class MainWindow
     /// <summary>What dropping on a control can change there, from top to bottom; or why nothing.</summary>
     private (IReadOnlyList<(KeyPart Part, string Text)> Parts, string? No) PartsOf(DragItem item, DeckControl control)
     {
+        if (item.Kind == DragKind.Saver)
+            return control.HasDisplay ? ([(KeyPart.Picture, "Show here")], null) : ([(KeyPart.Picture, "No screen here")], "No screen here");
         if (item.Kind != DragKind.Action)
             return ([(KeyPart.Press, "Open with press")], null);
         if (_session.WhyNot(item.Id, control) is { } no)
@@ -199,6 +201,10 @@ public sealed partial class MainWindow
                 _session.SetMenu(control, item.Id);
                 _session.Select(control);
                 break;
+            case DragKind.Saver:
+                _session.SetTileKind(control, item.Id);
+                _session.Select(control);
+                break;
             case DragKind.AppList:
                 _session.AddAppMenu(item.Id, control);
                 break;
@@ -231,6 +237,11 @@ public sealed partial class MainWindow
                 break;
             case DragKind.Menu:
                 _session.EditMenu(item.Id);
+                break;
+            case DragKind.Saver:
+                _session.SetTileKind(_session.Selected, item.Id);
+                if (_session.EditingDeckStyle)
+                    _session.Select(_session.Selected);
                 break;
             case DragKind.AppList:
                 _session.AddAppMenu(item.Id);

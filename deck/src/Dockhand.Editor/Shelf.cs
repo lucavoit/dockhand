@@ -29,6 +29,9 @@ internal enum DragKind
 
     /// <summary>An entry of the open menu, by its index.</summary>
     Entry,
+
+    /// <summary>Something the screensaver can show; <see cref="DragItem.Id"/> is one of <see cref="SaverTile.Kinds"/>.</summary>
+    Saver,
 }
 
 /// <summary>What is being dragged, or was clicked in the shelf.</summary>
@@ -165,8 +168,41 @@ internal sealed class Shelf : UserControl
     /// <summary>Says something about the last click, e.g. why a tile can't be used.</summary>
     public void Note(string text) => _note.Text = text;
 
+    /// <summary>The names and explanations of <see cref="SaverTile.Kinds"/>.</summary>
+    internal static (string Name, string About) SaverText(string? kind) => kind switch
+    {
+        SaverTile.Clock => ("Clock", "The time."),
+        SaverTile.Date => ("Date", "Weekday, day and month."),
+        SaverTile.Text => ("Text", "Your own words, with an icon if you like."),
+        SaverTile.Picture => ("Picture or GIF", "Fills one key."),
+        _ => ("Only the background", "Dockhand doesn't show this on the screensaver."),
+    };
+
+    /// <summary>On the screensaver page, only what it can show; no actions, no menus, no search.</summary>
+    private void RefreshSaver()
+    {
+        _actionsTab.IsVisible = _menusTab.IsVisible = _groups.IsVisible = _search.IsVisible = false;
+        _title.IsVisible = true;
+        _title.Text = "What a key can show";
+        if (_shown != "saver")
+        {
+            (_shown, _note.Text) = ("saver", "");
+            FillApp(null);
+            _tiles.Children.Clear();
+            AddSection("Only these, because anyone can see the deck while the PC is locked.", SaverTile.Kinds.Select(kind =>
+                Tile(new DragItem(DragKind.Saver, kind), SaverText(kind).Name, null, SaverText(kind).About, new Bitmap(new MemoryStream(EditorSession.SaverTilePicture(kind))), false, null)));
+        }
+        Mark();
+    }
+
     public void Refresh()
     {
+        if (_session.OnSaver)
+        {
+            RefreshSaver();
+            return;
+        }
+        _search.IsVisible = true;
         var editing = _session.EditingMenu;
         var filling = _session.FillingMenu;
         if (editing != _wasEditing)
@@ -416,6 +452,7 @@ internal sealed class Shelf : UserControl
             {
                 DragKind.Action => item.Id == (shown ?? pressed),
                 DragKind.Menu => shown is null && string.Equals(slot?.Menu, item.Id, StringComparison.OrdinalIgnoreCase),
+                DragKind.Saver => !_session.EditingDeckStyle && _session.TileOf(control)?.Show == item.Id,
                 _ => false,
             };
             tile.Classes.Set("current", on);

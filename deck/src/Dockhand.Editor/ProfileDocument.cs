@@ -172,11 +172,14 @@ public sealed class ProfileDocument
         Changed("section");
     }
 
-    public void SetScreen(ScreenSettings? screen)
+    /// <summary>Stands for the screensaver where an undo step names its page; no page can be called that.</summary>
+    internal const string ScreensaverPage = "\0screensaver";
+
+    public void SetScreen(ScreenSettings? screen, string mergeKey = "screen")
     {
         Profile.Screen = screen;
         Profile.SleepAfterMinutes = 0; // moved into "screen"
-        Changed("screen");
+        Changed(mergeKey, ScreensaverPage);
     }
 
     public string AddPage(string? name = null)
