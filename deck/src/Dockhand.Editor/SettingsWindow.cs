@@ -126,7 +126,7 @@ internal sealed class SettingsPanel(EditorSession session) : FormPanel(session)
     }
 
     private void BuildPopup(Profile profile) =>
-        SectionCard<PopupSettings>("On-screen deck", "Your keys in a small window, for when the deck is unplugged or out of reach. The tray icon opens it too.",
+        SectionCard<PopupSettings>("On-screen deck", "Your keys in a small window at the corner of the screen, for when the deck is unplugged or out of reach. Press 1\u20139, move with the arrows, Enter to press, Tab for the next page, Esc to close. The tray menu opens it too.",
             profile.Popup, (p, v) => p.Popup = v, v => v.IsDefault);
 
     // ---- other inputs ----

@@ -42,7 +42,7 @@ try
         null or "run" => Run(paths, options.NoTray),
         "start" => StartDetached(),
         "edit" => Edit(paths),
-        "popup" => Edit(paths, popup: true),
+        "popup" => await ControlPipe.SendAsync("popup"),
         "profile" when options.Rest is ["export", var file] => ExportProfile(paths, file),
         "profile" when options.Rest is ["import", var file] => ImportProfile(paths, file),
         "stats" => Stats(paths),
@@ -107,7 +107,14 @@ static int Run(DeckPaths paths, bool noTray)
     builder.Services.AddSingleton<Dockhand.Core.Remote.RemoteServer>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<Dockhand.Core.Remote.RemoteServer>());
     if (OperatingSystem.IsWindows())
+    {
         builder.Services.AddSingleton<Dockhand.Core.Popups.IPopupDisplay, Dockhand.Host.Tray.PopupOverlay>();
+        builder.Services.AddSingleton<Dockhand.Core.Popups.IDeckOverlay, Dockhand.Host.Tray.DeckOverlay>();
+    }
+    else
+    {
+        builder.Services.AddSingleton<Dockhand.Core.Popups.IDeckOverlay, Dockhand.Core.Popups.NoDeckOverlay>();
+    }
     if (OperatingSystem.IsWindows() && !noTray)
         builder.Services.AddHostedService<Dockhand.Host.Tray.TrayIcon>();
 
@@ -117,12 +124,12 @@ static int Run(DeckPaths paths, bool noTray)
 }
 
 /// <summary>The editor runs in its own process on an STA thread (Windows UI requirement); the deck keeps running.</summary>
-static int Edit(DeckPaths paths, bool popup = false)
+static int Edit(DeckPaths paths)
 {
     Directory.CreateDirectory(paths.ConfigDirectory);
     SeedProfile(paths);
     var code = 0;
-    var ui = new Thread(() => code = popup ? Dockhand.Editor.EditorApp.RunPopup(paths) : Dockhand.Editor.EditorApp.Run(paths, []));
+    var ui = new Thread(() => code = Dockhand.Editor.EditorApp.Run(paths, []));
     if (OperatingSystem.IsWindows())
         ui.SetApartmentState(ApartmentState.STA);
     ui.Start();

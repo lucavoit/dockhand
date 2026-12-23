@@ -15,7 +15,7 @@ namespace Dockhand.Host.Tray;
 /// Runs its own message loop on a background thread.
 /// </summary>
 [SupportedOSPlatform("windows")]
-public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore profiles, Dockhand.Core.Remote.RemoteServer remote,
+public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore profiles, Dockhand.Core.Remote.RemoteServer remote, Dockhand.Core.Popups.IDeckOverlay overlay,
     IHostApplicationLifetime lifetime, ILogger<TrayIcon> log) : IHostedService
 {
     private const int CallbackMessage = WmApp + 1;
@@ -453,12 +453,8 @@ public sealed class TrayIcon(DeckRuntime runtime, DeckPaths paths, ProfileStore 
             Process.Start(new ProcessStartInfo(exe, "edit") { UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory })?.Dispose();
     }
 
-    /// <summary>Opens the on-screen deck, or closes it if it is open (the popup process handles the toggle).</summary>
-    private static void OpenPopup()
-    {
-        if (Environment.ProcessPath is { } exe)
-            Process.Start(new ProcessStartInfo(exe, "popup") { UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory })?.Dispose();
-    }
+    /// <summary>Opens the on-screen deck, or closes it if it is open.</summary>
+    private void OpenPopup() => overlay.Toggle();
 
     private static void Shell(string path)
     {

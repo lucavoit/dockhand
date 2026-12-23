@@ -192,13 +192,6 @@ public sealed class LiveEditorTests : IAsyncDisposable
             settings.CaptureRenderedFrame()?.Save(Path.Combine(output, "settings.png"));
             settings.Close();
 
-            var popup = new PopupWindow();
-            popup.Show();
-            await Task.Delay(800);
-            Dispatcher.UIThread.RunJobs();
-            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-            popup.CaptureRenderedFrame()?.Save(Path.Combine(output, "popup.png"));
-            popup.Close();
             return true;
         }, CancellationToken.None);
 
