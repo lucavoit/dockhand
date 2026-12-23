@@ -51,6 +51,8 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
     private Timer? _saverTimer;
     private volatile bool _locked;
     private bool _sleptWhileLocked;
+    private readonly Timer _resumeTimer;
+    private volatile bool _resuming;
     private string? _frontApp;
     private string? _autoPage;   // the page shown because of the app in front
     private string? _returnPage; // the page before that
@@ -71,6 +73,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         _profile = profiles.Current;
         _page = _profile.FirstPage;
         _idleTimer = new Timer(_ => CheckIdle(), null, IdleCheck, IdleCheck);
+        _resumeTimer = new Timer(_ => ReconnectDeck());
     }
 
     public string CurrentPage { get { lock (_gate) return _page; } }
@@ -119,6 +122,7 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         _profiles.Changed -= OnProfileChanged;
         foreach (var service in _supervisor.Services)
             service.StateChanged -= OnServiceStateChanged;
+        _resumeTimer.Change(Timeout.Infinite, Timeout.Infinite);
         _popups?.Cancel();
         List<Binding> bindings;
         lock (_gate)
@@ -142,20 +146,29 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
             else
                 _log.LogInformation("Ignored {Control} {Kind}: too close to the last press", input.Control, input.Kind);
         };
-        session.Connection.Resumed += () => Resync("resume");
+        session.Connection.Resumed += OnPcResumed;
+        bool stayOff;
         lock (_gate)
         {
+            stayOff = _resuming && IsAsleep; // same deck, reopened: a screen that was off stays off
+            _resuming = false;
             _session = session;
-            IsAsleep = false;
+            IsAsleep = stayOff;
             IsScreensaverOn = false;
             if (_page != session.InitialPage && _profile.Pages.ContainsKey(session.InitialPage) && _bindings.Count == 0)
                 _page = session.InitialPage;
         }
         if (session.Connection.Model is { } model && Brightness != _profile.Brightness)
             session.Connection.SetBrightness(Brightness);
-        ShowPage(_page, pushCached: false); // cached frames were pushed by the watcher already
-        CoverWhileLocked();
+        CoverWhileLocked(); // first, so the keys never show in between
+        // Cached frames were pushed by the watcher already. Actions that run keep running (timers, toggles).
+        ShowPage(_page, pushCached: false, onlyChanged: true);
+        RedrawAll();
+        if (stayOff)
+            session.Connection.Sleep();
         Changed();
+        if (session.Connection.IsFaulted)
+            OnDisconnected(session); // failed while this ran, so its own event came too early
     }
 
     private void OnDisconnected(DeckSession session)
@@ -169,7 +182,35 @@ public sealed class DeckRuntime : IHostedService, IDeckController, IDisposable
         Changed();
     }
 
-    /// <summary>Re-sends everything (after the PC slept, or the screen was woken).</summary>
+    /// <summary>How long to wait after the PC or its display woke, so several signals cause one reconnect.</summary>
+    internal TimeSpan ResumeDelay { get; set; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// Called when the PC or its display wakes. Sending the pictures again is not enough after standby
+    /// (see <see cref="DeviceWatcher.Reconnect"/>), so the deck is opened afresh.
+    /// </summary>
+    public void OnPcResumed()
+    {
+        Interlocked.Exchange(ref _lastInputTicks, Environment.TickCount64); // the time asleep was not idle time
+        _resumeTimer.Change(ResumeDelay, Timeout.InfiniteTimeSpan);
+    }
+
+    /// <summary>Opens the deck afresh and draws everything again.</summary>
+    public void ReconnectDeck()
+    {
+        _log.LogInformation("Reopening the deck");
+        try
+        {
+            _resuming = true;
+            _watcher.Reconnect(showCached: !IsAsleep && !IsScreensaverOn);
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "Reopening the deck failed");
+        }
+    }
+
+    /// <summary>Re-sends everything (after the screensaver, or when the screen was woken).</summary>
     private void Resync(string reason)
     {
         var session = _session;

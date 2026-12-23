@@ -44,7 +44,7 @@ public sealed class DeckConnection : IDisposable
 
     /// <summary>
     /// Raised when the keep-alive timer fires much later than scheduled, which means the PC slept.
-    /// The device has usually lost its images by then, so the runtime re-sends everything.
+    /// The connection is often half dead by then, so the runtime opens the device afresh.
     /// </summary>
     public event Action? Resumed;
 
@@ -196,7 +196,7 @@ public sealed class DeckConnection : IDisposable
         Enqueue(Protocol.KeepAlive(Model.PacketSize));
         if (elapsed > _keepAliveInterval * 3)
         {
-            _log.LogInformation("Keep-alive was {Elapsed:g} late; assuming the PC slept, re-syncing the deck", elapsed);
+            _log.LogInformation("Keep-alive was {Elapsed:g} late; assuming the PC slept", elapsed);
             Resumed?.Invoke();
         }
     }
