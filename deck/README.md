@@ -185,10 +185,12 @@ then turns and chooses, and does its normal job again once the menu is closed.
   without a turn the menu only closes. With `"seconds": 0` only a press chooses, which is safer for
   menus with scripts. Pressing the same key again closes without choosing.
 - `knob` is the knob that turns: 0 left, 1 big (default), 2 right. `look` is `list` or `dial`.
-- `show` is `own` (default: your `entries`), `toggl` (projects) or `media` (right for the next song,
-  left for the previous one). `items` limits the Toggl projects and sets their order:
+- `show` is `own` (default: your `entries`), `toggl` (projects), `media` (right for the next song,
+  left for the previous one), `capture` (screenshot, GIF, MP4, window, screen, read text, your ShareNot workflows)
+  or `latestCapture` (edit, copy or pin the newest capture, read its text, show its folder). `items` limits the Toggl projects and sets their order:
   `"items": [ { "id": "123", "name": "Website" } ]`; without it all are shown, the ones used today first.
-- Every profile has the menus *Toggl* and *Songs*; if one is missing, it is added. They can be renamed and
+- While ShareNot records, a key that only opens a `capture` menu turns red and shows the time.
+- Every profile has the menus *Toggl*, *Songs*, *Capture* and *Latest capture*; if one is missing, it is added. They can be renamed and
   changed, but not deleted. If there are several of a kind, this goes for the first one.
 - An entry is an action with its settings, as on a key. If it fails, the screen says so.
 - A key with only a menu shows the menu's `icon`, `color` and name. A key with an action and a menu
@@ -223,7 +225,11 @@ Microsoft Teams) asked Simple Icons to remove theirs, so use your own PNG for th
 | `system.hotkey` | key/button | `keys: ["Ctrl+Shift+M", …]`, `delayMs`, `hardware` (scan codes, for games), `label`, `color`, `icon` |
 | `system.text` | key/button | `text` |
 | `system.close` | key/button | `process` (e.g. spotify; empty = front window, Alt+F4), `force` |
-| `system.screenshot` | key/button | `mode`: snip (pick an area), screen (save to Pictures\Screenshots), window, clipboard |
+| `system.screenshot` | key/button | `capture`: screenshot, gif, mp4. `mode`: snip (pick an area), window, screen, last (the same area again), clipboard (all screens). `tool`: windows, sharenot. GIF and MP4 need ShareNot: a press starts, the key turns red and counts, the next press stops. |
+| `sharenot.latest` | key | The newest ShareNot capture as the key's picture, `showTime`. A press opens the menu *Latest capture*. |
+| `sharenot.use` | key/button | `do`: edit, copy, pin, readText, folder. Does it with the newest capture. |
+| `sharenot.text` | key/button | Reads the text in an area you pick. |
+| `sharenot.workflow` | key/button | `workflow`: the description of a workflow in ShareNot's hotkey settings |
 | `system.password` | key/button | `secret` (saved with `Dockhand secret set <name>`), `pressEnter` |
 | `system.script` | key/button | `file` (.ps1) or `script` (inline PowerShell), `shell` (powershell, pwsh), `hidden`, `showOutput`, `timeoutSeconds`. Flashes green or red by exit code. |
 | `mouse.event` | key/button | `action`: click, rightClick, middleClick, doubleClick, scrollUp/Down/Left/Right, moveTo, moveBy; `x`, `y`, `amount` |
@@ -427,6 +433,8 @@ Decisions that shape the code, and why. New ones get added here.
 | **Missing characters come from another font** (`KeyCanvas.Text`) | The cartoon font only has Latin letters; symbols, Cyrillic or Japanese song titles would show as boxes. | Shipping large fonts. |
 | **Screensaver drawn by the runtime** (`screen` in profile.json) | One picture or GIF spread across all keys like a wallpaper, with an optional clock; while it shows, keys don't upload and the next press only ends it. Sleep after idle still turns the screen off later. It also shows while Windows is locked (`screensaverWhenLocked`, on by default): the deck then ignores presses, and unlocking brings the keys back at once. Windows reports both to the tray's window, so nothing polls. | A screensaver action per key. |
 | **Screenshots via Windows' own shortcuts** | Snipping Tool (Win+Shift+S) and Win+PrintScreen already save and copy; no capture code or extra install. | Own GDI capture. |
+| **ShareNot is run by its command line and watched from outside** (`ShareNotClient`) | [ShareNot](https://github.com/Cosebdd/ShareNot) records GIF and MP4, reads text and edits, and takes commands from a second start of its .exe. It reports nothing back, so a recording is told by the ffmpeg it runs (checked twice a second, only while such a key is visible) and captures by the folder it saves to. Catches: a paused recording looks stopped, and a ShareNot window that is open comes to the front with every command, so keep it in the tray. | Sending ShareNot's hotkeys (breaks when they change), reading its memory, or capturing and encoding here. |
+| **Captures are never cached** | The key with the latest capture shows what was on your screen, so its picture stays in memory only. | The frame cache on disk. |
 | **Toggl synced every 5 minutes, ticking locally** | The free plan allows about 30 requests an hour. One request (today's entries) gives the running timer, its start and today's total; the seconds are counted on the PC. Timers started in the Toggl app or website show up within `syncMinutes` (default 5, a setting on the timer key); presses update at once. | Polling every few seconds like the desktop app. |
 | **PC stats from Windows' own counters** (`SystemStats`) | CPU from kernel times, RAM from memory status, GPU and temperature from performance counters, network from adapter byte counts: no driver, no admin rights, no package such as LibreHardwareMonitor. The catch: temperature is the ACPI thermal zone (a board sensor), not the exact CPU core. | LibreHardwareMonitor (needs admin and a kernel driver). |
 | **Scripts run as `-EncodedCommand`** | Inline PowerShell is passed base64-encoded, so quotes and newlines never break. Scripts run off the input queue, so the key shows "running" and other keys stay responsive. | Writing temp .ps1 files, or quoting on the command line. |

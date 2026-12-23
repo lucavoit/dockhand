@@ -64,6 +64,9 @@ public sealed record PopupMenuRegistration(string Id, Type Type, string Name, st
     /// <summary>An <see cref="Actions.ISettingOptions"/> with everything the menu can offer, if the list can be picked in the editor.</summary>
     public Type? Options { get; init; }
 
+    /// <summary>An <see cref="IMenuKeyState"/> for keys that only open such a menu, or null.</summary>
+    public Type? KeyState { get; init; }
+
     /// <summary>For keys that only open such a menu, unless the profile sets them.</summary>
     public string Icon { get; init; } = "list";
     public SKColor Color { get; init; } = Actions.Theme.Accent;
@@ -71,6 +74,21 @@ public sealed record PopupMenuRegistration(string Id, Type Type, string Name, st
     /// <summary>The colour of a menu of this kind: on its key, and the tint of a glass or cartoon menu.</summary>
     public SKColor AccentOf(DeckMenu? menu) =>
         menu?.Color is { } c ? KeyCanvas.Color(c) : IconLibrary.KeyColor(menu?.Icon) ?? Color;
+}
+
+/// <summary>
+/// Lets a key that only opens a menu show that something is going on, e.g. a recording. Each key
+/// gets one of its own; constructor parameters come from DI.
+/// </summary>
+public interface IMenuKeyState
+{
+    /// <summary>True while the key shows this instead of the menu's icon.</summary>
+    bool IsLive { get; }
+
+    /// <summary>Calls <paramref name="redraw"/> when the picture changes, until the result is disposed.</summary>
+    IDisposable Watch(Action redraw);
+
+    void Draw(KeyCanvas canvas);
 }
 
 /// <summary>One way to draw a menu.</summary>

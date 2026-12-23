@@ -284,7 +284,7 @@ public sealed class ShelfTests : EditorWindowTests
             Assert.NotNull(d.Try<Button>("Tile_Menu_" + menu));
             d.Shot("shelf-app-menu.png");
             session.Undo(); // one step for the menu and the key
-            Assert.Equal(["Toggl", "Songs"], session.Menus); // the ready-made ones
+            Assert.Equal(["Toggl", "Songs", "Capture", "Latest capture"], session.Menus); // the ready-made ones
             Assert.Null(session.SlotOf(Control.Key(2)));
         });
     }
