@@ -273,11 +273,14 @@ public sealed class VisualsTests : IAsyncDisposable
 
     [Theory]
     [InlineData("paper"), InlineData("sky"), InlineData("citrus"), InlineData("ink"), InlineData("harbour"), InlineData("ember")]
+    [InlineData("Modern"), InlineData("Glass"), InlineData("Cartoon"), InlineData("Solarized"), InlineData("Monokai"), InlineData("Mocha")]
     public void Text_and_icons_can_be_read_on_every_palette(string palette)
     {
-        foreach (var preset in new[] { KeyStyle.Modern, KeyStyle.Glass, KeyStyle.Cartoon })
+        var theme = Themes.BuiltIn.Concat(ThemeFiles.ReadyMade).FirstOrDefault(t => t.Name == palette).Theme
+            ?? new DeckTheme { Day = DeckPalettes.Of(palette), Night = DeckPalettes.Of(palette) };
+        foreach (var (preset, night) in new[] { KeyStyle.Modern, KeyStyle.Glass, KeyStyle.Cartoon }.SelectMany(p => new[] { (p, false), (p, true) }))
         {
-            var style = DeckPalettes.StyleOf(new ThemeLook { Palette = palette, Look = preset });
+            var style = (theme with { Look = preset }).StyleAt(night);
             KeyRenderer.RenderPreviewPng(c =>
             {
                 c.Surface(Theme.Warn);
@@ -335,7 +338,7 @@ public sealed class VisualsTests : IAsyncDisposable
     {
         var profile = ProfileJson.Parse("""{ "pages": { "main": { "keys": [ { "action": "audio.mute" } ] } } }""");
         Assert.Null(profile.Visuals);
-        Assert.Null(new ThemeSettings().At(DateTime.Now, () => false));
+        Assert.True(new ThemeSettings().NightAt(DateTime.Now, () => false)); // dark, as always
         Assert.Equal(AlbumSettings.None, new AlbumSettings().Keys);
         var json = JsonSerializer.Serialize(profile, ProfileJson.Options);
         Assert.DoesNotContain("visuals", json);

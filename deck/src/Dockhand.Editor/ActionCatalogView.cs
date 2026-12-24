@@ -185,9 +185,9 @@ public sealed class ActionCatalogView : IDisposable
     };
 
     /// <summary>A 144×144 PNG of the slot as the deck would show it before live data arrives.</summary>
-    public byte[] Preview(Slot? slot, KeyStyle? deckStyle = null, Profile? profile = null)
+    public byte[] Preview(Slot? slot, KeyStyle? deckStyle = null, Profile? profile = null, int place = 0)
     {
-        var style = KeyStyle.Merge(deckStyle, slot?.Style);
+        var style = Dockhand.Core.Configuration.Themes.ForKey(deckStyle, slot, place);
         if (slot is null)
             return KeyRenderer.RenderPreviewPng(c => c.Clear(SkiaSharp.SKColors.Black));
         void Marks(KeyCanvas c)

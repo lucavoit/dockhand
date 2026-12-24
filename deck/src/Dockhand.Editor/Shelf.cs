@@ -212,7 +212,7 @@ internal sealed class Shelf : UserControl
             (_wasEditing, _group, _note.Text) = (editing, "", "");
         }
         var menus = _menus && filling is null;
-        var style = Slot.StyleKey(_session.Document.Profile.Style);
+        var style = _session.LookKey;
         if (style != _pictureStyle)
         {
             _pictureStyle = style;
@@ -305,7 +305,7 @@ internal sealed class Shelf : UserControl
             if (action.Placement == ActionPlacement.Knob)
                 tip += (tip.Length > 0 ? "\n" : "") + "Turning it needs a knob.";
             var tile = Tile(new DragItem(DragKind.Action, action.Id), action.DisplayName, null, tip,
-                PictureOf(action.Id, action, () => _session.Catalog.Preview(new Slot { Action = action.Id }, _session.Document.Profile.Style)),
+                PictureOf(action.Id, action, () => _session.Catalog.Preview(new Slot { Action = action.Id }, _session.DeckStyle)),
                 round: action.Placement == ActionPlacement.Knob, action.AppId is { } id ? names.GetValueOrDefault(id) : null);
             if (recent)
                 tile.Name = "Recent_" + action.Id;
@@ -355,14 +355,14 @@ internal sealed class Shelf : UserControl
                 : app is not null ? $"from {app.Name}"
                 : _session.Catalog.MenuKinds.FirstOrDefault(k => k.Id == menu.Show)?.Name ?? menu.Show;
             tiles.Add(Tile(new DragItem(DragKind.Menu, name), name, about + "\nEdit", "Click to edit this menu. Drag it onto a key, button or knob: a press then opens it.",
-                PictureOf("menu " + name, DeckMenu.KeyOf(menu), () => _session.Catalog.Preview(new Slot { Menu = name }, profile.Style, profile)), false, app));
+                PictureOf("menu " + name, DeckMenu.KeyOf(menu), () => _session.Catalog.Preview(new Slot { Menu = name }, _session.DeckStyle, profile)), false, app));
         }
         foreach (var (source, name, app) in _session.UnusedAppLists.Where(l => Matches(l.Name)))
         {
             var menu = new DeckMenu { Show = "app", Source = source };
             var stand = new Profile { Menus = new(StringComparer.OrdinalIgnoreCase) { [name] = menu } };
             tiles.Add(Tile(new DragItem(DragKind.AppList, source), name, $"from {app.Name}\nReady to use", $"A list that {app.Name} fills. Drag it onto a key, button or knob, or click to set it up.",
-                PictureOf("list " + source, name, () => _session.Catalog.Preview(new Slot { Menu = name }, profile.Style, stand)), false, app));
+                PictureOf("list " + source, name, () => _session.Catalog.Preview(new Slot { Menu = name }, _session.DeckStyle, stand)), false, app));
         }
         var plus = new Border
         {

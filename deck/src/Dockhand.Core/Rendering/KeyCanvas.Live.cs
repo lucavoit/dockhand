@@ -16,7 +16,8 @@ public sealed partial class KeyCanvas
     internal SKColor Face => _face;
 
     private bool _adapt;   // the face isn't what the action or the user planned for
-    private SKColor? _own; // a colour the user gave a state: the album leaves it alone
+    private SKColor? _chosen; // a colour the user gave a state: the album leaves it alone
+    private SKColor? _own;    // a colour the theme has nothing to add to
 
     /// <summary>The state this drawing shows, for a soft change to the next one.</summary>
     internal string? State { get; private set; }
@@ -41,8 +42,9 @@ public sealed partial class KeyCanvas
         State = state;
         var own = live.Own?.GetValueOrDefault(state);
         var chosen = own?.Color is { Length: > 0 } hex && SKColor.TryParse(hex, out var parsed) ? parsed : color;
-        var tone = chosen ?? Color(preset.Color);
-        _own = chosen;
+        var tone = chosen ?? Style.Roles?.OfState(Color(preset.Color)) ?? Color(preset.Color);
+        _chosen = chosen ?? (Color(preset.Color) == Theme.Warn ? tone : null);
+        _own = tone; // already what it should be
         var look = own?.Look is { Length: > 0 } l ? l : preset.Look;
         if (progress is null && look is LiveLook.Edge or LiveLook.Level or LiveLook.Bar)
             look = LiveLook.Icon;
@@ -180,7 +182,27 @@ public sealed partial class KeyCanvas
 
     /// <summary>Warnings keep their colour, and so do the colours the user gave a state.</summary>
     private SKColor Tint(SKColor accent) =>
-        Style?.Album is { } album && accent != Theme.Error && accent != Theme.Warn && accent != _own ? Contrast.Legible(album.Icon, _face) : accent;
+        Style?.Album is { } album && accent != Theme.Error && accent != Theme.Warn && accent != _chosen ? Contrast.Legible(album.Icon, _face) : Role(accent);
+
+    // ---- theme colours ----
+
+    /// <summary>The theme's colour in place of the one an action drew with.</summary>
+    internal SKColor Role(SKColor color) => Style?.Roles is not { } roles || color == _own ? color : roles.Of(color);
+
+    /// <summary>For a drawing with a background of its own: what text and icons stand on.</summary>
+    internal void StandOn(SKColor face) => _face = face;
+
+    /// <summary>
+    /// A cartoon sticker in the theme's colours. A dark sticker would swallow its outline, so on a dark
+    /// theme each key takes its own accent; on a light one every second key is paler.
+    /// </summary>
+    private SKColor? ThemedField(SKColor? accent)
+    {
+        if (Preset != KeyStyle.Cartoon || Style is not { Roles: { OwnField: false } roles, ParsedBackground: { } background })
+            return null;
+        return Contrast.Luminance(background) < 0.2 ? Mix(Role(accent ?? Theme.Accent), background, 0.12f)
+            : roles.Key % 2 == 1 ? Mix(background, SKColors.White, 0.55f) : background;
+    }
 
     private bool AlbumSurface(float emphasis)
     {

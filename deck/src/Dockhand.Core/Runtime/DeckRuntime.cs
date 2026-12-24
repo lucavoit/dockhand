@@ -116,7 +116,7 @@ public sealed partial class DeckRuntime : IHostedService, IDeckController, IDeck
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        _themeLook = _profile.Visuals?.Theme?.At(Clock(), WindowsIsDark);
+        _night = (_profile.Visuals?.Theme ?? new ThemeSettings()).NightAt(Clock(), WindowsIsDark);
         Brightness = PlannedBrightness;
         _visualTimer.Change(VisualTick, VisualTick);
         _watcher.Connected += OnConnected;
@@ -277,19 +277,19 @@ public sealed partial class DeckRuntime : IHostedService, IDeckController, IDeck
         bool styleChanged;
         lock (_gate)
         {
-            styleChanged = Slot.StyleKey(_profile.Style) != Slot.StyleKey(profile.Style)
+            styleChanged = Themes.KeyOf(_profile) != Themes.KeyOf(profile)
                 || (_profile.Visuals?.LiveStates ?? true) != (profile.Visuals?.LiveStates ?? true)
                 || _profile.Visuals?.Album?.Keys != profile.Visuals?.Album?.Keys || _profile.Visuals?.Album?.Strength != profile.Visuals?.Album?.Strength;
             _profile = profile;
         }
-        TickVisuals(); // a new day or night look shows at once
+        TickVisuals(); // it may be night now
         if (PlannedBrightness != Brightness)
             SetBrightness(PlannedBrightness);
         SyncPads();
         var page = profile.Pages.ContainsKey(CurrentPage) ? CurrentPage : profile.FirstPage;
         ShowPage(page, pushCached: false, onlyChanged: page == CurrentPage);
         if (styleChanged)
-            RedrawAll();
+            RedrawSoftly();
         CoverWhileLocked();
         if (covered)
             StartScreensaver(); // so that the editor can change it while it shows
@@ -1060,6 +1060,7 @@ public sealed partial class DeckRuntime : IHostedService, IDeckController, IDeck
             var icon = IconLibrary.Contains(settings.ScreensaverImage) ? settings.ScreensaverImage : null;
             var frame = icon is null ? AnimatedImage.Load(settings.ScreensaverImage)?.FrameAt(elapsed) : null;
             var now = DateTime.Now;
+            var style = Themes.SaverStyle(_profile, _night);
             string page;
             lock (_gate)
                 page = _page;
@@ -1068,20 +1069,20 @@ public sealed partial class DeckRuntime : IHostedService, IDeckController, IDeck
                 var (column, row) = (key % columns, key / columns);
                 void Draw(KeyCanvas c) => DrawScreensaver(c, settings, frame, icon, column, row, columns, rows, now, elapsed);
                 if (session is not null)
-                    Upload(session, page, key, KeyRenderer.Render(session.Model, Draw), cache: false);
+                    Upload(session, page, key, KeyRenderer.Render(session.Model, Draw, style), cache: false);
                 if (preview)
-                    SetPreview(key, KeyRenderer.RenderPreviewPng(Draw));
+                    SetPreview(key, KeyRenderer.RenderPreviewPng(Draw, style: style));
             }
         }
     }
 
     /// <summary>One key of the screensaver, as a PNG for the editor.</summary>
-    public static byte[] ScreensaverKey(ScreenSettings settings, int key, int keys, DateTime now)
+    public static byte[] ScreensaverKey(ScreenSettings settings, int key, int keys, DateTime now, KeyStyle? style = null)
     {
         var (columns, rows) = SaverGrid(keys);
         var icon = IconLibrary.Contains(settings.ScreensaverImage) ? settings.ScreensaverImage : null;
         var frame = icon is null ? AnimatedImage.Load(settings.ScreensaverImage)?.Frames[0] : null;
-        return KeyRenderer.RenderPreviewPng(c => DrawScreensaver(c, settings, frame, icon, key % columns, key / columns, columns, rows, now));
+        return KeyRenderer.RenderPreviewPng(c => DrawScreensaver(c, settings, frame, icon, key % columns, key / columns, columns, rows, now), style: style);
     }
 
     /// <summary>The screensaver on a small deck, as one PNG.</summary>
@@ -1111,7 +1112,9 @@ public sealed partial class DeckRuntime : IHostedService, IDeckController, IDeck
     internal static void DrawScreensaver(KeyCanvas canvas, ScreenSettings settings, SKImage? frame, string? icon,
         int column, int row, int columns, int rows, DateTime now, TimeSpan elapsed = default)
     {
-        canvas.Canvas.Clear(string.IsNullOrEmpty(settings.ScreensaverBackground) ? SKColors.Black : KeyCanvas.Color(settings.ScreensaverBackground));
+        var back = string.IsNullOrEmpty(settings.ScreensaverBackground) ? SKColors.Black : KeyCanvas.Color(settings.ScreensaverBackground);
+        canvas.Canvas.Clear(back);
+        canvas.StandOn(back);
         var zoom = Math.Clamp(settings.ScreensaverScale, 10, 1000) / 100f;
         if (frame is not null)
             canvas.Spread(frame, column, row, columns, rows, settings.ScreensaverFit, zoom);
@@ -1146,9 +1149,12 @@ public sealed partial class DeckRuntime : IHostedService, IDeckController, IDeck
         if (tile.Show is not (SaverTile.Clock or SaverTile.Date or SaverTile.Text))
             return;
         if (!tile.SeeThrough)
-            canvas.Canvas.Clear(new SKColor(0x16, 0x1B, 0x27));
+            canvas.Clear(new SKColor(0x16, 0x1B, 0x27));
         else if (covered)
+        {
             canvas.Canvas.DrawColor(new SKColor(0, 0, 0, 130), SKBlendMode.SrcOver); // keeps words readable on any picture
+            canvas.StandOn(new SKColor(0x20, 0x21, 0x26));
+        }
         switch (tile.Show)
         {
             case SaverTile.Clock:
@@ -1297,7 +1303,7 @@ public sealed partial class DeckRuntime : IHostedService, IDeckController, IDeck
         var grouped = GroupOf(control.Index, session?.Model.DisplayKeys ?? KeysWithoutModel);
         var live = binding.ShownReady || grouped is not null;
         var style = grouped is null ? StyleOf(binding.Slot, binding.Shown, control.Index, session?.Model.DisplayKeys ?? KeysWithoutModel)
-            : KeyStyle.Merge(DeckStyle, binding.Slot.Style);
+            : Themes.ForKey(DeckStyle, binding.Slot, control.Index);
         var (hold, ran) = (HoldPart(binding), binding.Ran);
         var marks = PressMarks.Shows(binding.Slot, _profile.Presses, grouped is not null);
         Action<KeyCanvas> draw = canvas =>

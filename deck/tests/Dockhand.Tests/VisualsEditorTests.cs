@@ -20,26 +20,35 @@ public sealed class VisualsEditorTests : EditorWindowTests
         {
             await d.Click("DeckButton");
             Assert.Null(session.Document.Profile.Visuals);
+            await d.Click("OpenDayNight");
             Assert.Null(d.Try<TextBox>("Field_dayFrom"));
-            d.Find<ComboBox>("Field_switch").SelectedItem = ThemeSettings.ByTime;
-            await d.Settle();
+            await d.Click("Switch_time");
             d.Find<TextBox>("Field_dayFrom").Text = "06:30";
             await d.Settle();
             Assert.Equal("06:30", session.Visuals.Theme!.DayFrom);
-            Assert.Equal("paper", session.Visuals.Theme.Day.Palette);
+            d.Find<Slider>("NightBrightness").Value = 40;
+            await d.Settle();
+            Assert.Equal((100, 40), (session.Visuals.Theme.DayBrightness, session.Visuals.Theme.NightBrightness));
+            d.Shot("themes-6-day-night.png");
 
+            await d.Click("DeckBack");
+            await d.Click("OpenLive");
+            Assert.Null(d.Try<ComboBox>("Field_strength"));
             d.Find<ComboBox>("Field_keys").SelectedItem = AlbumSettings.Music;
+            await d.Settle();
+            Assert.NotNull(d.Try<ComboBox>("Field_strength"));
+            await d.Click("DeckBack");
+            await d.Click("OpenMotion");
             d.Find<ComboBox>("Field_page").SelectedItem = MotionSettings.Slide;
             await d.Settle();
-            d.Find<ComboBox>("Field_strength").BringIntoView();
-            await d.Settle();
-            d.Shot("visuals-deck.png");
             Assert.Equal(MotionSettings.Slide, session.Visuals.Motion!.Page);
             Assert.Equal(AlbumSettings.Music, session.Visuals.Album!.Keys);
             Assert.Equal("06:30", session.Visuals.Theme!.DayFrom);
             Assert.False(d.Find<Button>("CheckSpeed").IsEnabled); // no deck runs here
 
             d.Find<ComboBox>("Field_page").SelectedItem = MotionSettings.Flap;
+            await d.Click("DeckBack");
+            await d.Click("OpenLive");
             d.Find<ComboBox>("Field_keys").SelectedItem = AlbumSettings.None;
             await d.Settle();
             Assert.Null(session.Visuals.Motion);
@@ -93,8 +102,7 @@ public sealed class VisualsEditorTests : EditorWindowTests
         KeyStyle?[] rows =
         [
             null, new() { Preset = "glass" }, new() { Preset = "cartoon" },
-            .. new[] { "paper", "sky", "citrus", "harbour", "ember" }.Select(p => DeckPalettes.StyleOf(new ThemeLook { Palette = p })),
-            DeckPalettes.StyleOf(new ThemeLook { Palette = "paper", Look = "glass" }), DeckPalettes.StyleOf(new ThemeLook { Palette = "harbour", Look = "cartoon" }),
+            .. Themes.BuiltIn.SelectMany(t => new[] { t.Theme.StyleAt(false), t.Theme.StyleAt(true) }),
             new() { Album = Album("icons") }, new() { Album = Album("key") }, new() { Album = Album("key"), Preset = "glass" }, new() { Album = Album("key"), Preset = "cartoon" }, new() { Album = Album("cover") },
         ];
         AlbumKey Album(string strength) => new(colors, cover, strength, 0, 0, 3, 2);

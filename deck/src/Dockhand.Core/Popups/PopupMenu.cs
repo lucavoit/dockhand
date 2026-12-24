@@ -161,8 +161,18 @@ public sealed class PopupPicture(SKSize panel, bool round, float opacity, float 
         {
             Preset = style.Preset, Font = style.Font, Background = style.Background,
             TextColor = style.TextColor ?? (style.Preset == KeyStyle.Glass ? "#ffffff" : null),
+            Adapt = style.Roles is not null, Roles = style.Roles is { } roles ? roles with { Brands = true, Keep = false } : null,
         });
-        var tint = accent ?? Amber;
+        var main = keys.Role(Amber);
+        var tint = keys.Role(accent ?? Amber);
+        // A dark cartoon menu would swallow its outlines, so on a dark theme it stays bright.
+        var cartoonBack = style?.ParsedBackground is { } own && (style.Roles is not { OwnField: false } || Contrast.Luminance(own) >= 0.2) ? own : KeyCanvas.Mix(tint, SKColors.White, 0.72f);
+        keys.StandOn(keys.Preset switch
+        {
+            KeyStyle.Cartoon => cartoonBack,
+            KeyStyle.Glass => KeyCanvas.Mix(style?.ParsedBackground ?? new SKColor(0x0B, 0x0D, 0x18), tint, 0.3f),
+            _ => style?.ParsedBackground ?? Back,
+        });
         var cartoon = keys.Preset == KeyStyle.Cartoon;
         using var shape = new SKRoundRect(SKRect.Create(panel.Width, panel.Height), round ? panel.Width / 2 : cartoon ? 24 : 18);
         Shadow(canvas, shape, cartoon);
@@ -175,7 +185,7 @@ public sealed class PopupPicture(SKSize panel, bool round, float opacity, float 
                 Glass(canvas, tint);
                 break;
             case KeyStyle.Cartoon:
-                canvas.Clear(style?.ParsedBackground ?? KeyCanvas.Mix(tint, SKColors.White, 0.72f));
+                canvas.Clear(cartoonBack);
                 break;
             default:
                 canvas.Clear(style?.ParsedBackground ?? Back);
@@ -188,13 +198,13 @@ public sealed class PopupPicture(SKSize panel, bool round, float opacity, float 
         {
             KeyStyle.Cartoon => (confirmed ? 7f : 4f, KeyCanvas.Ink),
             KeyStyle.Glass => (confirmed ? 3 : 1.5f, confirmed ? SKColors.White : SKColors.White.WithAlpha(80)),
-            _ => (confirmed ? 3 : 1, confirmed ? Amber : Edge),
+            _ => (confirmed ? 3 : 1, confirmed ? main : style?.Roles is null ? Edge : KeyCanvas.Mix(keys.Face, Contrast.InkOn(keys.Face), 0.25f)),
         };
         using (var edge = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = width, Color = color })
             canvas.DrawRoundRect(shape, edge);
         if (timeLeft > 0 && !confirmed)
         {
-            var bar = keys.Preset switch { KeyStyle.Cartoon => KeyCanvas.Mix(tint, KeyCanvas.Ink, 0.2f), KeyStyle.Glass => SKColors.White.WithAlpha(210), _ => Amber };
+            var bar = keys.Preset switch { KeyStyle.Cartoon => KeyCanvas.Mix(tint, KeyCanvas.Ink, 0.2f), KeyStyle.Glass => SKColors.White.WithAlpha(210), _ => main };
             if (round)
                 keys.Arc(panel.Width / 2, panel.Height / 2, panel.Width / 2 - (cartoon ? 4.5f : 2), -90, 359.9f * timeLeft, cartoon ? 5 : 3, bar);
             else

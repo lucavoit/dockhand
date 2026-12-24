@@ -92,6 +92,9 @@ public sealed class ProfileDocument
     public bool CanUndo => _undo.Count > 0;
     public bool CanRedo => _redo.Count > 0;
 
+    /// <summary>Counts edits and steps through them, to tell whether an "Undo" offered earlier still means the same.</summary>
+    internal int Edits { get; private set; }
+
     /// <summary>
     /// Records an edit. Edits with the same merge key in quick succession, such as typing a
     /// title or dragging a slider, become one undo step.
@@ -106,6 +109,7 @@ public sealed class ProfileDocument
             && System.Diagnostics.Stopwatch.GetElapsedTime(_lastChange) < MergeWindow;
         if (!merge)
         {
+            Edits++;
             _undo.Add(new Step(_current, page));
             if (_undo.Count > MaxUndo)
                 _undo.RemoveAt(0);
@@ -125,6 +129,7 @@ public sealed class ProfileDocument
     {
         if (from.Count == 0)
             return null;
+        Edits++;
         var step = from[^1];
         from.RemoveAt(from.Count - 1);
         to.Add(new Step(_current, step.Page));
@@ -158,12 +163,6 @@ public sealed class ProfileDocument
         list[control.Index] = slot;
         while (list.Count > 0 && list[^1] is null)
             list.RemoveAt(list.Count - 1);
-    }
-
-    public void SetDeckStyle(Dockhand.Core.Rendering.KeyStyle? style)
-    {
-        Profile.Style = style;
-        Changed("style");
     }
 
     public void Edit(Action<Profile> change, string? mergeKey = "section")

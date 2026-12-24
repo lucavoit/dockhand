@@ -35,7 +35,7 @@ internal sealed partial class Inspector
         card.Children.Add(OneCard(new Border
         {
             Width = 60, Height = 60, CornerRadius = new CornerRadius(11), ClipToBounds = true, Background = Ui.Bezel,
-            Child = new Image { Source = new Bitmap(new MemoryStream(DeckRuntime.ScreensaverKey(_session.Screen, control.Index, _session.Keys, DateTime.Now))) },
+            Child = new Image { Source = new Bitmap(new MemoryStream(DeckRuntime.ScreensaverKey(_session.Screen, control.Index, _session.Keys, DateTime.Now, _session.SaverStyle))) },
         }, $"{Heading(control)}: {char.ToLowerInvariant(name[0])}{name[1..]}", about));
         if (tile is not null)
         {

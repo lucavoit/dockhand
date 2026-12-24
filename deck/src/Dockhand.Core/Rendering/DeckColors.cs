@@ -38,7 +38,7 @@ internal static class Contrast
     }
 }
 
-/// <summary>The colours of a day or night look.</summary>
+/// <summary>The day and night colours that profiles had before there were themes.</summary>
 internal static class DeckPalettes
 {
     private static readonly Dictionary<string, (string Background, string Text)> All = new(StringComparer.OrdinalIgnoreCase)
@@ -47,10 +47,10 @@ internal static class DeckPalettes
         ["ink"] = ("#1a1b20", "#ffffff"), ["harbour"] = ("#0c2a35", "#eaf6f2"), ["ember"] = ("#2a1210", "#ffe9d2"),
     };
 
-    public static KeyStyle StyleOf(ThemeLook look)
+    public static ThemeColors Of(string palette)
     {
-        var (background, text) = All.GetValueOrDefault(look.Palette, All["ink"]);
-        return new KeyStyle { Preset = look.Look, Background = background, TextColor = text, Adapt = true };
+        var (background, text) = All.GetValueOrDefault(palette, All["ink"]);
+        return new ThemeColors { Background = background, Text = text };
     }
 }
 

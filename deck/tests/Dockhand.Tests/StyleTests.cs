@@ -111,7 +111,8 @@ public sealed class StyleTests : IDisposable
               "pages": { "main": { "keys": [ { "action": "info.clock", "style": { "textColor": "#38bdf8" } } ] } } }
             """);
         var profile = ProfileJson.Parse(File.ReadAllText(path));
-        Assert.Equal("Inter", profile.Style!.Font);
+        Assert.Equal("Inter", profile.Themes[Themes.Mine].Font); // the deck's look is a theme now
+        Assert.Null(profile.Style);
         Assert.Equal("#38bdf8", profile.Pages["main"].Keys[0]!.Style!.TextColor);
 
         using var session = new EditorSession(new DeckPaths(path, Path.Combine(_dir, "data")),
@@ -120,22 +121,25 @@ public sealed class StyleTests : IDisposable
 
         // Same values from the form: nothing changes.
         session.SetStyle(Control.Key(0), EditorSession.StyleValues(session.SlotOf(Control.Key(0))!.Style));
-        session.SetDeckStyle(EditorSession.StyleValues(session.Document.Profile.Style));
+        session.SetSizes(100, 100);
+        session.EditTheme(t => t with { Font = "Inter" });
         Assert.False(session.Document.Dirty);
 
         session.SetStyle(Control.Key(0), JsonSerializer.SerializeToElement(new { textColor = "#ff0000", textSize = 120 }));
-        session.SetDeckStyle(JsonSerializer.SerializeToElement(new { background = "#202020" }));
+        session.EditTheme(t => t with { Font = null, Day = t.Day with { Background = "#202020" } });
+        session.SetSizes(130, 100);
         Assert.True(session.Document.Dirty);
         Assert.NotEqual(before, session.KeyImage(0));
         session.SaveIfDirty();
 
         var saved = ProfileJson.Parse(File.ReadAllText(path));
-        Assert.Equal("#202020", saved.Style!.Background);
-        Assert.Null(saved.Style.Font);
+        Assert.Equal("#202020", saved.Themes[Themes.Mine].Day.Background);
+        Assert.Null(saved.Themes[Themes.Mine].Font);
+        Assert.Equal((130, null), (saved.Style!.TextSize, saved.Style.IconSize));
         Assert.Equal(120, saved.Pages["main"].Keys[0]!.Style!.TextSize);
 
         session.SetStyle(Control.Key(0), null);
-        session.SetDeckStyle(JsonSerializer.SerializeToElement(new { }));
+        session.SetSizes(100, 100);
         session.SaveIfDirty();
         Assert.DoesNotContain("style", File.ReadAllText(path));
     }

@@ -320,7 +320,7 @@ internal sealed class Wizard : Panel
         foreach (var layout in StarterLayout.All)
         {
             var page = layout.Page;
-            var picture = new Viewbox { Child = DeckOf(i => i < page.Keys.Count ? _session.Catalog.Preview(page.Keys[i], _session.Document.Profile.Style) : null), MaxHeight = 96 };
+            var picture = new Viewbox { Child = DeckOf(i => i < page.Keys.Count ? _session.Catalog.Preview(page.Keys[i], _session.DeckStyle, place: i) : null), MaxHeight = 96 };
             cards.Add(Card(layout.Id, layout.Name, layout.Text, picture, _layout == layout.Id, () => _layout = layout.Id));
         }
         return Page("Pick a starter layout",

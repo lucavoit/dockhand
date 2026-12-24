@@ -61,24 +61,33 @@ public sealed partial class EditorSession : IDisposable
     {
         if (OnSaver)
             return SaverImage(index);
-        if (_live is { Frames: { } frames, Screensaver: false } live && string.Equals(live.Page, Page, StringComparison.OrdinalIgnoreCase)
+        if (PreviewNight is null && _live is { Frames: { } frames, Screensaver: false } live && string.Equals(live.Page, Page, StringComparison.OrdinalIgnoreCase)
             && frames.TryGetValue(index, out var png) && png is not null && !Document.Dirty)
             return png;
+        return KeyPicture(index, DeckStyle);
+    }
+
+    /// <summary>A key of this page as the editor draws it, in any look.</summary>
+    private byte[] KeyPicture(int index, KeyStyle? look)
+    {
         if (GroupCell(index) is { } member)
         {
             var slot = SlotOf(Control.Key(index));
             return GroupPainter.Preview(member.Group, member.Column, member.Row, Catalog.GroupData,
-                GroupPainter.IndicatorOf(slot, member.Group, Catalog.Registry), KeyStyle.Merge(Document.Profile.Style, slot?.Style), AppFaceOf(member.Group));
+                GroupPainter.IndicatorOf(slot, member.Group, Catalog.Registry), Themes.ForKey(look, slot, index), AppFaceOf(member.Group));
         }
-        return Catalog.Preview(SlotOf(Control.Key(index)), Document.Profile.Style, Document.Profile);
+        return Catalog.Preview(SlotOf(Control.Key(index)), look, Document.Profile, index);
     }
 
     /// <summary>True while the inspector shows the deck-wide style instead of one control.</summary>
     public bool EditingDeckStyle { get; private set; }
 
-    public void EditDeckStyle()
+    public void EditDeckStyle() => EditDeckStyle(DeckScreen.Main);
+
+    internal void EditDeckStyle(DeckScreen screen)
     {
         EditingDeckStyle = true;
+        ShowScreen(screen);
         _tryKeys = false;
         EditingMenu = null;
         Changed?.Invoke();
@@ -89,7 +98,7 @@ public sealed partial class EditorSession : IDisposable
     {
         if (!EditingDeckStyle)
             return;
-        EditingDeckStyle = false;
+        LeaveDeckStyle();
         Changed?.Invoke();
     }
 
@@ -115,7 +124,7 @@ public sealed partial class EditorSession : IDisposable
     {
         if (OnSaver && !HasScreen(control))
             return;
-        EditingDeckStyle = false;
+        LeaveDeckStyle();
         EditingMenu = null;
         if (control != Selected)
             (_row, ChoosingExtra) = (ControlRow.Press, false);
@@ -368,7 +377,7 @@ public sealed partial class EditorSession : IDisposable
     {
         if (MenuOf(name) is null)
             return;
-        EditingDeckStyle = false;
+        LeaveDeckStyle();
         EditingMenu = Menus.First(m => string.Equals(m, name, StringComparison.OrdinalIgnoreCase));
         Changed?.Invoke();
     }
@@ -405,7 +414,7 @@ public sealed partial class EditorSession : IDisposable
     public KeyStyle? StyleBehind(string menu)
     {
         var opener = Document.OpenersOf(menu) is [var first, ..] ? Document.Get(first.Page, first.Control) : null;
-        return KeyStyle.Merge(Document.Profile.Style, opener?.Style);
+        return KeyStyle.Merge(DeckStyle, opener?.Style);
     }
 
     public void RenameMenu(string from, string to)
@@ -419,16 +428,6 @@ public sealed partial class EditorSession : IDisposable
         Document.DeleteMenu(name);
         EditingMenu = null;
         Revision++;
-        Changed?.Invoke();
-    }
-
-    /// <summary>Sets the style every key starts from.</summary>
-    public void SetDeckStyle(JsonElement? values)
-    {
-        var style = ToStyle(values);
-        if (Slot.StyleKey(Document.Profile.Style) == Slot.StyleKey(style))
-            return;
-        Document.SetDeckStyle(style);
         Changed?.Invoke();
     }
 

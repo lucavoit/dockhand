@@ -210,7 +210,7 @@ internal sealed partial class Inspector
             return (null, slot is null ? "Choose an action" : "Nothing", null);
         var name = ActionName(slot.Action);
         var detail = Detail(slot.Action, slot.Settings) ?? (string.IsNullOrEmpty(slot.Title) ? null : slot.Title);
-        return (_session.Catalog.Preview(new Slot { Action = slot.Action, Settings = slot.Settings, Title = slot.Title, Display = new SlotDisplay { Action = "" } }, _session.Document.Profile.Style, _session.Document.Profile),
+        return (_session.Catalog.Preview(new Slot { Action = slot.Action, Settings = slot.Settings, Title = slot.Title, Display = new SlotDisplay { Action = "" } }, _session.DeckStyle, _session.Document.Profile, control.Type == ControlType.Key ? control.Index : 0),
             name, slot.Menu is { } opens ? $"A press opens {opens}" : detail == name ? null : detail);
     }
 
@@ -276,10 +276,16 @@ internal sealed partial class Inspector
             };
             Section(null).Children.Add(Field("Show press marks", marks, "Two dots for a double press, a dash for a long press."));
         }
-        var appearance = Folded("look", "Look of this key", "What you leave empty follows the look of all keys, which you set under Deck.");
+        var appearance = Folded("look", "Look of this key", "What you leave empty follows the theme.");
         var style = new SettingsEditor(_session.Catalog.StyleFields, EditorSession.StyleValues(whole.Style));
         foreach (var field in _session.Catalog.StyleFields)
             appearance.Children.Add(FieldEditor(style, field, v => _session.SetStyle(control, v)));
+        if (whole.Style is { IsEmpty: false })
+        {
+            var back = Ui.Link("Back to the theme", "ResetLook");
+            back.Click += (_, _) => _session.ResetLooks(control);
+            appearance.Children.Add(back);
+        }
         BuildLive(control, whole);
     }
 
@@ -478,7 +484,7 @@ internal sealed partial class Inspector
                 + " Doesn't work on extra macro pads.";
         var timing = Ui.Link("Change timing", "ChangeTiming");
         timing.Margin = new Thickness(-8, 0, 0, -4);
-        timing.Click += (_, _) => _session.EditDeckStyle();
+        timing.Click += (_, _) => _session.EditDeckStyle(DeckScreen.Presses);
         return new Border
         {
             Name = "HowItWorks", Background = Brush.Parse("#16233A"), CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 10),
@@ -523,7 +529,7 @@ internal sealed partial class Inspector
     /// <summary>Timing of double and long presses, and what the deck shows of them.</summary>
     private void BuildPressTiming()
     {
-        var card = Section("Double and long press", "You add them on a key, button or knob.");
+        var card = Section(null, "You add them on a key, button or knob.");
         void Slide(string label, string name, int min, int max, Func<PressSettings, int> get, Func<PressSettings, int, PressSettings> set)
         {
             var value = new TextBlock { Text = Seconds(get(_session.Presses)), Foreground = Ui.Dim, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Right };

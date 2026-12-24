@@ -31,7 +31,7 @@ reasoning: [docs/DESIGN.md](docs/DESIGN.md).
   screen off, logs and quit, left-click to open the editor. The editor shows a virtual deck with
   the live key images: click a control, pick an action, fill in its settings. Changes are saved to
   `profile.json` and appear on the deck within a second. Shortcuts are
-  recorded by pressing them. *Deck* in the header holds the brightness, the look of all keys and
+  recorded by pressing them. *Deck* in the header holds the brightness, the theme of all keys and
   *Try the keys*, where a click presses the control on the running deck, also without the hardware.
   With the keyboard, `Tab` reaches the deck and the arrow keys go from control to control.
   Drag a control onto another to move it (two used ones swap). Copy, cut, paste and clear with
@@ -46,8 +46,8 @@ reasoning: [docs/DESIGN.md](docs/DESIGN.md).
   becomes a new page, so your own pages stay as they are.
 - **Double and long press.** Every key, button and knob has one action to begin with; add a second for
   pressing twice and a third for holding (see [Double and long press](#double-and-long-press)).
-- **Your own look.** Font, text colour, text size and background can be set for the whole deck
-  and overridden per key, for every action, in the editor or in `profile.json`.
+- **Themes.** Six colors, a font and a look (Modern, Glass or Cartoon) for the whole deck, or for one page. Make one
+  from a picture, or open a Base16 scheme or a classic Winamp skin. Any key can still have its own look (see [Themes](#themes)).
 - **No deck plugged in? Use it on screen.** `Ctrl+Alt+D` (changeable), or a left click on the tray
   icon while no deck is plugged in, opens a small window in the bottom right corner with the same keys, buttons and knobs; a
   click presses them. Press the hotkey again or Esc to close it.
@@ -126,7 +126,8 @@ keeps a copy as `profile.json.bak`.
   "popup": { "hotkey": "Ctrl+Alt+D", "closeAfterPress": false },
   "remote": { "enabled": false, "port": 8765 },
   "backup": { "folder": "C:\\Users\\you\\OneDrive\\Dockhand", "keep": 30 },
-  "style": { "preset": "glass", "font": "Segoe UI", "textColor": "#e5e7eb", "background": "#111827" },
+  "theme": "Glass",
+  "style": { "textSize": 100, "iconSize": 110 },
   "menus": {
     "Work": { "look": "list", "knob": 1, "seconds": 4, "icon": "briefcase",
               "entries": [ { "action": "system.url", "settings": { "path": "https://example.com", "label": "Team board" } }, … ] },
@@ -207,7 +208,7 @@ then turns and chooses, and does its normal job again once the menu is closed.
 
 In the editor, menus live on the shelf's *Menus* tab (see [The editor's shelf](#the-editors-shelf)).
 
-`style` sets how keys look; a key's own `style` wins over the deck-wide one, field by field.
+A key's own `style` wins over the theme, field by field. The deck-wide `style` holds only the two sizes; the rest is in the [theme](#themes).
 
 | Style field | Meaning |
 |---|---|
@@ -257,9 +258,42 @@ Microsoft Teams) asked Simple Icons to remove theirs, so use your own PNG for th
 | `toggl.knob` | knob | Turn or press to open the project popup, turn to pick, press to start (or "Stop timer"). It uses the look and projects of the profile's first `toggl` menu, if there is one. Where no popup can be shown, turning picks on the Toggl timer key instead. |
 | `toggl.switch` | key | `projectId` (empty = stop key), `workspaceId`, `projectName`, `projectColor`, `description`, `label`, `icon`. In the editor, pick the project from a dropdown; it fills in the first four. |
 
+## Themes
+
+![The theme picker: every theme shown on your own keys](docs/images/themes.png)
+
+**Deck** > *Change theme* shows every theme on your own keys; a click switches. *Use on* picks between the whole deck and
+the page you are on. Menus, the on-screen deck and the screensaver follow the theme.
+
+- **Colors by role.** Background, text, two accents, active (a running timer, an open mic) and warning. Red stays red in
+  every theme, and keys with a color of their own keep it.
+- **Modern, Glass and Cartoon can't be changed.** Edit one and Dockhand saves your version as a new theme.
+- **What wins:** the key's own look, then the page's theme, then the deck's. *Reset* under **Deck** removes the looks of
+  single keys.
+- **Add a theme** from a picture, from six ready-made schemes, or from a file: a Dockhand theme, a
+  [Base16](https://github.com/tinted-theming/schemes) scheme (`.yaml`, `.json`) or a classic Winamp skin (`.wsz`, only its
+  playlist colors and font). *Share* saves a theme as a `.dockhand-theme.json`. It holds looks only, so a theme from
+  someone else can't run anything.
+- **After the update** your old settings are a theme called *My deck*, and the keys look as they did.
+
+```json
+"theme": "Harbour",
+"themes": {
+  "Harbour": {
+    "look": "glass", "icons": "two",
+    "day": { "background": "#dfe7f7", "text": "#1b2140", "accent": "#4f46e5", "accent2": "#0284c7", "active": "#0f8a63", "warning": "#c2410c" },
+    "night": { "background": "#0c2a35", "text": "#eaf6f2", "accent": "#7fe0c3", "accent2": "#8fd0ee", "active": "#7fe0c3", "warning": "#f3c777" }
+  }
+},
+"pages": { "Media": { "theme": "Cartoon" } }
+```
+
+`icons` says which colors icons take: `one` (the accent), `two` (both accents in turn) or `varied` (by what the key does).
+Without `night` a theme has the same colors all day.
+
 ## Visuals
 
-![Live states in four looks: plain, the day colors "paper", the night colors "harbour", and the colors of an album cover](docs/images/visuals.png)
+![Live states in four looks: plain, the Modern theme by day, the Glass theme at night, and the colors of an album cover](docs/images/visuals.png)
 
 All of this is set in the editor under **Deck**; the look of a single key's states is on the key, under *Display* > *Live states*.
 
@@ -267,21 +301,20 @@ All of this is set in the editor under **Deck**; the look of a single key's stat
   key and turns amber near the end, PC load rises like water, and a Toggl timer you forgot has an amber frame. Only a
   finished timer pulses. Each state of each key has its own color, look (`icon`, `frame`, `glow`, `fill`, and for
   progress `edge`, `level`, `bar`) and pulse.
-- **Day and night.** Two looks that take turns, at set times or with Windows' light and dark mode. Each has its colors
-  (`paper`, `sky`, `citrus`, `ink`, `harbour`, `ember`), look and brightness.
+- **Day and night.** A theme can have two sets of colors. The deck shows the night ones all day, the day ones all day, or
+  both in turn: at set times, or with Windows' light and dark mode. When they take turns, each has its brightness.
 - **Album colors.** The music keys, or all keys, take their colors from the cover of the song: `icons` only, the whole
   `key`, or the `cover` itself spread over the deck. Warnings and live states stay as they are.
 - **Animations.** A pressed key moves (`dip`, `ripple`, `bounce`, `invert`) and a page change does too (`split-flap`,
   `slide`, `deal`, `fade`). *Check my deck's speed* measures how many pictures a second your deck takes; a slower deck
   shows fewer steps in the same time.
 
-Live states and animations are on, day and night and album colors are off until you turn them on.
+Live states and animations are on. Album colors are off until you turn them on.
 
 ```json
 "visuals": {
   "liveStates": true,
-  "theme": { "switch": "time", "dayFrom": "07:00", "nightFrom": "19:00",
-             "day": { "palette": "paper", "brightness": 100 }, "night": { "palette": "harbour", "look": "glass", "brightness": 70 } },
+  "theme": { "switch": "time", "dayFrom": "07:00", "nightFrom": "19:00", "dayBrightness": 100, "nightBrightness": 70 },
   "album": { "keys": "music", "strength": "key", "backWhenPaused": true },
   "motion": { "press": "dip", "page": "split-flap", "speed": "normal" }
 },
@@ -537,7 +570,10 @@ Decisions that shape the code, and why. New ones get added here.
 | **An optional action indicator per key on a group's picture** | Off by default for a clean picture; icon, text or both, set for the group and overridable per key, so a key can still say what it does. | Always showing the action's own icon, which would cut up the picture. |
 | **An action names its states, the drawing code gives them a look** (`LiveStateAttribute`, `KeyCanvas.Live`) | A new action gets every look, the per-key colors and the editor's form from one line per state. With live states off, keys draw exactly as before. | Drawing each state by hand in each action. |
 | **Muted is a still red frame; only a finished timer pulses** | Movement means "do something now". A muted mic is often on purpose, so it should be easy to see but not nag. A fully red key is kept for things like a running recording. | Letting every warning pulse. |
-| **Day and night looks replace the deck's style, never a key's own** | The order is deck style, day or night look, the key's own style, so what is set by hand always wins. Text and icons move towards black or white where they couldn't be read; tests check that on every palette. | A second full set of styles per key. |
+| **A theme names colors by role, and actions keep drawing with the usual ones** (`DeckTheme`, `ThemeRoles`) | The drawing code swaps amber, green and blue for the theme's accents, active and warning, so every action, also an app's, follows a theme without knowing about it. Red is never swapped. The order is key, page, deck. Text and icons move towards black or white where they couldn't be read. | A color setting per action; themes that bring their own drawing code. |
+| **Old settings become the theme *My deck*** (`Themes.Migrate`) | An update must not change how a deck looks. Its colors stay empty, which means "as each action draws it", until the first edit. | Switching everybody to a new default. |
+| **Themes come from formats that exist** (`ThemeFiles`) | Base16 has hundreds of schemes, and a Winamp skin's playlist file has just what a theme needs: colors and a font. Files are read with size limits, and nothing else in a skin is opened. | Our own gallery; whole skins, whose bitmaps fit one window layout. |
+| **A small color picker of our own** (`ColorPicker`) | A field, a hue bar and a hex box are about 150 lines, and there is no extra package to keep up to date. | Avalonia's color picker package. |
 | **Album colors tint backgrounds and icons only** | Three colors come from the cover (its largest field, a second one, its most vivid spot), toned down so text stays readable. States, red and amber keep theirs, so a red cover can't hide a muted mic. Tinted pictures aren't kept for the next start. | Recoloring everything. |
 | **Animations run by time, and wait for the deck** (`KeyAnimator`) | A picture is only sent when the deck has taken the last ones, at most 15 a second. A slow deck shows fewer steps, but a page change never takes longer and nothing piles up. Presses count for the new page from the start. | A fixed number of steps, which would lag behind on a slow deck. |
 | **The app file isn't compressed** | Compressed it is 85 MB on disk instead of 215, but unpacks itself into memory at every start. Measured on Windows: 180 MB while running instead of 70 MB. | A smaller `Dockhand.exe`. |

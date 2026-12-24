@@ -23,7 +23,7 @@ public sealed partial class EditorSession
     public void SelectSaver()
     {
         OnSaver = true;
-        EditingDeckStyle = false;
+        LeaveDeckStyle();
         _tryKeys = false;
         EditingMenu = null;
         if (!HasScreen(Selected))
@@ -105,7 +105,7 @@ public sealed partial class EditorSession
         // The deck's own frames move.
         if (_live is { Screensaver: true, Frames: { } frames } && !Document.Dirty && frames.TryGetValue(index, out var png) && png is not null)
             return png;
-        return DeckRuntime.ScreensaverKey(Screen, index, Keys, DateTime.Now);
+        return DeckRuntime.ScreensaverKey(Screen, index, Keys, DateTime.Now, SaverStyle);
     }
 
     /// <summary>What a tile looks like in the shelf.</summary>

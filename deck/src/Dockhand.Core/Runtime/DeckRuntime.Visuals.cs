@@ -24,7 +24,8 @@ public sealed partial class DeckRuntime
 
     private readonly KeyAnimator _animator;
     private readonly Timer _visualTimer;
-    private ThemeLook? _themeLook;
+    private bool _night = true;
+    private PageStyle? _pageStyle;
     private (SKImage Cover, AlbumColors Colors)? _album;
 
     /// <summary>For tests: what Windows says about dark mode.</summary>
@@ -35,11 +36,11 @@ public sealed partial class DeckRuntime
 
     private MotionSettings Motion => _profile.Visuals?.Motion ?? new MotionSettings();
 
-    /// <summary>The day or night look in use, or null while the deck has one look.</summary>
-    internal ThemeLook? CurrentTheme => _themeLook;
+    /// <summary>What the profile says the brightness should be now.</summary>
+    private int PlannedBrightness => _profile.Visuals?.Theme is { TakesTurns: true } times ? _night ? times.NightBrightness : times.DayBrightness : _profile.Brightness;
 
-    /// <summary>What the profile, or the day or night look, says the brightness should be.</summary>
-    private int PlannedBrightness => _themeLook?.Brightness ?? _profile.Brightness;
+    /// <summary>The last answer of <see cref="DeckStyle"/>, in one piece as several threads draw.</summary>
+    private sealed record PageStyle(Profile Profile, string Page, bool Night, KeyStyle? Style);
 
     private DeckConnection? MovingDeck() =>
         IsAsleep || IsScreensaverOn || _testing || _session is not { Connection.IsFaulted: false } session ? null : session.Connection;
@@ -76,16 +77,27 @@ public sealed partial class DeckRuntime
             Upload(session, page, key, KeyAnimator.Draw(session.Model, picture), cache);
     }
 
-    /// <summary>The profile's style with the day or night look over it, for keys without an own style.</summary>
-    private KeyStyle? DeckStyle => _themeLook is { } theme ? KeyStyle.Merge(_profile.Style, DeckPalettes.StyleOf(theme)) : _profile.Style;
+    /// <summary>The look of the current page's theme, for keys without an own style.</summary>
+    private KeyStyle? DeckStyle
+    {
+        get
+        {
+            var (profile, page, night) = (_profile, _page, _night);
+            if (_pageStyle is { } known && ReferenceEquals(known.Profile, profile) && known.Page == page && known.Night == night)
+                return known.Style;
+            var style = Themes.StyleOf(profile, page, night);
+            _pageStyle = new PageStyle(profile, page, night, style);
+            return style;
+        }
+    }
 
     /// <summary>
-    /// How a key looks right now: the deck's style, the day or night look, the key's own style, the album's
+    /// How a key looks right now: the page's theme, the key's own style, the album's
     /// colours, and its states. What the user set on the key itself always wins.
     /// </summary>
     private KeyStyle? StyleOf(Slot slot, DeckAction shown, int key, int keys)
     {
-        var style = KeyStyle.Merge(DeckStyle, slot.Style);
+        var style = Themes.ForKey(DeckStyle, slot, key);
         var states = _profile.Visuals?.LiveStates == false ? [] : LiveStateAttribute.Of(shown.GetType());
         var album = slot.Style?.Background is null && AlbumFor(shown) is { } a
             ? new AlbumKey(a.Colors, a.Cover, _profile.Visuals!.Album!.Strength, key % ColumnsOf(keys), key / ColumnsOf(keys), ColumnsOf(keys), (keys + ColumnsOf(keys) - 1) / ColumnsOf(keys)) : null;
@@ -106,13 +118,13 @@ public sealed partial class DeckRuntime
         try
         {
             var visuals = _profile.Visuals;
-            var theme = visuals?.Theme?.At(Clock(), WindowsIsDark);
-            var themeChanged = theme?.Key != _themeLook?.Key;
+            var night = (visuals?.Theme ?? new ThemeSettings()).NightAt(Clock(), WindowsIsDark);
+            var themeChanged = night != _night;
             var album = AlbumNow(visuals?.Album);
             var albumChanged = !ReferenceEquals(album?.Cover, _album?.Cover);
             if (!themeChanged && !albumChanged)
                 return;
-            _themeLook = theme;
+            _night = night;
             _album = album;
             if (themeChanged)
                 SetBrightness(PlannedBrightness);
@@ -151,7 +163,7 @@ public sealed partial class DeckRuntime
         return At(page) >= At(CurrentPage) ? 1 : -1;
     }
 
-    private static bool? ReadWindowsIsDark()
+    internal static bool? ReadWindowsIsDark()
     {
         if (!OperatingSystem.IsWindows())
             return null;

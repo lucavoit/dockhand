@@ -6,8 +6,8 @@ namespace Dockhand.Core.Rendering;
 
 /// <summary>
 /// How a key looks, on top of what its action draws: font, text colour and size, background.
-/// Set deck-wide in the profile's <c>"style"</c> and per key in a slot's <c>"style"</c>; a key's
-/// value wins. Works for every action without per-action code (see <see cref="KeyCanvas"/>).
+/// The deck's comes from its theme (<see cref="Configuration.DeckTheme"/>) and the sizes in the profile's
+/// <c>"style"</c>, a key's from the slot's <c>"style"</c>; a key's value wins. Works for every action without per-action code (see <see cref="KeyCanvas"/>).
 /// </summary>
 public sealed class KeyStyle
 {
@@ -38,7 +38,7 @@ public sealed class KeyStyle
 
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsEmpty => Preset is null && Font is null && TextColor is null && TextSize is null && IconSize is null && Background is null
-        && !Adapt && Album is null && Live is null;
+        && !Adapt && Album is null && Live is null && Roles is null;
 
     // Set by the runtime for what is going on right now; never written to the profile.
 
@@ -50,6 +50,9 @@ public sealed class KeyStyle
 
     /// <summary>The states this key can be in; null when live states are off.</summary>
     internal LiveKey? Live { get; init; }
+
+    /// <summary>What the theme's colours stand for.</summary>
+    internal ThemeRoles? Roles { get; init; }
 
     /// <summary>The key's own values over the deck-wide ones.</summary>
     public static KeyStyle? Merge(KeyStyle? deck, KeyStyle? key)
@@ -69,6 +72,7 @@ public sealed class KeyStyle
             Adapt = key.Adapt || deck.Adapt,
             Album = key.Album ?? deck.Album,
             Live = key.Live ?? deck.Live,
+            Roles = key.Roles ?? deck.Roles,
         };
     }
 

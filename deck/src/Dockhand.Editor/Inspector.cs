@@ -29,7 +29,7 @@ internal sealed partial class Inspector : FormPanel
         _draggable = draggable;
     }
 
-    private string SelectionKey => $"{_session.OnSaver}|{_session.OnSaver && _session.SaverShows}|{(_session.OnSaver ? _session.TileOf(_session.Selected)?.Show : null)}|{_session.EditingDeckStyle}|{_session.Page}|{_session.PadShape?.Rows}x{_session.PadShape?.Columns}|{_session.Selected}|{_session.SelectedSlot?.Chord}|{_session.SelectedSlot?.TurnLeft}|{_session.SelectedSlot?.TurnRight}|{_session.SelectedSlot?.Action}|{_session.SelectedSlot?.Menu}|{_session.SelectedSlot?.Display?.Action}|{MenuKey}|{_session.Document.Pages.Count}|{_session.ActivePart}|{_session.Live}|{_session.Revision}|{_session.GroupsKey}|{_session.SelectedSlot?.Indicator}|{_session.Row}|{_session.ChoosingExtra}|{ExtraKey(_session.SelectedSlot?.Double)}|{ExtraKey(_session.SelectedSlot?.Long)}|{_session.SelectedSlot?.PressAtOnce}";
+    private string SelectionKey => $"{_session.OnSaver}|{_session.OnSaver && _session.SaverShows}|{(_session.OnSaver ? _session.TileOf(_session.Selected)?.Show : null)}|{_session.EditingDeckStyle}|{(_session.EditingDeckStyle ? _session.ScreenKey : null)}|{_session.Page}|{_session.PadShape?.Rows}x{_session.PadShape?.Columns}|{_session.Selected}|{_session.SelectedSlot?.Chord}|{_session.SelectedSlot?.TurnLeft}|{_session.SelectedSlot?.TurnRight}|{_session.SelectedSlot?.Action}|{_session.SelectedSlot?.Menu}|{_session.SelectedSlot?.Display?.Action}|{MenuKey}|{_session.Document.Pages.Count}|{_session.ActivePart}|{_session.Live}|{_session.Revision}|{_session.GroupsKey}|{_session.SelectedSlot?.Indicator}|{_session.Row}|{_session.ChoosingExtra}|{ExtraKey(_session.SelectedSlot?.Double)}|{ExtraKey(_session.SelectedSlot?.Long)}|{_session.SelectedSlot?.PressAtOnce}";
 
     private static string ExtraKey(ExtraPress? press) => press is null ? "" : $"{press.Action}/{press.Menu}";
 
@@ -137,47 +137,5 @@ internal sealed partial class Inspector : FormPanel
         var editor = new SettingsEditor(fields, shown.Settings);
         foreach (var field in fields)
             settings.Children.Add(FieldEditor(editor, field, v => _session.SetDisplaySettings(control, v)));
-    }
-
-    private void BuildDeckStyle()
-    {
-        var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(2, 0, -6, 0) };
-        head.Children.Add(new TextBlock { Text = "Deck", FontSize = 22, FontWeight = FontWeight.SemiBold, FontFamily = Ui.DisplayFont, VerticalAlignment = VerticalAlignment.Center });
-        var close = Ui.Button("Close", "ghost", "Back to the selected key");
-        close.Name = "CloseDeck";
-        close.Click += (_, _) => _session.CloseDeckStyle();
-        Grid.SetColumn(close, 1);
-        head.Children.Add(close);
-        _panel.Children.Add(head);
-
-        var light = Section(null);
-        var percent = new TextBlock { Text = $"{_session.Document.Profile.Brightness} %", Foreground = Ui.Dim, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Right };
-        var slider = new Slider { Minimum = 0, Maximum = 100, Value = _session.Document.Profile.Brightness, Name = "Brightness", Margin = new Thickness(0, -6) };
-        slider.ValueChanged += (_, e) =>
-        {
-            var value = (int)Math.Round(e.NewValue);
-            percent.Text = $"{value} %";
-            if (!_building && value != _session.Document.Profile.Brightness)
-                _session.SetBrightness(value);
-        };
-        light.Children.Add(new Panel { Children = { new TextBlock { Text = "Brightness", FontWeight = FontWeight.Medium, FontSize = 13 }, percent } });
-        light.Children.Add(slider);
-
-        BuildPressTiming();
-
-        var trying = Section(null);
-        var toggle = new ToggleSwitch { Name = "TryKeys", IsChecked = _session.TryKeys, IsEnabled = _session.Live, OnContent = "On: a click presses the key, also twice or held", OffContent = "Off: a click selects the key" };
-        toggle.IsCheckedChanged += (_, _) =>
-        {
-            if (!_building)
-                _session.TryKeys = toggle.IsChecked == true;
-        };
-        trying.Children.Add(Field("Try the keys", toggle, _session.Live ? null : "Start Dockhand to try them."));
-
-        var card = Section("Look of all keys", "A single key can have its own look. You set that on the key.");
-        var style = new SettingsEditor(_session.Catalog.StyleFields, EditorSession.StyleValues(_session.Document.Profile.Style));
-        foreach (var field in _session.Catalog.StyleFields)
-            card.Children.Add(FieldEditor(style, field, v => _session.SetDeckStyle(v)));
-        BuildVisuals();
     }
 }
