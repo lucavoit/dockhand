@@ -5,6 +5,7 @@ using Dockhand.Core.Actions;
 using Dockhand.Core.Configuration;
 using Dockhand.Core.Popups;
 using Dockhand.Core.Rendering;
+using Dockhand.Core.Rendering.Scenes;
 using Dockhand.Core.Services;
 using Dockhand.Device;
 using Microsoft.Extensions.DependencyInjection;
@@ -117,6 +118,7 @@ public sealed partial class DeckRuntime : IHostedService, IDeckController, IDeck
     public Task StartAsync(CancellationToken cancellationToken)
     {
         _night = (_profile.Visuals?.Theme ?? new ThemeSettings()).NightAt(Clock(), WindowsIsDark);
+        _holiday = HolidayNow(_profile);
         Brightness = PlannedBrightness;
         _visualTimer.Change(VisualTick, VisualTick);
         _watcher.Connected += OnConnected;
@@ -599,7 +601,8 @@ public sealed partial class DeckRuntime : IHostedService, IDeckController, IDeck
             SetPreview(key, null);
             if (session is null)
                 continue;
-            Present(session, page, key, KeyRenderer.Record(c => c.Clear(SKColors.Black), null, out _), cache: false);
+            var scene = Themes.ForKey(DeckStyle, null, key, session.Model.DisplayKeys)?.Scene;
+            Present(session, page, key, KeyRenderer.Record(c => c.Clear(SKColors.Black), null, out _), cache: false, scene: scene is null ? null : new SceneFace(scene, null));
             _cache.Delete(session.Model, page, key);
         }
     }
@@ -1060,7 +1063,7 @@ public sealed partial class DeckRuntime : IHostedService, IDeckController, IDeck
             var icon = IconLibrary.Contains(settings.ScreensaverImage) ? settings.ScreensaverImage : null;
             var frame = icon is null ? AnimatedImage.Load(settings.ScreensaverImage)?.FrameAt(elapsed) : null;
             var now = DateTime.Now;
-            var style = Themes.SaverStyle(_profile, _night);
+            var style = Themes.SaverStyle(_profile, _night, _holiday);
             string page;
             lock (_gate)
                 page = _page;
@@ -1227,7 +1230,7 @@ public sealed partial class DeckRuntime : IHostedService, IDeckController, IDeck
     {
         var frame = GroupFrame.Take(member.Group, Groups, DateTime.Now, AppFaceOf(member.Group));
         void Draw(KeyCanvas c) => GroupPainter.Draw(c, member.Group, member.Column, member.Row, frame);
-        var picture = KeyRenderer.Record(Draw, DeckStyle, out _);
+        var picture = KeyRenderer.Record(Draw, DeckStyle?.WithScene(null), out _); // a group has a picture of its own
         SetPreview(key, KeyRenderer.RenderPreviewPng(c => c.Canvas.DrawPicture(picture)));
         Present(session, page, key, picture, cache: false);
     }
@@ -1303,7 +1306,7 @@ public sealed partial class DeckRuntime : IHostedService, IDeckController, IDeck
         var grouped = GroupOf(control.Index, session?.Model.DisplayKeys ?? KeysWithoutModel);
         var live = binding.ShownReady || grouped is not null;
         var style = grouped is null ? StyleOf(binding.Slot, binding.Shown, control.Index, session?.Model.DisplayKeys ?? KeysWithoutModel)
-            : Themes.ForKey(DeckStyle, binding.Slot, control.Index);
+            : Themes.ForKey(DeckStyle, binding.Slot, control.Index)?.WithScene(null);
         var (hold, ran) = (HoldPart(binding), binding.Ran);
         var marks = PressMarks.Shows(binding.Slot, _profile.Presses, grouped is not null);
         Action<KeyCanvas> draw = canvas =>
@@ -1341,11 +1344,13 @@ public sealed partial class DeckRuntime : IHostedService, IDeckController, IDeck
             }
         };
         SKPicture picture;
+        SceneFace? scene = null;
         string? state = null;
         var pulses = false;
         try
         {
             picture = KeyRenderer.Record(draw, style, out var drawn);
+            scene = style?.Scene is { } place ? SceneFace.Of(place, picture, drawn) : null;
             (state, pulses) = (binding.Flash is null ? drawn.State : null, drawn.Pulses);
         }
         catch (Exception ex)
@@ -1356,7 +1361,13 @@ public sealed partial class DeckRuntime : IHostedService, IDeckController, IDeck
             live = false;
         }
         if (preview)
-            SetPreview(control.Index, KeyRenderer.RenderPreviewPng(c => c.Canvas.DrawPicture(picture)));
+            SetPreview(control.Index, KeyRenderer.RenderPreviewPng(c =>
+            {
+                if (scene is null)
+                    c.Canvas.DrawPicture(picture);
+                else
+                    scene.Draw(c.Canvas, scene.Key.Scene.Still);
+            }));
         if (pulses)
             binding.RedrawAfter(KeyCanvas.PulseFrame);
         lock (_gate)
@@ -1365,7 +1376,7 @@ public sealed partial class DeckRuntime : IHostedService, IDeckController, IDeck
                 return; // the page changed while this was drawn
         }
         if (session is not null && !IsScreensaverOn && !KeepCachedFrame(session, binding, control.Index, live))
-            Present(session, CurrentPage, control.Index, picture, cache: grouped is null && live && !pulses && style?.Album is null && binding.Flash is null && hold is null && ran is null && !binding.Shown.IsAnimated, state);
+            Present(session, CurrentPage, control.Index, picture, cache: grouped is null && live && !pulses && style?.Album is null && binding.Flash is null && hold is null && ran is null && !binding.Shown.IsAnimated, state, scene);
     }
 
     private bool KeepCachedFrame(DeckSession session, Binding binding, int key, bool live)

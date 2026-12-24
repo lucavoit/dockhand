@@ -32,6 +32,7 @@ public sealed partial class MainWindow : Window
 
     private readonly EditorSession _session;
     private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    private readonly DispatcherTimer _sceneTimer = new() { Interval = TimeSpan.FromMilliseconds(125) };
     private readonly DispatcherTimer _pollTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private readonly StackPanel _pageTabs = new() { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
     private readonly Button _deckButton = Ui.Button("", "tab", "Brightness, the look of all keys, and trying them out");
@@ -128,6 +129,7 @@ public sealed partial class MainWindow : Window
                 _saved.Text = "Not saved: " + ex.Message;
             }
         };
+        _sceneTimer.Tick += (_, _) => DrawScene();
         _pollTimer.Tick += async (_, _) =>
         {
             if (++_pollCount % 4 == 0)
@@ -148,6 +150,7 @@ public sealed partial class MainWindow : Window
         Closing += (_, _) =>
         {
             _pollTimer.Stop();
+            _sceneTimer.Stop();
             _edgeScroll.Stop();
             _noticeTimer.Stop();
             _session.SaveIfDirty();
@@ -1001,8 +1004,11 @@ public sealed partial class MainWindow : Window
             _shelf.Refresh();
             return;
         }
+        SyncScene();
         for (var i = 0; i < _keyImages.Length; i++)
         {
+            if (_sceneTimer.IsEnabled && _session.SceneImage(i) is not null)
+                continue; // the timer draws it
             var png = _session.KeyImage(i);
             if (ReferenceEquals(png, _shownKeyImages[i]) || (_shownKeyImages[i] is { } old && old.AsSpan().SequenceEqual(png)))
                 continue;
@@ -1018,6 +1024,30 @@ public sealed partial class MainWindow : Window
         _shelf.Refresh();
         foreach (var turn in this.GetLogicalDescendants().OfType<Button>().Where(b => b.Classes.Contains("turn")))
             turn.IsVisible = TestMode;
+    }
+
+    /// <summary>Keeps a holiday theme moving while a screen about themes is open.</summary>
+    private void SyncScene()
+    {
+        if (_session.SceneMoves == _sceneTimer.IsEnabled)
+            return;
+        if (_sceneTimer.IsEnabled)
+            _sceneTimer.Stop();
+        else
+            _sceneTimer.Start();
+    }
+
+    private void DrawScene()
+    {
+        if (WindowState == WindowState.Minimized || !_session.SceneMoves)
+            return;
+        for (var i = 0; i < _keyImages.Length; i++)
+        {
+            if (_session.SceneImage(i) is not { } png)
+                continue;
+            _shownKeyImages[i] = png;
+            _keyImages[i].Source = new Bitmap(new MemoryStream(png));
+        }
     }
 
     /// <summary>What a control without a screen does, and the marks for its other presses.</summary>

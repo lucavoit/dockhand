@@ -56,6 +56,11 @@ public sealed partial class KeyCanvas
     /// <summary>Fills the key; the style's background, if set, wins over <paramref name="color"/>.</summary>
     public void Clear(SKColor color)
     {
+        if (OnScene())
+        {
+            Settle();
+            return;
+        }
         _face = Style?.ParsedBackground ?? color;
         Canvas.Clear(_face);
     }
@@ -80,6 +85,14 @@ public sealed partial class KeyCanvas
     /// </summary>
     public void Surface(SKColor? accent = null, SKColor? baseColor = null, float emphasis = 0)
     {
+        Backdrop(accent, baseColor, emphasis);
+        Settle();
+    }
+
+    private void Backdrop(SKColor? accent, SKColor? baseColor, float emphasis)
+    {
+        if (OnScene())
+            return;
         accent = accent is { } wanted ? Role(wanted) : null;
         if (AlbumSurface(emphasis))
             return;
@@ -221,6 +234,13 @@ public sealed partial class KeyCanvas
         Canvas.Save();
         Canvas.Translate(cx - 12 * u, cy - 12 * u);
         Canvas.Scale(u);
+        if (_halo is { } halo)
+        {
+            using var around = Stroke(halo, (paint.Style == SKPaintStyle.Stroke ? paint.StrokeWidth : 0) + 2.3f);
+            around.StrokeCap = SKStrokeCap.Round;
+            around.StrokeJoin = SKStrokeJoin.Round;
+            Canvas.DrawPath(path, around);
+        }
         Canvas.DrawPath(path, paint);
         Canvas.Restore();
         return true;
@@ -236,6 +256,18 @@ public sealed partial class KeyCanvas
         var u = size / 24f; // icons are designed on a 24-unit grid
         float X(float v) => cx + (v - 12) * u;
         float Y(float v) => cy + (v - 12) * u;
+        if (_halo is { } halo)
+        {
+            // The same drawing once more underneath, a little wider all around.
+            using var spread = SKImageFilter.CreateDilate(1.15f * u, 1.15f * u);
+            using var tone = SKColorFilter.CreateBlendMode(halo, SKBlendMode.SrcIn);
+            using var around = new SKPaint { ImageFilter = spread, ColorFilter = tone };
+            _halo = null;
+            Canvas.SaveLayer(around);
+            Glyph(name, cx, cy, size, color);
+            Canvas.Restore();
+            _halo = halo;
+        }
         color = IconColor(color);
         using var stroke = Stroke(color, (Preset == KeyStyle.Cartoon ? 2.9f : Preset == KeyStyle.Glass ? 2.0f : 1.9f) * u);
         stroke.StrokeCap = SKStrokeCap.Round;
@@ -354,8 +386,13 @@ public sealed partial class KeyCanvas
     {
         using var font = Font(size, weight);
         using var paint = Fill(exactColor ? color : TextColor(color));
+        using var around = _halo is { } halo && !exactColor ? Stroke(halo, size > 30 ? 7 : 5.5f) : null;
+        if (around is not null)
+            around.StrokeJoin = SKStrokeJoin.Round;
         if (font.ContainsGlyphs(text))
         {
+            if (around is not null)
+                Canvas.DrawText(text, x, y, align, font, around);
             Canvas.DrawText(text, x, y, align, font, paint);
             return;
         }
@@ -364,6 +401,8 @@ public sealed partial class KeyCanvas
         foreach (var (part, face) in Runs(text, font.Typeface))
         {
             using var partFont = new SKFont(face, font.Size) { Edging = SKFontEdging.Antialias, Subpixel = true };
+            if (around is not null)
+                Canvas.DrawText(part, x, y, SKTextAlign.Left, partFont, around);
             Canvas.DrawText(part, x, y, SKTextAlign.Left, partFont, paint);
             x += partFont.MeasureText(part);
         }
@@ -575,6 +614,7 @@ public sealed partial class KeyCanvas
     {
         var cartoon = Preset == KeyStyle.Cartoon;
         var area = cartoon ? SKRect.Create(2, 2, Size - 7, Size - 7) : new SKRect(0, 0, Size, Size);
+        CoversScene = true;
         Canvas.Clear(cartoon ? Ink : SKColors.Black);
         Cover(image, area, cartoon ? 18 : 0, paint);
         if (shade > 0)

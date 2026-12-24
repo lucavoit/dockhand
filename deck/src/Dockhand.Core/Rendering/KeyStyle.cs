@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using Dockhand.Core.Actions;
+using Dockhand.Core.Rendering.Scenes;
 using SkiaSharp;
 
 namespace Dockhand.Core.Rendering;
@@ -38,7 +39,7 @@ public sealed class KeyStyle
 
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsEmpty => Preset is null && Font is null && TextColor is null && TextSize is null && IconSize is null && Background is null
-        && !Adapt && Album is null && Live is null && Roles is null;
+        && !Adapt && Album is null && Live is null && Roles is null && Scene is null;
 
     // Set by the runtime for what is going on right now; never written to the profile.
 
@@ -53,6 +54,16 @@ public sealed class KeyStyle
 
     /// <summary>What the theme's colours stand for.</summary>
     internal ThemeRoles? Roles { get; init; }
+
+    /// <summary>The key's piece of the moving picture behind the deck, in a holiday theme.</summary>
+    internal SceneKey? Scene { get; init; }
+
+    /// <summary>The same look with this piece of a scene, or with none.</summary>
+    internal KeyStyle WithScene(SceneKey? scene) => new()
+    {
+        Preset = Preset, Font = Font, TextColor = TextColor, TextSize = TextSize, IconSize = IconSize, Background = Background,
+        Adapt = Adapt, Album = Album, Live = Live, Roles = Roles, Scene = scene,
+    };
 
     /// <summary>The key's own values over the deck-wide ones.</summary>
     public static KeyStyle? Merge(KeyStyle? deck, KeyStyle? key)
@@ -73,6 +84,7 @@ public sealed class KeyStyle
             Album = key.Album ?? deck.Album,
             Live = key.Live ?? deck.Live,
             Roles = key.Roles ?? deck.Roles,
+            Scene = key.Scene ?? deck.Scene,
         };
     }
 

@@ -25,6 +25,8 @@ public sealed partial class EditorSession
                 visuals.Album = null;
             if (Same(visuals.Motion, new MotionSettings()))
                 visuals.Motion = null;
+            if (Same(visuals.Holidays, new HolidaySettings()))
+                visuals.Holidays = null;
             p.Visuals = visuals.IsDefault ? null : visuals;
         }, "visuals");
         Changed?.Invoke();

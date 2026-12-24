@@ -6,6 +6,7 @@ using Dockhand.Core.Actions;
 using Dockhand.Core.Configuration;
 using Dockhand.Core.Popups;
 using Dockhand.Core.Rendering;
+using Dockhand.Core.Rendering.Scenes;
 using Dockhand.Core.Security;
 using Dockhand.Core.Services;
 using Dockhand.Device;
@@ -185,11 +186,32 @@ public sealed class ActionCatalogView : IDisposable
     };
 
     /// <summary>A 144×144 PNG of the slot as the deck would show it before live data arrives.</summary>
-    public byte[] Preview(Slot? slot, KeyStyle? deckStyle = null, Profile? profile = null, int place = 0)
+    public byte[] Preview(Slot? slot, KeyStyle? deckStyle = null, Profile? profile = null, int place = 0, int keys = 6)
     {
-        var style = Dockhand.Core.Configuration.Themes.ForKey(deckStyle, slot, place);
         if (slot is null)
-            return KeyRenderer.RenderPreviewPng(c => c.Clear(SkiaSharp.SKColors.Black));
+            return Themes.ForKey(deckStyle, null, place, keys)?.Scene is { } scene ? KeyRenderer.RenderPreviewPng(new SceneFace(scene, null), scene.Scene.Still)
+                : KeyRenderer.RenderPreviewPng(c => c.Clear(SkiaSharp.SKColors.Black));
+        return Draw(slot, deckStyle, profile, place, keys, static (draw, style) => KeyRenderer.RenderPreviewPng(draw, style: style));
+    }
+
+    /// <summary>The same key, ready to be drawn at any moment of the scene behind it. Null if it has none.</summary>
+    internal SceneFace? OnScene(Slot? slot, KeyStyle? deckStyle, Profile? profile, int place, int keys)
+    {
+        if (slot is null)
+            return Themes.ForKey(deckStyle, null, place, keys)?.Scene is { } scene ? new SceneFace(scene, null) : null;
+        return Draw(slot, deckStyle, profile, place, keys, static (draw, style) =>
+        {
+            if (style?.Scene is not { } scene)
+                return null;
+            var content = KeyRenderer.Record(draw, style, out var drawn);
+            return SceneFace.Of(scene, content, drawn);
+        });
+    }
+
+    /// <summary>Finds out what a key shows and in which style, and hands both on.</summary>
+    private T Draw<T>(Slot slot, KeyStyle? deckStyle, Profile? profile, int place, int keys, Func<Action<KeyCanvas>, KeyStyle?, T> make)
+    {
+        var style = Themes.ForKey(deckStyle, slot, place, keys);
         void Marks(KeyCanvas c)
         {
             if (PressMarks.Shows(slot, profile?.Presses))
@@ -202,20 +224,20 @@ public sealed class ActionCatalogView : IDisposable
             {
                 var menu = profile?.FindMenu(name);
                 var key = new MenuKeyAction(name, menu, MenuKinds.FirstOrDefault(k => k.Id == menu?.Show)) { Title = slot.Title };
-                return KeyRenderer.RenderPreviewPng(c => { key.Render(c); MenuKeyAction.DrawSign(c); Marks(c); }, style: style);
+                return make(c => { key.Render(c); MenuKeyAction.DrawSign(c); Marks(c); }, style);
             }
             if (slot.Action.Length == 0 && shown is null) // only a double or long press
-                return KeyRenderer.RenderPreviewPng(c => { c.Surface(); Marks(c); }, style: style);
+                return make(c => { c.Surface(); Marks(c); }, style);
             var (shownId, shownSettings) = shown is null ? (slot.Action, slot.Settings) : (shown.Action, shown.Settings);
             if (Registry.Find(shownId) is null && Dockhand.Core.Connect.ConnectCatalog.Split(shownId) is not null)
-                return KeyRenderer.RenderPreviewPng(c => Dockhand.Core.Connect.ConnectCatalog.DrawRemoved(c, slot.Title), style: style);
+                return make(c => Dockhand.Core.Connect.ConnectCatalog.DrawRemoved(c, slot.Title), style);
             // Knobs have no screen, so their actions draw nothing of their own.
             if (Registry.Get(shownId) is { Placement: ActionPlacement.Knob, AppId: null })
-                return KeyRenderer.RenderPreviewPng(c =>
+                return make(c =>
                 {
                     c.Surface();
                     c.Icon(KnobIcons.GetValueOrDefault(shownId, "rotate-cw"), KeyCanvas.Center, KeyCanvas.Center, 72, Theme.Accent);
-                }, style: style);
+                }, style);
             var type = Registry.Find(shownId) ?? throw new InvalidOperationException($"Unknown action '{shownId}'");
             var action = (DeckAction)ActivatorUtilities.CreateInstance(_provider, type);
             action.Title = slot.Title;
@@ -225,7 +247,7 @@ public sealed class ActionCatalogView : IDisposable
             if (profile?.Visuals?.LiveStates != false && LiveStateAttribute.Of(type) is { Count: > 0 } states)
                 style = KeyStyle.Merge(style, new KeyStyle { Live = new LiveKey(states, slot.Live) });
             var needsServices = Dependencies.ServiceTypes(type).Count > 0;
-            return KeyRenderer.RenderPreviewPng(c =>
+            return make(c =>
             {
                 if (needsServices)
                     action.RenderPlaceholder(c);
@@ -234,17 +256,17 @@ public sealed class ActionCatalogView : IDisposable
                 if (slot.Menu is not null)
                     MenuKeyAction.DrawSign(c);
                 Marks(c);
-            }, style: style);
+            }, style);
         }
         catch (Exception ex)
         {
             var message = ex.GetBaseException().Message;
-            return KeyRenderer.RenderPreviewPng(c =>
+            return make(c =>
             {
                 c.Surface(Theme.Error);
                 c.Text("ERROR", KeyCanvas.Center, 50, 26, Theme.Error, FontWeight.Bold);
                 c.TextBlock(message, 80, 15, Theme.Text, 3, 17);
-            }, style: style);
+            }, style);
         }
     }
 

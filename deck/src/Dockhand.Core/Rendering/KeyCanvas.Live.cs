@@ -58,13 +58,14 @@ public sealed partial class KeyCanvas
         shown = new LiveShown(tone, look);
         if (look == LiveLook.Fill)
         {
-            _adapt = true;
+            _adapt = CoversScene = true;
+            _halo = null;
             var under = Style.ParsedBackground ?? DefaultSurface;
             var strength = 0.75f + 0.25f * beat;
             DrawFill(tone, under, strength);
             return true;
         }
-        Surface(tone, emphasis: look == LiveLook.Icon ? emphasis : 0);
+        Backdrop(tone, null, look == LiveLook.Icon ? emphasis : 0);
         var line = Contrast.Legible(tone, _face, 2.2);
         var level = Math.Clamp(progress ?? 0, 0, 1);
         switch (look)
@@ -87,6 +88,8 @@ public sealed partial class KeyCanvas
                     RoundRect(16, 11, Math.Max(9, 112 * level), 9, 4.5f, line.WithAlpha(Alpha(0.55f + 0.45f * beat)));
                 break;
         }
+        UsesEdge = look is LiveLook.Frame or LiveLook.Edge or LiveLook.Bar;
+        Settle();
         return true;
     }
 
@@ -176,6 +179,38 @@ public sealed partial class KeyCanvas
             return color;
         color.ToHsv(out _, out var saturation, out _);
         return (saturation <= 20 || color.WithAlpha(255) == Ink) && Contrast.Between(color, _face) < 3 ? Contrast.InkOn(_face).WithAlpha(color.Alpha) : Contrast.Legible(color, _face);
+    }
+
+    // ---- holiday scenes ----
+
+    private SKColor? _halo; // around text and icons, where a scene passes behind them
+    private bool _settled;
+
+    /// <summary>True if the drawing fills the key, so nothing of the scene shows behind it.</summary>
+    internal bool CoversScene { get; private set; }
+
+    /// <summary>True if the state is shown along the edge, where the scene has its decoration.</summary>
+    internal bool UsesEdge { get; private set; }
+
+    /// <summary>With a scene there is no background to draw. False if there is none.</summary>
+    private bool OnScene()
+    {
+        if (Style?.Scene is not { Scene: { } scene })
+            return false;
+        _face = scene.Face;
+        _adapt = true;
+        _halo = scene.Halo.WithAlpha(215);
+        return true;
+    }
+
+    /// <summary>Makes room at the top for the decoration: what is drawn from here on is a little smaller and lower.</summary>
+    private void Settle()
+    {
+        if (_halo is null || _settled)
+            return;
+        _settled = true;
+        Canvas.Translate(5, 9);
+        Canvas.Scale(0.93f);
     }
 
     // ---- album colours ----
