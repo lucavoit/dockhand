@@ -28,7 +28,7 @@ public sealed partial class MainWindow : Window
     internal static IBrush Ok => Ui.Ok;
     internal static IBrush Warn => Ui.Error;
 
-    private static readonly IBrush EmptyMark = Brush.Parse("#2E3748");
+    private static readonly IBrush EmptyMark = Brush.Parse("#2E3748").ToImmutable();
 
     private readonly EditorSession _session;
     private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
@@ -108,11 +108,13 @@ public sealed partial class MainWindow : Window
         root.Children.Add(inspectorHost);
         SizeChanged += (_, e) => _shelf.SetRows(e.NewSize.Height < 760 ? 1 : 2);
         _root = root;
-        _layers = new Panel { Children = { root, _dragLayer } };
+        _layers = new Panel { Children = { root, _dragLayer, _notice } };
         Content = _layers;
         KeyDown += OnShortcut;
 
         session.Changed += OnSessionChanged;
+        session.Notice += ShowNotice;
+        _noticeTimer.Tick += (_, _) => HideNotice();
         session.Saved += () => _saved.Text = $"Saved {DateTime.Now:HH:mm:ss}";
         _saveTimer.Tick += (_, _) =>
         {
@@ -147,6 +149,7 @@ public sealed partial class MainWindow : Window
         {
             _pollTimer.Stop();
             _edgeScroll.Stop();
+            _noticeTimer.Stop();
             _session.SaveIfDirty();
             if (_wizard is not null)
                 _session.EndFirstRun(); // shown is shown
@@ -189,8 +192,43 @@ public sealed partial class MainWindow : Window
             _saveTimer.Start();
             _saved.Text = "Saving…";
         }
+        if (_noticeEdit != _session.Document.Edits)
+            HideNotice(); // its Undo would take back something else now
         Refresh();
         _inspector.RebuildIfSelectionChanged();
+    }
+
+    // ---- a short message at the bottom, with Undo ----
+
+    private readonly Border _notice = new()
+    {
+        Name = "Notice", IsVisible = false, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 22),
+        Background = Ui.Raised, BorderBrush = Brush.Parse("#3A465F"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(16, 7, 8, 7),
+        BoxShadow = BoxShadows.Parse("0 10 30 0 #A0000000"),
+    };
+    private readonly DispatcherTimer _noticeTimer = new() { Interval = TimeSpan.FromSeconds(7) };
+    private int _noticeEdit;
+
+    private void ShowNotice(string text, bool undo)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, MinHeight = 30, Children = { new TextBlock { Name = "NoticeText", Text = text, FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, undo ? 0 : 8, 0) } } };
+        if (undo)
+        {
+            var back = Ui.Link("Undo", "NoticeUndo");
+            back.Click += (_, _) => _session.Undo();
+            row.Children.Add(back);
+        }
+        _notice.Child = row;
+        _notice.IsVisible = true;
+        _noticeEdit = _session.Document.Edits;
+        _noticeTimer.Stop();
+        _noticeTimer.Start();
+    }
+
+    private void HideNotice()
+    {
+        _noticeTimer.Stop();
+        _notice.IsVisible = false;
     }
 
     // ---- header ----

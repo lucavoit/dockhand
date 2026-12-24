@@ -16,7 +16,7 @@ using DeckControl = Dockhand.Device.Control;
 
 namespace Dockhand.Editor;
 
-/// <summary>The parts of the inspector for <see cref="VisualSettings"/>: on a key its live states, under Deck the rest.</summary>
+/// <summary>The parts of the inspector for <see cref="VisualSettings"/>: on a key its live states, under Deck the screens for the whole deck.</summary>
 internal sealed partial class Inspector
 {
     private void BuildLive(DeckControl control, Slot slot)
@@ -64,7 +64,7 @@ internal sealed partial class Inspector
     /// <summary>A small key in one state, without the action's own picture.</summary>
     private byte[] StateSample(IReadOnlyList<LiveStateAttribute> states, LiveStateAttribute state, Slot slot)
     {
-        var style = KeyStyle.Merge(KeyStyle.Merge(_session.Document.Profile.Style, slot.Style), new KeyStyle { Live = new LiveKey(states, slot.Live) });
+        var style = KeyStyle.Merge(Themes.ForKey(_session.DeckStyle, slot, _session.Selected.Index), new KeyStyle { Live = new LiveKey(states, slot.Live) });
         return KeyRenderer.RenderPreviewPng(canvas =>
         {
             if (canvas.Live(state.Id, out var shown, state.Color.Length == 0 ? Dockhand.Core.Actions.Theme.Accent : null, state.Progress ? 0.6f : null))
@@ -72,34 +72,18 @@ internal sealed partial class Inspector
         }, size: 80, style);
     }
 
-    /// <summary>The cards under Deck, after the look of all keys.</summary>
-    private void BuildVisuals()
+    private void BuildLiveScreen()
     {
         var visuals = _session.Visuals;
-
-        var live = Section("Live states");
-        AddForm(live, new VisualSettings { LiveStates = visuals.LiveStates }, v => _session.SetVisuals(x => x.LiveStates = v.LiveStates));
-
-        var theme = visuals.Theme ?? new ThemeSettings();
-        var card = Section("Day and night", "Two looks that take turns. They replace the look, text color and background of all keys; a key with its own look keeps it.");
-        AddForm(card, theme, v => _session.SetVisuals(x => x.Theme = v),
-            f => f.Key == "switch" || theme.Switch == ThemeSettings.ByTime, reloadOn: "switch");
-        if (theme.Switch != ThemeSettings.Never)
-        {
-            void Look(string title, ThemeLook look, Action<ThemeSettings, ThemeLook> assign)
-            {
-                card.Children.Add(new TextBlock { Text = title, FontWeight = Avalonia.Media.FontWeight.SemiBold, FontSize = 14, Margin = new Thickness(0, 6, 0, 0) });
-                AddForm(card, look, v => _session.SetVisuals(x => assign(x.Theme ??= new ThemeSettings(), v)));
-            }
-            Look("Day", theme.Day, (t, v) => t.Day = v);
-            Look("Night", theme.Night, (t, v) => t.Night = v);
-        }
-
+        AddForm(Section(null), new VisualSettings { LiveStates = visuals.LiveStates }, v => _session.SetVisuals(x => x.LiveStates = v.LiveStates));
         var album = visuals.Album ?? new AlbumSettings();
         AddForm(Section("Album colors"), album, v => _session.SetVisuals(x => x.Album = v), f => f.Key == "keys" || album.Keys != AlbumSettings.None, reloadOn: "keys");
+    }
 
-        var motion = Section("Animations");
-        AddForm(motion, visuals.Motion ?? new MotionSettings(), v => _session.SetVisuals(x => x.Motion = v));
+    private void BuildMotionScreen()
+    {
+        var motion = Section(null);
+        AddForm(motion, _session.Visuals.Motion ?? new MotionSettings(), v => _session.SetVisuals(x => x.Motion = v));
         var check = Ui.Button("Check my deck's speed", "ghost", _session.Live ? "All keys move for three seconds" : "Start Dockhand to try this");
         check.Name = "CheckSpeed";
         check.IsEnabled = _session.Live;

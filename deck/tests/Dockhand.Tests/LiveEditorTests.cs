@@ -252,7 +252,7 @@ public sealed class LiveEditorTests : IAsyncDisposable
             Save("editor-apps.png");
 
             session.SelectPage("main");
-            session.SetDeckStyle(System.Text.Json.JsonSerializer.SerializeToElement(new { preset = "cartoon" }));
+            session.UseTheme("Cartoon");
             session.EditDeckStyle();
             await Settle();
             await Settle();

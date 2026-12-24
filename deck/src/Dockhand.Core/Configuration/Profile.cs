@@ -86,10 +86,16 @@ public sealed class Profile
     [JsonIgnore]
     public int EffectiveSleepMinutes => Screen is { SleepAfterMinutes: > 0 } s ? s.SleepAfterMinutes : SleepAfterMinutes;
 
-    /// <summary>Deck-wide key style (font, text colour and size, background); keys can override it.</summary>
+    /// <summary>Text and icon size of all keys; the rest of the deck's look is its <see cref="Theme"/>. Keys can override it.</summary>
     public KeyStyle? Style { get; set; }
 
-    /// <summary>Live states, day and night looks, album colours and animations.</summary>
+    /// <summary>The deck's theme, by name: a built-in one or one of <see cref="Themes"/>.</summary>
+    public string? Theme { get; set; }
+
+    /// <summary>The user's own themes, by name.</summary>
+    public Dictionary<string, DeckTheme> Themes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Live states, when it is night, album colours and animations.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public VisualSettings? Visuals { get; set; }
 
@@ -157,6 +163,10 @@ public sealed class Page
     [Color]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Color { get; set; }
+
+    /// <summary>The page's own theme, by name; null = the deck's.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Theme { get; set; }
 
     /// <summary>The six display keys, left to right, top to bottom. null = empty.</summary>
     public List<Slot?> Keys { get; set; } = [];
@@ -460,6 +470,7 @@ public static class ProfileJson
             }
         }
         profile.AddReadyMadeMenus();
+        Themes.Migrate(profile);
         return profile;
     }
 }

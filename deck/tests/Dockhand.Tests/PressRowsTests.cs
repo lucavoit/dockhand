@@ -149,6 +149,7 @@ public sealed class PressRowsTests : EditorWindowTests
             Assert.Null(d.Try<Button>("Add_Double")); // nothing on it yet
 
             await d.Click("DeckButton");
+            await d.Click("OpenPresses");
             d.Find<Slider>("DoubleMs").Value = 400;
             d.Find<ToggleSwitch>("PressProgress").IsChecked = false;
             await d.Settle();

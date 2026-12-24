@@ -80,9 +80,10 @@ public sealed partial class KeyCanvas
     /// </summary>
     public void Surface(SKColor? accent = null, SKColor? baseColor = null, float emphasis = 0)
     {
+        accent = accent is { } wanted ? Role(wanted) : null;
         if (AlbumSurface(emphasis))
             return;
-        DrawSurface(accent, Style?.ParsedBackground, baseColor, emphasis);
+        DrawSurface(accent, ThemedField(accent) ?? Style?.ParsedBackground, baseColor, emphasis);
     }
 
     private void DrawSurface(SKColor? accent, SKColor? background, SKColor? baseColor, float emphasis)
@@ -155,12 +156,13 @@ public sealed partial class KeyCanvas
     public void AccentPill(SKColor accent, float width = 34)
     {
         if (Preset == KeyStyle.Modern)
-            RoundRect(Center - width / 2, 12, width, 4, 2, accent);
+            RoundRect(Center - width / 2, 12, width, 4, 2, Role(accent));
     }
 
     /// <summary>A pill-shaped badge with centred text, e.g. a toggle's On/Off.</summary>
     public void Badge(string text, float y, SKColor fill, SKColor textColor, float size = 15)
     {
+        fill = Role(fill);
         var w = Math.Max(52, Measure(text, size, FontWeight.Bold) + 24);
         if (Preset == KeyStyle.Cartoon)
         {
@@ -187,7 +189,7 @@ public sealed partial class KeyCanvas
     {
         KeyStyle.Glass => SKColors.White.WithAlpha(34),
         KeyStyle.Cartoon => SKColors.White,
-        _ => new SKColor(0x1B, 0x21, 0x30),
+        _ => Style?.Roles is null ? new SKColor(0x1B, 0x21, 0x30) : Mix(_face, Contrast.InkOn(_face), 0.08f),
     };
 
     private static SKColor Hue(SKColor c, float shift)
@@ -338,7 +340,7 @@ public sealed partial class KeyCanvas
     /// <summary>Arc stroke; angles in degrees, 0 = 3 o'clock, clockwise.</summary>
     public void Arc(float cx, float cy, float r, float startDeg, float sweepDeg, float strokeWidth, SKColor color)
     {
-        using var paint = Stroke(color == Actions.Theme.Track ? TrackColor : Adapted(color), strokeWidth);
+        using var paint = Stroke(color == Actions.Theme.Track ? TrackColor : Adapted(Role(color)), strokeWidth);
         paint.StrokeCap = SKStrokeCap.Round;
         Canvas.DrawArc(new SKRect(cx - r, cy - r, cx + r, cy + r), startDeg, sweepDeg, useCenter: false, paint);
     }
