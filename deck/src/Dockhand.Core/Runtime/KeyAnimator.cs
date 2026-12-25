@@ -1,22 +1,35 @@
 using System.Diagnostics;
 using Dockhand.Core.Rendering;
+using Dockhand.Core.Rendering.Scenes;
 using Dockhand.Device;
 using SkiaSharp;
 
 namespace Dockhand.Core.Runtime;
 
 /// <summary>A key's picture at rest. <paramref name="Final"/> is false for one from the last visit that a live one should replace.</summary>
-internal sealed record KeyFace(SKPicture Picture, string? State = null, bool Cache = false, bool Final = true);
+internal sealed record KeyFace(SKPicture Picture, string? State = null, bool Cache = false, bool Final = true)
+{
+    /// <summary>In a holiday theme: the key over its piece of the scene, which goes on moving while the key rests.</summary>
+    public SceneFace? Scene { get; init; }
+
+    public static KeyFace On(SceneFace scene, string? state, bool cache) => new(scene.At(SceneFace.Now), state, cache) { Scene = scene };
+}
 
 /// <summary>
 /// Moves key pictures: a pressed key, a page change, a key that changes state. It always ends on the newest
 /// picture of each key, and never queues more than the deck has taken: a movement lasts as long on a slow
-/// deck, with fewer pictures. Its lock is taken before the runtime's, never the other way round.
+/// deck, with fewer pictures. Between movements it keeps the scene of a holiday theme going. Its lock is taken before the runtime's, never the other way round.
 /// </summary>
 internal sealed class KeyAnimator : IDisposable
 {
     public const int FrameMs = AnimatedImage.MinFrameMs;
     public const int PressPictures = 5;
+
+    /// <summary>Time between two pictures of a scene: calmer than a movement, as it never ends.</summary>
+    public const int SceneMs = 125;
+
+    /// <summary>How often to look whether something passes by, while nothing else moves.</summary>
+    private const int LookMs = 500;
 
     /// <summary>A page change starts when all its keys are drawn, or after this long.</summary>
     private const int PatienceMs = 150;
@@ -28,8 +41,12 @@ internal sealed class KeyAnimator : IDisposable
     private readonly Timer _timer;
     private readonly Dictionary<int, KeyFace> _faces = new();
     private readonly Dictionary<int, Move> _moves = new();
+    private readonly Dictionary<int, long> _pokes = new();
     private Change? _change;
-    private bool _running;
+    private int _period; // 0 = the timer rests
+    private long _sceneDrawn;
+    private double _now;
+    private readonly Dictionary<int, SKPicture> _moment = new();
 
     /// <summary>One key: pressed (<see cref="From"/> is null) or changing from another picture.</summary>
     private sealed record Move(string Kind, SKPicture? From, long Start);
@@ -70,9 +87,13 @@ internal sealed class KeyAnimator : IDisposable
             }
             if (_moves.ContainsKey(key))
                 return true;
+            if (face.Scene is { Reacts: true })
+                Run();
+            if (_pokes.ContainsKey(key) && face.Scene is not null)
+                return _deck() is not null;
             if (before?.State is null || face.State is null || before.State == face.State || _deck() is null)
                 return false;
-            Begin(key, new Move("fade", before.Picture, Stopwatch.GetTimestamp()));
+            Begin(key, new Move("fade", Still(before), Stopwatch.GetTimestamp()));
             return true;
         }
     }
@@ -83,6 +104,12 @@ internal sealed class KeyAnimator : IDisposable
         {
             if (_change is not null || !_faces.ContainsKey(key) || _deck() is null)
                 return;
+            if (_faces[key].Scene is { Reacts: true })
+            {
+                _pokes[key] = Stopwatch.GetTimestamp();
+                Run();
+                return;
+            }
             Begin(key, new Move(kind, null, Stopwatch.GetTimestamp()));
         }
     }
@@ -95,7 +122,8 @@ internal sealed class KeyAnimator : IDisposable
             if (_deck() is null || _faces.Count == 0)
                 return;
             _moves.Clear();
-            _change = new Change(kind, pictures, direction, _faces.ToDictionary(f => f.Key, f => f.Value.Picture));
+            _pokes.Clear();
+            _change = new Change(kind, pictures, direction, _faces.ToDictionary(f => f.Key, f => Still(f.Value)));
             Run();
         }
     }
@@ -106,6 +134,7 @@ internal sealed class KeyAnimator : IDisposable
         lock (_gate)
         {
             _moves.Clear();
+            _pokes.Clear();
             _change = null;
             Pause();
         }
@@ -119,15 +148,44 @@ internal sealed class KeyAnimator : IDisposable
 
     private void Run()
     {
-        if (_running)
+        if (_period == FrameMs)
             return;
-        _running = true;
+        _period = FrameMs;
         _timer.Change(0, FrameMs);
+    }
+
+    /// <summary>Slows down to what is left to do.</summary>
+    private void Calm()
+    {
+        var scenes = _faces.Values.Where(f => f.Scene is { Reacts: true }).Select(f => f.Scene!.Key).ToList();
+        if (_change is not null || _moves.Count > 0 || _pokes.Count > 0)
+            Run();
+        else if (scenes.Count == 0)
+            Pause();
+        else if ((scenes.Exists(s => s.Moves(SceneFace.Now)) ? SceneMs : LookMs) is var wanted && wanted != _period)
+        {
+            _period = wanted;
+            _timer.Change(wanted, wanted);
+        }
+    }
+
+    /// <summary>A key as it looks at this moment. Within one round of pictures it is drawn once.</summary>
+    private SKPicture Still(KeyFace face) => face.Scene?.At(SceneFace.Now) ?? face.Picture;
+
+    private SKPicture? Moment(int key)
+    {
+        if (_faces.GetValueOrDefault(key) is not { } face)
+            return null;
+        if (face.Scene is not { } scene)
+            return face.Picture;
+        if (!_moment.TryGetValue(key, out var picture))
+            _moment[key] = picture = scene.At(_now);
+        return picture;
     }
 
     private void Pause()
     {
-        _running = false;
+        _period = 0;
         _timer.Change(Timeout.Infinite, Timeout.Infinite);
     }
 
@@ -140,7 +198,7 @@ internal sealed class KeyAnimator : IDisposable
             return; // the last tick still draws
         try
         {
-            if (!_running)
+            if (_period == 0)
                 return;
             if (_deck() is not { } deck)
             {
@@ -149,15 +207,18 @@ internal sealed class KeyAnimator : IDisposable
             }
             if (deck.IsBusy)
                 return; // it hasn't taken the last pictures yet: skip one, so all keys stay in step
+            _now = SceneFace.Now;
+            _moment.Clear();
             if (_change is { } change)
                 Draw(deck.Model, change);
             else
             {
                 foreach (var (key, move) in _moves.ToList())
                     Draw(deck.Model, key, move);
+                DrawScenes(deck.Model);
             }
-            if (_change is null && _moves.Count == 0)
-                Pause();
+            _moment.Clear();
+            Calm();
         }
         catch (ObjectDisposedException)
         {
@@ -165,6 +226,29 @@ internal sealed class KeyAnimator : IDisposable
         finally
         {
             Monitor.Exit(_gate);
+        }
+    }
+
+    private void DrawScenes(DeviceModel model)
+    {
+        var due = Stopwatch.GetElapsedTime(_sceneDrawn).TotalMilliseconds > SceneMs - FrameMs / 2.0;
+        if (due)
+            _sceneDrawn = Stopwatch.GetTimestamp();
+        foreach (var (key, face) in _faces)
+        {
+            if (face.Scene is not { Reacts: true } scene || key >= model.DisplayKeys || _moves.ContainsKey(key))
+                continue;
+            var poke = -1.0;
+            if (_pokes.TryGetValue(key, out var start) && (poke = Stopwatch.GetElapsedTime(start).TotalSeconds / SceneFace.PokeSeconds) >= 1)
+            {
+                _pokes.Remove(key);
+                poke = -1;
+            }
+            else if (poke < 0 && !(due && scene.Key.Moves(_now)))
+            {
+                continue;
+            }
+            _frame(key, KeyRenderer.Render(model, c => scene.Draw(c.Canvas, _now, poke)));
         }
     }
 
@@ -186,7 +270,7 @@ internal sealed class KeyAnimator : IDisposable
                 Rest(model, key);
             return;
         }
-        SKPicture? After(int k) => change.Drawn.Contains(k) ? _faces[k].Picture : change.Before.GetValueOrDefault(k);
+        SKPicture? After(int k) => change.Drawn.Contains(k) ? Moment(k) : change.Before.GetValueOrDefault(k);
         for (var key = 0; key < keys; key++)
         {
             var k = key;
@@ -203,7 +287,7 @@ internal sealed class KeyAnimator : IDisposable
             Rest(model, key);
             return;
         }
-        var now = _faces[key].Picture;
+        var now = Moment(key)!;
         _frame(key, KeyRenderer.Render(model, c =>
         {
             if (move.From is { } from)
@@ -216,7 +300,7 @@ internal sealed class KeyAnimator : IDisposable
     private void Rest(DeviceModel model, int key)
     {
         if (_faces.GetValueOrDefault(key) is { } face)
-            _rest(key, face, Draw(model, face.Picture));
+            _rest(key, face, Draw(model, Moment(key)!));
     }
 
     public static byte[] Draw(DeviceModel model, SKPicture picture) => KeyRenderer.Render(model, c => c.Canvas.DrawPicture(picture));

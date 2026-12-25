@@ -24,12 +24,19 @@ internal sealed partial class Inspector
                 DeckHead("Themes");
                 BuildThemes();
                 break;
+            case DeckScreen.EditTheme when _session.Theme.Scene is not null:
+                BuildHoliday();
+                break;
             case DeckScreen.EditTheme:
                 BuildTheme();
                 break;
             case DeckScreen.AddTheme:
                 DeckHead("Add a theme");
                 BuildAddTheme();
+                break;
+            case DeckScreen.Dates:
+                DeckHead("Switch on by date");
+                BuildDates();
                 break;
             case DeckScreen.DayNight:
                 DeckHead("Day and night");
@@ -141,6 +148,26 @@ internal sealed partial class Inspector
         return image;
     }
 
+    /// <summary>Leads to another screen, and says how things stand there.</summary>
+    private Button ScreenRow(DeckScreen screen, string title, string says)
+    {
+        var row = Ui.Button("", "ghost");
+        row.Name = "Open" + screen;
+        row.HorizontalAlignment = HorizontalAlignment.Stretch;
+        row.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        row.Padding = new Thickness(8, 9);
+        var arrow = IconView("chevron-right", 16)!;
+        Grid.SetColumn(arrow, 1);
+        row.Content = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            Children = { new StackPanel { Spacing = 2, Children = { Strong(title), Note(says) } }, arrow },
+        };
+        Avalonia.Automation.AutomationProperties.SetName(row, title);
+        row.Click += (_, _) => _session.OpenScreen(screen);
+        return row;
+    }
+
     // ---- the first screen ----
 
     private void BuildDeckMain()
@@ -159,6 +186,8 @@ internal sealed partial class Inspector
         theme.Children.Add(new Border { Height = 196, Child = ThemeImage(_session.Theme, _session.Night) });
         var name = new StackPanel { Spacing = 2 };
         name.Children.Add(new TextBlock { Name = "ThemeName", Text = _session.ThemeName, FontSize = 16, FontWeight = FontWeight.SemiBold, Foreground = Ui.Text });
+        if (_session.HolidayOn is { } holiday)
+            name.Children.Add(Note($"{holiday} is on until {DayName(_session.HolidayUntil!.Value)}. Then {_session.OwnThemeName} comes back."));
         var own = _session.DeckPages.Where(p => _session.ThemeOf(p) is not null).Select(p => $"{p} uses {_session.ThemeOf(p)}").ToList();
         if (own.Count > 0)
             name.Children.Add(Note(string.Join(", ", own)));
@@ -172,24 +201,7 @@ internal sealed partial class Inspector
         var visuals = _session.Visuals;
         var (turn, motion, album) = (visuals.Theme ?? new ThemeSettings(), visuals.Motion ?? new MotionSettings(), visuals.Album ?? new AlbumSettings());
         var rows = new StackPanel { Margin = new Thickness(-8, -6) };
-        void Row(DeckScreen screen, string title, string says)
-        {
-            var row = Ui.Button("", "ghost");
-            row.Name = "Open" + screen;
-            row.HorizontalAlignment = HorizontalAlignment.Stretch;
-            row.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            row.Padding = new Thickness(8, 9);
-            var arrow = IconView("chevron-right", 16)!;
-            Grid.SetColumn(arrow, 1);
-            row.Content = new Grid
-            {
-                ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-                Children = { new StackPanel { Spacing = 2, Children = { Strong(title), Note(says) } }, arrow },
-            };
-            Avalonia.Automation.AutomationProperties.SetName(row, title);
-            row.Click += (_, _) => _session.OpenScreen(screen);
-            rows.Children.Add(row);
-        }
+        void Row(DeckScreen screen, string title, string says) => rows.Children.Add(ScreenRow(screen, title, says));
         Row(DeckScreen.DayNight, "Day and night", turn.Switch switch
         {
             ThemeSettings.ByTime => $"Night from {turn.NightFrom}, day from {turn.DayFrom}",
@@ -313,7 +325,7 @@ internal sealed partial class Inspector
             _panel.Children.Add(same);
         }
         var cards = new UniformGrid { Columns = 2, ColumnSpacing = 10, RowSpacing = 10 };
-        foreach (var (name, theme) in Themes.All(_session.Document.Profile))
+        foreach (var (name, theme) in Themes.All(_session.Document.Profile).Where(t => t.Theme.Scene is null))
             cards.Children.Add(ThemeCard("Theme_" + name, name, theme, Themes.Same(name, _session.ThemeName), () => _session.UseTheme(name)));
         var add = CardButton("AddTheme", "Add a theme", new StackPanel
         {
@@ -327,6 +339,7 @@ internal sealed partial class Inspector
         add.Click += (_, _) => _session.OpenScreen(DeckScreen.AddTheme);
         cards.Children.Add(add);
         _panel.Children.Add(cards);
+        BuildHolidayCards();
         var edit = Step("EditTheme", "sliders-horizontal", $"Edit {_session.ThemeName}");
         edit.HorizontalAlignment = HorizontalAlignment.Stretch;
         edit.HorizontalContentAlignment = HorizontalAlignment.Center;
@@ -383,25 +396,7 @@ internal sealed partial class Inspector
 
         var font = Section(null);
         font.Children.Add(Strong("Font"));
-        const string Usual = "Usual font of the look";
-        var fonts = KeyCanvas.InstalledFonts().Prepend(Usual).ToList();
-        if (_session.Theme.Font is { } missing && !fonts.Contains(missing, StringComparer.OrdinalIgnoreCase))
-        {
-            fonts.Insert(1, missing);
-            font.Children.Add(Note($"{missing} isn't installed on this PC, so the keys show the usual font."));
-        }
-        var list = new ComboBox
-        {
-            Name = "ThemeFont", ItemsSource = fonts, HorizontalAlignment = HorizontalAlignment.Stretch,
-            SelectedItem = _session.Theme.Font is { } now ? fonts.First(f => f.Equals(now, StringComparison.OrdinalIgnoreCase)) : Usual,
-            ItemTemplate = new FuncDataTemplate<string>((name, _) => new TextBlock { Text = name, FontFamily = name is null or Usual ? FontFamily.Default : new FontFamily(name) }),
-        };
-        list.SelectionChanged += (_, _) =>
-        {
-            if (!_building && list.SelectedItem is string chosen)
-                _session.EditTheme(t => t with { Font = chosen == Usual ? null : chosen });
-        };
-        font.Children.Insert(1, list);
+        AddFonts(font, "Usual font of the look", _session.Theme.Font, chosen => _session.EditTheme(t => t with { Font = chosen }));
 
         var look = Section(null);
         look.Children.Add(Strong("Look"));
@@ -452,6 +447,29 @@ internal sealed partial class Inspector
         });
         foreach (var refresh in _heads)
             refresh();
+    }
+
+    /// <summary>A list of the installed fonts, each in itself.</summary>
+    private void AddFonts(StackPanel card, string usual, string? current, Action<string?> pick)
+    {
+        var fonts = KeyCanvas.InstalledFonts().Prepend(usual).ToList();
+        var missing = current is not null && !fonts.Contains(current, StringComparer.OrdinalIgnoreCase);
+        if (missing)
+            fonts.Insert(1, current!);
+        var list = new ComboBox
+        {
+            Name = "ThemeFont", ItemsSource = fonts, HorizontalAlignment = HorizontalAlignment.Stretch,
+            SelectedItem = current is not null ? fonts.First(f => f.Equals(current, StringComparison.OrdinalIgnoreCase)) : usual,
+            ItemTemplate = new FuncDataTemplate<string>((name, _) => new TextBlock { Text = name, FontFamily = name is null || name == usual ? FontFamily.Default : new FontFamily(name) }),
+        };
+        list.SelectionChanged += (_, _) =>
+        {
+            if (!_building && list.SelectedItem is string chosen)
+                pick(chosen == usual ? null : chosen);
+        };
+        card.Children.Add(list);
+        if (missing)
+            card.Children.Add(Note($"{current} isn't installed on this PC, so the keys show the usual font."));
     }
 
     private async Task ShareAsync()

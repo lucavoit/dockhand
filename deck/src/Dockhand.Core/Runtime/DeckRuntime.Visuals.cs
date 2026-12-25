@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Dockhand.Core.Actions;
 using Dockhand.Core.Configuration;
 using Dockhand.Core.Rendering;
+using Dockhand.Core.Rendering.Scenes;
 using Dockhand.Device;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
@@ -25,6 +26,7 @@ public sealed partial class DeckRuntime
     private readonly KeyAnimator _animator;
     private readonly Timer _visualTimer;
     private bool _night = true;
+    private string? _holiday; // on by date
     private PageStyle? _pageStyle;
     private (SKImage Cover, AlbumColors Colors)? _album;
 
@@ -40,7 +42,7 @@ public sealed partial class DeckRuntime
     private int PlannedBrightness => _profile.Visuals?.Theme is { TakesTurns: true } times ? _night ? times.NightBrightness : times.DayBrightness : _profile.Brightness;
 
     /// <summary>The last answer of <see cref="DeckStyle"/>, in one piece as several threads draw.</summary>
-    private sealed record PageStyle(Profile Profile, string Page, bool Night, KeyStyle? Style);
+    private sealed record PageStyle(Profile Profile, string Page, bool Night, string? Holiday, KeyStyle? Style);
 
     private DeckConnection? MovingDeck() =>
         IsAsleep || IsScreensaverOn || _testing || _session is not { Connection.IsFaulted: false } session ? null : session.Connection;
@@ -71,10 +73,11 @@ public sealed partial class DeckRuntime
     }
 
     /// <summary>Sends a key's new picture, or leaves that to the movement it is in.</summary>
-    private void Present(DeckSession session, string page, int key, SKPicture picture, bool cache, string? state = null)
+    private void Present(DeckSession session, string page, int key, SKPicture picture, bool cache, string? state = null, SceneFace? scene = null)
     {
-        if (!_animator.Show(key, new KeyFace(picture, state, cache)))
-            Upload(session, page, key, KeyAnimator.Draw(session.Model, picture), cache);
+        var face = scene is null ? new KeyFace(picture, state, cache) : KeyFace.On(scene, state, cache);
+        if (!_animator.Show(key, face))
+            Upload(session, page, key, KeyAnimator.Draw(session.Model, face.Picture), cache);
     }
 
     /// <summary>The look of the current page's theme, for keys without an own style.</summary>
@@ -82,11 +85,11 @@ public sealed partial class DeckRuntime
     {
         get
         {
-            var (profile, page, night) = (_profile, _page, _night);
-            if (_pageStyle is { } known && ReferenceEquals(known.Profile, profile) && known.Page == page && known.Night == night)
+            var (profile, page, night, holiday) = (_profile, _page, _night, _holiday);
+            if (_pageStyle is { } known && ReferenceEquals(known.Profile, profile) && known.Page == page && known.Night == night && known.Holiday == holiday)
                 return known.Style;
-            var style = Themes.StyleOf(profile, page, night);
-            _pageStyle = new PageStyle(profile, page, night, style);
+            var style = Themes.StyleOf(profile, page, night, holiday);
+            _pageStyle = new PageStyle(profile, page, night, holiday, style);
             return style;
         }
     }
@@ -97,9 +100,9 @@ public sealed partial class DeckRuntime
     /// </summary>
     private KeyStyle? StyleOf(Slot slot, DeckAction shown, int key, int keys)
     {
-        var style = Themes.ForKey(DeckStyle, slot, key);
+        var style = Themes.ForKey(DeckStyle, slot, key, keys);
         var states = _profile.Visuals?.LiveStates == false ? [] : LiveStateAttribute.Of(shown.GetType());
-        var album = slot.Style?.Background is null && AlbumFor(shown) is { } a
+        var album = slot.Style?.Background is null && style?.Scene is null && AlbumFor(shown) is { } a
             ? new AlbumKey(a.Colors, a.Cover, _profile.Visuals!.Album!.Strength, key % ColumnsOf(keys), key / ColumnsOf(keys), ColumnsOf(keys), (keys + ColumnsOf(keys) - 1) / ColumnsOf(keys)) : null;
         return states.Count == 0 && album is null ? style
             : KeyStyle.Merge(style, new KeyStyle { Album = album, Live = states.Count == 0 ? null : new LiveKey(states, slot.Live) });
@@ -112,19 +115,22 @@ public sealed partial class DeckRuntime
         _ => null,
     };
 
-    /// <summary>Twice a second: is it night now, and did the song change?</summary>
+    /// <summary>Twice a second: is it night now, did a holiday begin or end, and did the song change?</summary>
     private void TickVisuals()
     {
         try
         {
             var visuals = _profile.Visuals;
             var night = (visuals?.Theme ?? new ThemeSettings()).NightAt(Clock(), WindowsIsDark);
+            var holiday = HolidayNow(_profile);
             var themeChanged = night != _night;
+            var holidayChanged = holiday != _holiday;
             var album = AlbumNow(visuals?.Album);
             var albumChanged = !ReferenceEquals(album?.Cover, _album?.Cover);
-            if (!themeChanged && !albumChanged)
+            if (!themeChanged && !albumChanged && !holidayChanged)
                 return;
             _night = night;
+            _holiday = holiday;
             _album = album;
             if (themeChanged)
                 SetBrightness(PlannedBrightness);
@@ -135,6 +141,8 @@ public sealed partial class DeckRuntime
             _log.LogWarning(ex, "Changing the look failed");
         }
     }
+
+    private string? HolidayNow(Profile profile) => Holiday.On(profile.Visuals?.Holidays, DateOnly.FromDateTime(Clock()))?.Holiday.Name;
 
     private void RedrawSoftly()
     {

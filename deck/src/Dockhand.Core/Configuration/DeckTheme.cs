@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Dockhand.Core.Rendering;
+using Dockhand.Core.Rendering.Scenes;
 using SkiaSharp;
 
 namespace Dockhand.Core.Configuration;
@@ -40,6 +41,10 @@ public sealed record DeckTheme
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool AsBefore { get; init; }
+
+    /// <summary>The holiday whose moving picture is behind the keys. Only the built-in holiday themes have one; it isn't part of a theme file.</summary>
+    [JsonIgnore]
+    public string? Scene { get; init; }
 
     public ThemeColors ColorsAt(bool night) => night && Night is { } own ? own : Day;
 
@@ -157,41 +162,64 @@ public static class Themes
         }),
     ];
 
-    public static bool IsBuiltIn(string? name) => BuiltIn.Any(b => Same(b.Name, name));
+    /// <summary>More detailed than the others, and moving. Their colours belong to their picture, so they are the same day and night.</summary>
+    public static readonly IReadOnlyList<(string Name, DeckTheme Theme)> Holidays =
+    [
+        (Holiday.Halloween, Scene(Holiday.Halloween, C("#2a1645", "#fff3df", "#ffa62b", "#b8ee5a", "#9ae04a", "#ffc34d"))),
+        (Holiday.Christmas, Scene(Holiday.Christmas, C("#16305a", "#ffffff", "#ffd35c", "#a9e6ff", "#8be28f", "#ffb347"))),
+        (Holiday.NewYear, Scene(Holiday.NewYear, C("#141c44", "#fff6df", "#ffd166", "#8ecbff", "#9df0c0", "#ffb347"))),
+        (Holiday.Easter, Scene(Holiday.Easter, C("#bfe3ea", "#15382a", "#a02c5c", "#5a3f9e", "#1f7a43", "#b4500f"))),
+    ];
+
+    private static DeckTheme Scene(string name, ThemeColors colors) => new() { Look = KeyStyle.Modern, Day = colors, Scene = name };
+
+    public static bool IsBuiltIn(string? name) => BuiltIn.Concat(Holidays).Any(b => Same(b.Name, name));
 
     internal static bool Same(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Every theme to choose from, the built-in ones first.</summary>
     public static IEnumerable<(string Name, DeckTheme Theme)> All(Profile profile) =>
-        BuiltIn.Concat(profile.Themes.Where(t => t.Value is not null && !IsBuiltIn(t.Key)).Select(t => (t.Key, t.Value)));
+        BuiltIn.Concat(Holidays).Concat(profile.Themes.Where(t => t.Value is not null && !IsBuiltIn(t.Key)).Select(t => (t.Key, t.Value)));
 
     public static DeckTheme? Find(Profile profile, string? name) => All(profile).FirstOrDefault(t => Same(t.Name, name)).Theme;
 
     /// <summary>The name of the theme a page shows. An unknown one, e.g. from a hand-written profile, counts as none.</summary>
-    public static string NameFor(Profile profile, string? page)
+    /// <param name="holiday">A holiday that is on by date: it takes the place of the deck's theme.</param>
+    public static string NameFor(Profile profile, string? page, string? holiday = null)
     {
         var own = page is null ? null : profile.Pages.GetValueOrDefault(page)?.Theme;
         return All(profile).Select(t => t.Name).FirstOrDefault(n => Same(n, own))
-            ?? All(profile).Select(t => t.Name).FirstOrDefault(n => Same(n, profile.Theme)) ?? BuiltIn[0].Name;
+            ?? holiday ?? All(profile).Select(t => t.Name).FirstOrDefault(n => Same(n, profile.Theme)) ?? BuiltIn[0].Name;
     }
 
     /// <summary>What every key of a page starts from: its theme and the deck's sizes.</summary>
-    internal static KeyStyle? StyleOf(Profile profile, string? page, bool night) => StyleOf(profile, Find(profile, NameFor(profile, page))!, night);
+    internal static KeyStyle? StyleOf(Profile profile, string? page, bool night, string? holiday = null) => StyleOf(profile, Find(profile, NameFor(profile, page, holiday))!, night);
 
     internal static KeyStyle? StyleOf(Profile profile, DeckTheme theme, bool night)
     {
         var sizes = profile.Style is { } s ? new KeyStyle { TextSize = s.TextSize, IconSize = s.IconSize } : null;
-        return KeyStyle.Merge(theme.StyleAt(night), sizes);
+        var style = KeyStyle.Merge(theme.StyleAt(night), sizes);
+        if (HolidayScene.Of(theme.Scene) is not { } scene)
+            return style;
+        var settings = profile.Visuals?.Holidays ?? new HolidaySettings();
+        return KeyStyle.Merge(style, new KeyStyle { Font = settings.Font })!.WithScene(new SceneKey(scene, settings.Movement));
     }
 
     /// <summary>The screensaver belongs to no page, so it takes the deck's theme. null = as before there were themes.</summary>
-    internal static KeyStyle? SaverStyle(Profile profile, bool night) =>
-        Find(profile, NameFor(profile, null)) is { AsBefore: false } theme ? theme.StyleAt(night) : null;
+    internal static KeyStyle? SaverStyle(Profile profile, bool night, string? holiday = null) =>
+        Find(profile, NameFor(profile, null, holiday)) is { AsBefore: false } theme ? theme.StyleAt(night) : null;
 
     /// <summary>A page's style for one key: its place decides which accent it gets, and a colour set on the key itself stays.</summary>
-    internal static KeyStyle? ForKey(KeyStyle? page, Slot? slot, int key)
+    internal static KeyStyle? ForKey(KeyStyle? page, Slot? slot, int key, int keys = 6)
     {
         var style = KeyStyle.Merge(page, slot?.Style);
+        if (style?.Scene is { } scene)
+        {
+            // A key with a background or look of its own keeps it, and nothing of the scene.
+            var columns = Runtime.DeckRuntime.ColumnsOf(keys);
+            style = style.WithScene(slot?.Style is { Background: not null } or { Preset: not null } ? null
+                : scene with { Key = key, Columns = columns, Rows = Math.Max(1, (keys + columns - 1) / columns) });
+        }
         if (style?.Roles is not { } roles)
             return style;
         return KeyStyle.Merge(style, new KeyStyle
@@ -212,7 +240,8 @@ public static class Themes
 
     /// <summary>Changes when a key could look different.</summary>
     internal static string KeyOf(Profile profile) =>
-        string.Join('\u0001', Slot.StyleKey(profile.Style), profile.Theme, JsonSerializer.Serialize(profile.Themes, ProfileJson.Options), string.Join('|', profile.Pages.Select(p => p.Value?.Theme)));
+        string.Join('\u0001', Slot.StyleKey(profile.Style), profile.Theme, JsonSerializer.Serialize(profile.Themes, ProfileJson.Options), string.Join('|', profile.Pages.Select(p => p.Value?.Theme)),
+            JsonSerializer.Serialize(profile.Visuals?.Holidays, ProfileJson.Options));
 
     /// <summary>A name no other theme has, short enough for its card.</summary>
     public static string NewName(Profile profile, string wanted)
@@ -251,6 +280,17 @@ public static class Themes
             var name = NewName(profile, Mine);
             profile.Themes[name] = theme;
             profile.Theme = name;
+        }
+        foreach (var taken in profile.Themes.Keys.Where(k => Holidays.Any(h => Same(h.Name, k))).ToList())
+        {
+            // Made before there was a built-in theme of this name.
+            var (name, theme) = (NewName(profile, taken), profile.Themes[taken]);
+            profile.Themes.Remove(taken);
+            profile.Themes[name] = theme;
+            if (Same(profile.Theme, taken))
+                profile.Theme = name;
+            foreach (var page in profile.Pages.Values.Where(p => Same(p?.Theme, taken)))
+                page.Theme = name;
         }
         if (profile.Visuals?.Theme is { } settings)
         {

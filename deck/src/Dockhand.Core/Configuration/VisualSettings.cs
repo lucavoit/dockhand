@@ -29,8 +29,12 @@ public sealed class VisualSettings
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public MotionSettings? Motion { get; set; }
 
+    [HiddenSetting]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HolidaySettings? Holidays { get; set; }
+
     [JsonIgnore]
-    public bool IsDefault => LiveStates && Theme is null && Album is null && Motion is null;
+    public bool IsDefault => LiveStates && Theme is null && Album is null && Motion is null && Holidays is null;
 }
 
 /// <summary>When the deck shows its theme's day colours and when the night ones, and how bright it is then.</summary>

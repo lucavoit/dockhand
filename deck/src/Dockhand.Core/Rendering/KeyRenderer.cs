@@ -1,3 +1,4 @@
+using Dockhand.Core.Rendering.Scenes;
 using Dockhand.Device;
 using SkiaSharp;
 
@@ -35,11 +36,13 @@ public static class KeyRenderer
     /// Runs the drawing once and keeps it, so the same picture can be scaled, cut and moved
     /// (animations) and drawn for both the device and the preview.
     /// </summary>
+    /// <remarks>With a scene in the style this is only what goes on top of it: see <see cref="SceneFace.Of"/>.</remarks>
     internal static SKPicture Record(Action<KeyCanvas> draw, KeyStyle? style, out KeyCanvas drawn)
     {
         using var recorder = new SKPictureRecorder();
         var canvas = recorder.BeginRecording(new SKRect(0, 0, KeyCanvas.Size, KeyCanvas.Size));
-        canvas.Clear(SKColors.Black);
+        if (style?.Scene is null)
+            canvas.Clear(SKColors.Black); // else what is left open shows the scene
         drawn = new KeyCanvas(canvas, style);
         draw(drawn);
         return recorder.EndRecording();
@@ -61,13 +64,25 @@ public static class KeyRenderer
         return recorder.EndRecording();
     }
 
+    /// <summary>A key over its piece of a scene at one moment, as a PNG.</summary>
+    internal static byte[] RenderPreviewPng(SceneFace face, double t, double poke = -1) =>
+        RenderPreviewPng(c => face.Draw(c.Canvas, t, poke));
+
     /// <summary>Renders at logical size into a PNG, for previews and the virtual deck.</summary>
     public static byte[] RenderPreviewPng(Action<KeyCanvas> draw, int size = 144, KeyStyle? style = null)
     {
         using var surface = SKSurface.Create(new SKImageInfo(size, size));
         surface.Canvas.Clear(SKColors.Black);
         surface.Canvas.Scale(size / KeyCanvas.Size);
-        draw(new KeyCanvas(surface.Canvas, style));
+        if (style?.Scene is { } scene)
+        {
+            using var content = Record(draw, style, out var drawn);
+            SceneFace.Of(scene, content, drawn).Draw(surface.Canvas, scene.Scene.Still);
+        }
+        else
+        {
+            draw(new KeyCanvas(surface.Canvas, style));
+        }
         using var image = surface.Snapshot();
         using var data = image.Encode(SKEncodedImageFormat.Png, 100);
         return data.ToArray();

@@ -48,6 +48,7 @@ reasoning: [docs/DESIGN.md](docs/DESIGN.md).
   pressing twice and a third for holding (see [Double and long press](#double-and-long-press)).
 - **Themes.** Six colors, a font and a look (Modern, Glass or Cartoon) for the whole deck, or for one page. Make one
   from a picture, or open a Base16 scheme or a classic Winamp skin. Any key can still have its own look (see [Themes](#themes)).
+  Halloween, Christmas, New Year and Easter have moving themes that can come and go by date.
 - **No deck plugged in? Use it on screen.** `Ctrl+Alt+D` (changeable), or a left click on the tray
   icon while no deck is plugged in, opens a small window in the bottom right corner with the same keys, buttons and knobs; a
   click presses them. Press the hotkey again or Esc to close it.
@@ -291,6 +292,26 @@ the page you are on. Menus, the on-screen deck and the screensaver follow the th
 `icons` says which colors icons take: `one` (the accent), `two` (both accents in turn) or `varied` (by what the key does).
 Without `night` a theme has the same colors all day.
 
+### Holiday themes
+
+![Halloween, Christmas, New Year and Easter on the same six keys](docs/images/holidays.png)
+
+Halloween, Christmas, New Year and Easter are one moving picture behind all keys, and each key reacts when you press it: a
+ghost looks out, the snow falls off, a firework goes off, a chick hatches.
+
+- **Movement:** *Full*, *Now and then* (something passes by every few seconds) or *None*. The movement stops while the
+  deck sleeps or shows the screensaver, and a slower deck shows fewer pictures.
+- **Switch on by date:** off until you turn it on, for each holiday by itself. The usual days are Halloween 14 before and 1
+  after, Christmas 24 and 4, New Year 2 and 1, Easter 14 and 1; Easter's date is worked out for each year. If two
+  overlap, the nearer holiday shows. Afterwards your own theme returns.
+- **Another theme chosen meanwhile** sends the holiday away until next year. Choose the holiday theme to bring it back.
+- **What stays:** warnings that fill a key, like a muted mic, cover the picture. Pages with their own theme, keys with
+  their own background or look, and key groups don't take part. Album colors rest.
+
+```json
+"visuals": { "holidays": { "movement": "full", "dates": { "Christmas": { "on": true, "before": 24, "after": 4 } } } }
+```
+
 ## Visuals
 
 ![Live states in four looks: plain, the Modern theme by day, the Glass theme at night, and the colors of an album cover](docs/images/visuals.png)
@@ -421,7 +442,7 @@ Dockhand ctl connect revoke <app>          # take an app's permission away
 Dockhand runs all day, so it should cost next to nothing. `Dockhand loadtest` runs the real app for about
 a minute and a half on a deck that exists only in memory, and prints processor use, pictures and data sent, memory, and
 the time from a press to the first picture. It covers a resting deck, running timers and PC stats with and
-without visuals, quick presses and page changes, a new album cover every three seconds, six GIFs, and 300
+without visuals, quick presses and page changes, a new album cover every three seconds, six GIFs, a holiday theme, and 300
 page changes in a row to find memory that is never given back. It leaves your deck, profile and running
 Dockhand alone, and also says what that one uses.
 
@@ -573,6 +594,8 @@ Decisions that shape the code, and why. New ones get added here.
 | **A theme names colors by role, and actions keep drawing with the usual ones** (`DeckTheme`, `ThemeRoles`) | The drawing code swaps amber, green and blue for the theme's accents, active and warning, so every action, also an app's, follows a theme without knowing about it. Red is never swapped. The order is key, page, deck. Text and icons move towards black or white where they couldn't be read. | A color setting per action; themes that bring their own drawing code. |
 | **Old settings become the theme *My deck*** (`Themes.Migrate`) | An update must not change how a deck looks. Its colors stay empty, which means "as each action draws it", until the first edit. | Switching everybody to a new default. |
 | **Themes come from formats that exist** (`ThemeFiles`) | Base16 has hundreds of schemes, and a Winamp skin's playlist file has just what a theme needs: colors and a font. Files are read with size limits, and nothing else in a skin is opened. | Our own gallery; whole skins, whose bitmaps fit one window layout. |
+| **Holiday themes are drawn in code** (`HolidayScene`, `SceneFace`) | Vector drawings stay sharp on any deck, need no files, and can react to a press. An action's drawing is recorded once without a background, so the scene moves behind it about eight times a second without asking the action again. | GIFs or videos per key, which are large and can't sit behind a live timer; an animation library. |
+| **A date never changes the chosen theme** (`Holiday.On`) | The holiday is worked out from the date each time and laid over the profile's theme, so the own theme is back by itself, also if the PC was off on the last day. | Writing the holiday theme into the profile and back. |
 | **A small color picker of our own** (`ColorPicker`) | A field, a hue bar and a hex box are about 150 lines, and there is no extra package to keep up to date. | Avalonia's color picker package. |
 | **Album colors tint backgrounds and icons only** | Three colors come from the cover (its largest field, a second one, its most vivid spot), toned down so text stays readable. States, red and amber keep theirs, so a red cover can't hide a muted mic. Tinted pictures aren't kept for the next start. | Recoloring everything. |
 | **Animations run by time, and wait for the deck** (`KeyAnimator`) | A picture is only sent when the deck has taken the last ones, at most 15 a second. A slow deck shows fewer steps, but a page change never takes longer and nothing piles up. Presses count for the new page from the start. | A fixed number of steps, which would lag behind on a slow deck. |

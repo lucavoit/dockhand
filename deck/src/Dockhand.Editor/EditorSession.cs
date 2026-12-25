@@ -74,9 +74,9 @@ public sealed partial class EditorSession : IDisposable
         {
             var slot = SlotOf(Control.Key(index));
             return GroupPainter.Preview(member.Group, member.Column, member.Row, Catalog.GroupData,
-                GroupPainter.IndicatorOf(slot, member.Group, Catalog.Registry), Themes.ForKey(look, slot, index), AppFaceOf(member.Group));
+                GroupPainter.IndicatorOf(slot, member.Group, Catalog.Registry), Themes.ForKey(look, slot, index)?.WithScene(null), AppFaceOf(member.Group));
         }
-        return Catalog.Preview(SlotOf(Control.Key(index)), look, Document.Profile, index);
+        return Catalog.Preview(SlotOf(Control.Key(index)), look, Document.Profile, index, Keys);
     }
 
     /// <summary>True while the inspector shows the deck-wide style instead of one control.</summary>

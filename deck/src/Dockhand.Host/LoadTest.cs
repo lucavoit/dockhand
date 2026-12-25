@@ -70,6 +70,7 @@ internal static class LoadTest
             """;
         var pictures = string.Join(", ", Enumerable.Repeat($$"""{ "action": "system.launch", "settings": { "path": "none", "icon": {{System.Text.Json.JsonSerializer.Serialize(gif)}} } }""", 6));
         static string Pages(string keys, string visuals) => $$"""{ "visuals": {{visuals}}, "pages": { "main": { "keys": [ {{keys}} ] }, "second": { "keys": [ {{lively}} ] } } }""";
+        static string Holiday(string keys, string movement) => $$"""{ "theme": "Christmas", "visuals": { "holidays": { "movement": "{{movement}}" } }, "pages": { "main": { "keys": [ {{keys}} ] }, "second": { "keys": [ {{lively}} ] } } }""";
         const string plain = """{ "liveStates": false, "motion": { "press": "none", "page": "none" } }""";
         const string album = """{ "album": { "keys": "all", "strength": "cover" } }""";
 
@@ -89,6 +90,14 @@ internal static class LoadTest
                     b.Deck.NextPage();
             }
         }
+        async Task Presses(Bench b, CancellationToken ct)
+        {
+            while (true)
+            {
+                b.Press(0); // not timed: with a scene the next picture isn't always the answer to a press
+                await Task.Delay(300, ct);
+            }
+        }
         return
         [
             new("Resting", "Ordinary keys, nobody touches the deck", Pages(calm, "{}"), 2),
@@ -97,6 +106,8 @@ internal static class LoadTest
             new("Busy hands", "About three presses a second, a page change after every fourth", Pages(lively, "{}"), 20, Hands),
             new("New song every 3 s", "Album colors on all keys, cover spread over the deck", Pages(lively, album), 10),
             new("Six GIFs", "Every key moves all the time", Pages(pictures, "{}"), 25),
+            new("Holiday theme", "A scene moves behind all six keys, about three presses a second", Holiday(calm, "full"), 25, Presses),
+            new("Holiday theme, now and then", "The same keys, with something passing by every few seconds", Holiday(calm, "calm"), 20),
         ];
     }
 

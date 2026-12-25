@@ -7,7 +7,7 @@ using Control = Dockhand.Device.Control;
 namespace Dockhand.Editor;
 
 /// <summary>The screens under Deck. Each is short and leads back to the one before.</summary>
-internal enum DeckScreen { Main, Themes, EditTheme, AddTheme, DayNight, Live, Motion, Sizes, Presses }
+internal enum DeckScreen { Main, Themes, EditTheme, AddTheme, Dates, DayNight, Live, Motion, Sizes, Presses }
 
 /// <summary>Themes: which one the deck and each page use, and changing them.</summary>
 public sealed partial class EditorSession
@@ -80,15 +80,15 @@ public sealed partial class EditorSession
     internal bool Night => PreviewNight ?? (Visuals.Theme ?? new ThemeSettings()).NightAt(DateTime.Now, DeckRuntime.ReadWindowsIsDark);
 
     /// <summary>What every key of this page starts from.</summary>
-    internal KeyStyle? DeckStyle => Themes.StyleOf(Document.Profile, Page, Night);
+    internal KeyStyle? DeckStyle => Themes.StyleOf(Document.Profile, Page, Night, HolidayOn);
 
-    internal KeyStyle? SaverStyle => Themes.SaverStyle(Document.Profile, Night);
+    internal KeyStyle? SaverStyle => Themes.SaverStyle(Document.Profile, Night, HolidayOn);
 
     /// <summary>Changes when keys could look different.</summary>
-    internal string LookKey => $"{Themes.KeyOf(Document.Profile)}|{Themes.NameFor(Document.Profile, Page)}|{Night}";
+    internal string LookKey => $"{Themes.KeyOf(Document.Profile)}|{Themes.NameFor(Document.Profile, Page, HolidayOn)}|{Night}";
 
     /// <summary>The theme that the Deck panel is about.</summary>
-    internal string ThemeName => Themes.NameFor(Document.Profile, ThemePage);
+    internal string ThemeName => Themes.NameFor(Document.Profile, ThemePage, HolidayOn);
 
     internal DeckTheme Theme => Themes.Find(Document.Profile, ThemeName)!;
 
@@ -125,6 +125,20 @@ public sealed partial class EditorSession
     /// <summary>Puts a theme on the deck, or on the page chosen. null lets the page follow the deck.</summary>
     internal void UseTheme(string? name)
     {
+        if (ThemePage is null && name is not null && HolidayDue(ignoreSkip: true) is { } due && (HolidayOn is not null || Themes.Same(name, due.Holiday.Name)))
+        {
+            // A holiday is on by date. Choosing another theme sends it away for this year, choosing it brings it back.
+            if (Themes.Same(name, HolidayOn))
+                return;
+            var back = Themes.Same(name, due.Holiday.Name);
+            EditThemes(p =>
+            {
+                p.Visuals!.Holidays!.Skip = back ? null : HolidayDue()!.Value.Day;
+                if (!back)
+                    p.Theme = name;
+            });
+            return;
+        }
         if (name == (ThemePage is null ? Document.Profile.Theme : ThemeOf(ThemePage)) || (name is null && ThemePage is null))
             return;
         EditThemes(p => Use(p, ThemePage, name));
@@ -137,6 +151,8 @@ public sealed partial class EditorSession
     internal void EditTheme(Func<DeckTheme, DeckTheme> change)
     {
         var (name, theme) = (ThemeName, Theme);
+        if (theme.Scene is not null)
+            return; // its colours belong to its picture
         var changed = change(theme);
         if (changed == theme)
             return;
@@ -244,7 +260,7 @@ public sealed partial class EditorSession
         var onPad = Document.Profile.Pages.GetValueOrDefault(Page)?.Pad is not null;
         var (columns, rows) = Keys <= 6 ? (3, 2) : (5, 3);
         var slots = Enumerable.Range(0, columns * rows).Select(i => onPad ? Document.Get(Document.Profile.FirstPage, Control.Key(i)) : SlotOf(Control.Key(i))).ToList();
-        var key = string.Join('\u0002', slots.Select(s => s?.Fingerprint).Append(GroupsKey).Append(Slot.StyleKey(Document.Profile.Style)).Append(DeckTheme.KeyOf(theme)).Append($"{night}|{Visuals.LiveStates}"));
+        var key = string.Join('\u0002', slots.Select(s => s?.Fingerprint).Append(GroupsKey).Append(Slot.StyleKey(Document.Profile.Style)).Append(DeckTheme.KeyOf(theme)).Append(theme.Scene is null ? null : Visuals.Holidays?.Font).Append($"{night}|{Visuals.LiveStates}"));
         if (_themePictures.TryGetValue(key, out var known))
             return known;
         const int cell = 96, gap = 10;
@@ -253,7 +269,7 @@ public sealed partial class EditorSession
         surface.Canvas.Clear(SKColors.Transparent);
         for (var i = 0; i < slots.Count; i++)
         {
-            using var picture = SKImage.FromEncodedData(onPad ? Catalog.Preview(slots[i], style, Document.Profile, i) : KeyPicture(i, style));
+            using var picture = SKImage.FromEncodedData(onPad ? Catalog.Preview(slots[i], style, Document.Profile, i, slots.Count) : KeyPicture(i, style));
             var place = SKRect.Create(i % columns * (cell + gap), i / columns * (cell + gap), cell, cell);
             surface.Canvas.Save();
             using (var corners = new SKRoundRect(place, 14))
